@@ -1,0 +1,267 @@
+"""Живая картинка: чат размечает, где что находится, а двигает её наш движок engine.js.
+
+Чужого кода в таких обоях нет совсем: из ответа чата берём только числа, названия и виды движения из своего списка.
+"""
+import json
+import math
+import re
+from pathlib import Path
+
+from .lang import tr
+
+ENGINE = Path(__file__).with_name('engine.js')
+MASKS = Path(__file__).with_name('masks.js')
+SKY = Path(__file__).with_name('sky.js')
+KEY = 'animated-wall'                                  # в ответе: {"animated-wall": "7K2M", "title": …, "effects": […]}
+MAX_EFFECTS = 8
+
+# что можно двигать: подпись по умолчанию и какие места обязательны
+KINDS = {
+    'water': ('Вода', 'area'), 'clouds': ('Облака', 'area'), 'stars': ('Звёзды', 'area'), 'rain': ('Дождь', ''),
+    'snow': ('Снег', ''), 'fire': ('Огонь', 'area'), 'light': ('Свет', 'at'), 'smoke': ('Пар', 'at'),
+    'fog': ('Туман', 'area'), 'sway': ('Ветки', 'area'), 'rays': ('Лучи', 'area'), 'lightning': ('Молнии', 'area'),
+    'glow': ('Огоньки', 'area'), 'twinkle': ('Огни', 'area')}
+WORDS = {'kind': ('candle', 'lamp', 'moon', 'sun', 'fireflies', 'dust'), 'anchor': ('top', 'bottom', 'left', 'right')}
+NUMBERS = {'waves': (0, 1), 'speed': (0.2, 3), 'slant': (-0.6, 0.6), 'wind': (-1, 1), 'strength': (0.2, 2)}
+
+
+# --- картинка с сеткой: по ней чат называет места точнее ---
+
+def grid(source, target, width=1536):
+    """Копия картинки с линиями через 10% и числами на них. Кладём её в просьбу вместо самой картинки."""
+    from PIL import Image, ImageDraw, ImageFont
+    with Image.open(source) as img:
+        img = img.convert('RGB')
+        img = img.resize((width, round(width * img.height / img.width)), Image.LANCZOS)
+    w, h = img.size
+    layer = Image.new('RGBA', img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    font = ImageFont.load_default(size=17)
+    for i in range(1, 10):
+        x, y = round(w * i / 10), round(h * i / 10)
+        for line in (((x, 0), (x, h)), ((0, y), (w, y))):
+            d.line(line, fill=(0, 0, 0, 120), width=3)
+            d.line(line, fill=(255, 255, 255, 170), width=1)
+
+    def label(text, x, y, anchor):
+        box = d.textbbox((x, y), text, font=font, anchor=anchor)
+        d.rectangle((box[0] - 3, box[1] - 2, box[2] + 3, box[3] + 2), fill=(0, 0, 0, 200))
+        d.text((x, y), text, font=font, fill=(255, 230, 0, 255), anchor=anchor)
+
+    for i in range(1, 10):
+        for j in range(1, 10):
+            if (i + j) % 2 == 0:
+                label(f'{i * 10},{j * 10}', w * i / 10, h * j / 10, 'mm')
+    for i in range(0, 11):
+        label(f'x{i * 10}', min(max(w * i / 10, 18), w - 22), 11, 'mm')
+        label(f'x{i * 10}', min(max(w * i / 10, 18), w - 22), h - 11, 'mm')
+        if 0 < i < 10:
+            label(f'y{i * 10}', 20, h * i / 10, 'mm')
+            label(f'y{i * 10}', w - 22, h * i / 10, 'mm')
+    Image.alpha_composite(img.convert('RGBA'), layer).convert('RGB').save(target)
+    return target
+
+
+# --- ответ чата ---
+
+def find(text, number):
+    """Разметка с этим номером из текста или None. В самой просьбе номера в таком виде нет, поэтому её не спутать."""
+    text = text.replace('\u200b', '').replace('\ufeff', '').replace('\u00a0', ' ')
+    m = re.search(r'"animated-wall"\s*:\s*"' + re.escape(number) + '"', text)
+    if not m:
+        return None
+    start = text.rfind('{', 0, m.start())
+    if start < 0:
+        return None
+    body = re.sub(r'(?m)^\s*//.*$|(?<=[\s,])//[^"\n]*$', '', text[start:])
+    body = re.sub(r',(\s*[}\]])', r'\1', body)           # лишняя запятая в конце списка
+    try:
+        return json.JSONDecoder().raw_decode(body)[0]
+    except json.JSONDecodeError:
+        return {}                                       # наше, но оборвано или испорчено
+
+
+def is_point(p):
+    return isinstance(p, (list, tuple)) and len(p) == 2 and all(isinstance(v, (int, float)) and v == v for v in p)
+
+
+def polygons(area):
+    """Один или несколько многоугольников приводим к списку. Прямоугольник из двух углов тоже понимаем."""
+    if not isinstance(area, (list, tuple)) or not area:
+        return []
+    if len(area) == 4 and all(isinstance(v, (int, float)) for v in area):
+        x0, y0, x1, y1 = area
+        return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]
+    if is_point(area[0]):
+        area = [area]
+    out = []
+    for poly in area:
+        points = [list(p) for p in poly if is_point(p)] if isinstance(poly, (list, tuple)) else []
+        if len(points) == 2:
+            (x0, y0), (x1, y1) = points
+            points = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+        if len(points) >= 3:
+            out.append(points[:60])
+    return out
+
+
+def biggest(value):
+    if isinstance(value, (list, tuple)):
+        return max((biggest(v) for v in value), default=0)
+    return abs(value) if isinstance(value, (int, float)) else 0
+
+
+def shares(value, by):
+    if isinstance(value, (list, tuple)):
+        return [shares(v, by) for v in value]
+    return round(min(max(value / by, 0), 1), 4)
+
+
+def fan(e):
+    """Лучи расходятся веером, как солнце сквозь облака. Узкий луч, как у маяка, на картинке уже есть, а веер рисуем сами."""
+    x0, y0 = e.get('from') or e['area'][0][0]
+    far = [((x - x0) * 16 / 9, y - y0) for poly in e['area'] for x, y in poly]
+    most = max(math.hypot(*p) for p in far)
+    turns = sorted(math.atan2(y, x) for x, y in far if math.hypot(x, y) > most * 0.3)
+    gap = max([b - a for a, b in zip(turns, turns[1:])] + [turns[0] + 2 * math.pi - turns[-1]])
+    return 2 * math.pi - gap > 0.4
+
+
+def sensible(effects):
+    """Чего в жизни не бывает, поправляем сами: под дождём не летают пылинки, а в комнате с закрытым окном нет ветра."""
+    if any(e['type'] == 'rain' for e in effects):
+        for e in effects:
+            if e['type'] == 'glow':
+                e['type'] = 'twinkle'                    # огни города за окном дрожат сами
+    if any(e['type'] == 'rain' and e.get('glass') for e in effects):
+        for e in effects:
+            if e['type'] == 'sway':
+                e['strength'] = round(0.3 * e.get('strength', 1), 3)
+
+
+def clean(data):
+    """Проверенная разметка: (название, эффекты, замечания). Всё, чего нет в нашем списке, отбрасываем."""
+    notes, raw = [], data.get('effects') if isinstance(data, dict) else None
+    title = ' '.join(str((data or {}).get('title') or '').split())[:128]
+    if not isinstance(raw, list):
+        return title, [], ['в разметке нет списка effects']
+    raw = [e for e in raw if isinstance(e, dict)]
+    top = max((biggest([e.get(k) for k in ('area', 'except', 'at', 'from')]) for e in raw), default=0)
+    by = 1 if top <= 1.001 else 100 if top <= 101 else 1000 if top <= 1001 else top       # доли, проценты или тысячные
+    effects = []
+    for e in raw:
+        kind = str(e.get('type', '')).lower().strip()
+        if kind not in KINDS:
+            notes.append(f'незнакомое движение «{kind[:20]}»')
+            continue
+        name, need = KINDS[kind]
+        out = {'type': kind, 'name': ' '.join(str(e.get('name') or tr(name)).split())[:40]}
+        for k in ('area', 'except'):
+            found = shares(polygons(e.get(k)), by)
+            if found:
+                out[k] = found
+        for k in ('at', 'from'):
+            if is_point(e.get(k)):
+                out[k] = shares(e[k], by)
+        if need == 'at' and 'at' not in out and 'area' not in out or need == 'area' and 'area' not in out:
+            notes.append(f'не указано место: {out["name"]}')
+            continue
+        size = e.get('size')
+        if isinstance(size, (int, float)) and size > 0:
+            out['size'] = round(min(max(size / by, 0.004), 0.5), 4)
+        for k, words in WORDS.items():
+            if e.get(k) in words:
+                out[k] = e[k]
+        for k, (lo, hi) in NUMBERS.items():
+            if isinstance(e.get(k), (int, float)) and not isinstance(e[k], bool):
+                out[k] = round(min(max(e[k], lo), hi), 3)
+        for k in ('glass', 'falling'):
+            if isinstance(e.get(k), bool):
+                out[k] = e[k]
+        d = e.get('dir')
+        if is_point(d) and any(d):
+            length = max(abs(d[0]), abs(d[1]))
+            out['dir'] = [round(d[0] / length, 3), round(d[1] / length, 3)]
+        if re.fullmatch(r'#[0-9A-Fa-f]{6}', str(e.get('color', ''))):
+            out['color'] = e['color'].upper()
+        if kind == 'rays':
+            out['fan'] = fan(out)
+        effects.append(out)
+    sensible(effects)
+    if len(effects) > MAX_EFFECTS:
+        notes.append(f'движений {len(effects)}, взяли первые {MAX_EFFECTS}')
+    return title, effects[:MAX_EFFECTS], notes
+
+
+# --- страница обоев ---
+
+def in_page(value):
+    """JSON внутри <script>: чужая строка не сможет закрыть скрипт."""
+    return json.dumps(value, ensure_ascii=False).replace('<', '\\u003c').replace('\u2028', '').replace('\u2029', '')
+
+
+def short(v):
+    return [short(x) for x in v] if isinstance(v, list) else round(v, 4) if isinstance(v, float) else v
+
+
+def bake(exe, effects, background, watch=lambda browser: None):
+    """Подогнать разметку чата под настоящие края на картинке, один раз, в невидимом браузере. Возвращает уточнённые
+    движения и маски для page(). watch(браузер): кто захочет, сможет его прервать."""
+    from . import cdp
+    html = f'''<!doctype html><meta charset="utf-8"><script>{SKY.read_text(encoding='utf-8')}{MASKS.read_text(encoding='utf-8')}</script>
+<script>var i = new Image(); i.onload = function () {{ window.done = awFindMasks(i, {in_page(effects)}); }}; i.src = 'background.jpg';</script>'''
+    with open(background, 'rb') as f:
+        files = {'/index.html': ('text/html; charset=utf-8', html.encode('utf-8')), '/background.jpg': ('image/jpeg', f.read())}
+    with cdp.Browser(exe) as browser:
+        watch(browser)
+        p = cdp.Page(browser, files, 640, 360)
+        p.open()
+        p.pump(180, lambda: p.errors or p.js('!!window.done', 180))      # обычно 3-5 секунд, на старом ноутбуке намного дольше
+        if p.errors:
+            raise cdp.CdpError(p.errors[0]['text'])
+        found = p.js('done')
+    better = []
+    for e, box, light in zip(effects, found['boxes'], found['lights']):
+        e = e | (light or {}) | ({'box': box} if box else {})
+        better.append({k: short(v) if k in ('at', 'box', 'size', 'calm') else v for k, v in e.items()})
+    return better, found['masks']
+
+
+def page(title, effects, masks, picture='background.jpg'):
+    """Готовый HTML-файл обоев. effects и masks: то, что вернула bake()."""
+    props = {'speed': {'type': 'slider', 'text': tr('Скорость'), 'value': 1, 'min': 0.1, 'max': 3, 'step': 0.1}}
+    for i, e in enumerate(effects, 1):
+        props[f'fx{i}'] = {'type': 'slider', 'text': e['name'], 'value': 1, 'min': 0, 'max': 2, 'step': 0.05}
+    props['juice'] = {'type': 'slider', 'text': tr('Сочность'), 'value': 0.55, 'min': 0, 'max': 1, 'step': 0.05}
+    props['music'] = {'type': 'checkbox', 'text': tr('Под музыку'), 'value': True}
+    hidden = ('name', 'area', 'except')                  # обводка дальше не нужна, вместо неё маски
+    scene = {'effects': [{k: v for k, v in e.items() if k not in hidden} for e in effects], 'masks': masks}
+    return f'''<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<script type="application/json" id="aw-settings">
+{in_page({'title': title, 'properties': props})}
+</script>
+<style>
+html, body {{ margin: 0; height: 100%; overflow: hidden; background: #000 url("{picture}") center / cover no-repeat; }}
+canvas {{ display: block; width: 100vw; height: 100vh; }}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+var PICTURE = {in_page(picture)}, SCENE = {in_page(scene)};
+{ENGINE.read_text(encoding='utf-8')}</script>
+</body>
+</html>
+'''
+
+
+def fresh(html):
+    """Та же живая картинка с нынешним движком: обои, собранные прошлой версией программы, тоже получают починки. Первая
+    строка движка заодно говорит, какую разметку он понимает: если она другая, оставляем прежний."""
+    engine = ENGINE.read_text(encoding='utf-8')
+    start = html.find(engine.split('\n', 1)[0] + '\n')
+    end = html.find('</script>', start)
+    return html[:start] + engine + html[end:] if 0 <= start < end else html

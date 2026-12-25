@@ -1,0 +1,110 @@
+"""Собрать программу:  python tools/build.py [--check]
+
+Получится папка dist/Animated Wall: её можно запускать и без установки. Если на компьютере есть Inno Setup, рядом появится
+установщик. --check: ещё и проверить собранное на невидимом рабочем столе, на экране ничего не появится.
+
+Нужны библиотеки из requirements.txt и PyInstaller. Для раздачи программу собирает GitHub (.github/workflows/build.yml).
+"""
+import argparse
+import importlib.metadata
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from animated_wall import __version__                                                  # noqa: E402
+
+NAME = 'Animated Wall'
+BUILD, DIST = ROOT / 'build', ROOT / 'dist'
+SKIP = ['numpy', 'tkinter', 'PIL.ImageTk', 'PIL.ImageQt', 'PIL._avif', 'PIL.AvifImagePlugin', 'lxml', 'webview.platforms.android', 'webview.platforms.cocoa',
+        'webview.platforms.gtk', 'webview.platforms.qt', 'webview.platforms.cef', 'webview.platforms.mshtml', 'unittest', 'pydoc', 'sqlite3', 'curses']
+EXTRA = ['webview/lib/pywebview-android.jar', 'webview/lib/WebBrowserInterop.x64.dll', 'webview/lib/WebBrowserInterop.x86.dll']      # для Android и старого движка
+LIBRARIES = ('pywebview', 'pythonnet', 'clr_loader', 'cffi', 'pycparser', 'pillow', 'bottle', 'proxy_tools', 'typing_extensions')
+ISCC = [Path(os.environ[v]) / name / 'ISCC.exe' for v in ('ProgramFiles(x86)', 'ProgramFiles') if v in os.environ for name in ('Inno Setup 6', 'Inno Setup 7')]
+
+ABOUT = '''VSVersionInfo(
+  ffi=FixedFileInfo(filevers=({numbers}, 0), prodvers=({numbers}, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0),
+  kids=[StringFileInfo([StringTable('040904B0', [StringStruct('CompanyName', 'Cateye-dev'), StringStruct('FileDescription', 'Animated Wall'),
+      StringStruct('FileVersion', '{version}'), StringStruct('InternalName', 'AnimatedWall'), StringStruct('LegalCopyright', 'Cateye-dev, open source'),
+      StringStruct('OriginalFilename', 'Animated Wall.exe'), StringStruct('ProductName', 'Animated Wall'), StringStruct('ProductVersion', '{version}')])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])])
+'''
+
+
+def program():
+    """Папка с программой."""
+    import PyInstaller.__main__
+    BUILD.mkdir(exist_ok=True)
+    (BUILD / 'about.txt').write_text(ABOUT.format(numbers=__version__.replace('.', ', '), version=__version__), encoding='utf-8')
+    (BUILD / 'start.py').write_text('from animated_wall.app import start\n\nstart()\n', encoding='utf-8')
+    package = ROOT / 'animated_wall'
+    PyInstaller.__main__.run([
+        str(BUILD / 'start.py'), '--name', NAME, '--noconfirm', '--clean', '--windowed', '--noupx', '--log-level', 'WARN',
+        '--paths', str(ROOT), '--icon', str(package / 'window' / 'icon.ico'), '--version-file', str(BUILD / 'about.txt'),
+        '--add-data', f'{package / "*.js"}{os.pathsep}animated_wall', '--add-data', f'{package / "window"}{os.pathsep}animated_wall/window',
+        '--distpath', str(DIST), '--workpath', str(BUILD), '--specpath', str(BUILD), *(x for name in SKIP for x in ('--exclude-module', name))])
+    folder = DIST / NAME
+    for name in EXTRA:
+        path = folder / '_internal' / name
+        shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+    licenses(folder / 'licenses')
+    return folder
+
+
+def licenses(folder):
+    """Тексты лицензий всего чужого, что лежит в папке программы: этого они и требуют."""
+    folder.mkdir()
+    for name in ('LICENSE', 'THIRD-PARTY.md'):
+        shutil.copy(ROOT / name, folder / f'{Path(name).stem}.txt')
+    shutil.copy(Path(sys.base_prefix) / 'LICENSE.txt', folder / 'Python.txt')
+    for name in LIBRARIES:
+        library = importlib.metadata.distribution(name)
+        texts = [f for f in library.files or [] if 'licen' in str(f).lower() and Path(f).name.upper().startswith(('LICENSE', 'COPYING'))]
+        if texts:                                      # у proxy_tools своего файла нет, она названа в THIRD-PARTY.md
+            (folder / f'{name}.txt').write_text('\n\n'.join(library.locate_file(f).read_text(encoding='utf-8', errors='replace') for f in texts), encoding='utf-8')
+
+
+def installer():
+    """Установщик. None: Inno Setup на этом компьютере нет."""
+    iscc = next((p for p in ISCC if p.exists()), None) or shutil.which('iscc')
+    if not iscc:
+        return None
+    subprocess.run([str(iscc), '/Qp', f'/DVersion={__version__}', str(ROOT / 'tools' / 'installer.iss')], check=True)
+    return DIST / f'AnimatedWall-{__version__}-setup.exe'
+
+
+def check(exe):
+    """Собранная программа открывает окно, принимает файл, проверяет обои и кладёт их в свою папку."""
+    from tests import hidden
+    home = Path(tempfile.mkdtemp(prefix='aw-build-'))
+    try:
+        code, _ = hidden.run([str(exe), '--home', str(home), '--smoke', str(ROOT / 'tests' / 'samples' / 'dots.html')], 150, home)
+        walls, log = list((home / 'walls').glob('*/wall.json')), home / 'log.txt'
+        if code or not walls or log.exists():
+            raise SystemExit(f'Собранная программа не работает: код {code}, обоев {len(walls)}\n' + (log.read_text(encoding='utf-8') if log.exists() else ''))
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    p.add_argument('--check', action='store_true', help='проверить собранное')
+    a = p.parse_args()
+    sys.stdout.reconfigure(encoding='utf-8')
+    folder = program()
+    size = sum(f.stat().st_size for f in folder.rglob('*') if f.is_file())
+    print(f'программа: {folder.relative_to(ROOT)}, {size / 1e6:.0f} МБ')
+    if a.check:
+        check(folder / f'{NAME}.exe')
+        print('проверено: окно открылось, обои из файла готовы')
+    setup = installer()
+    print(f'установщик: {setup.relative_to(ROOT)}, {setup.stat().st_size / 1e6:.0f} МБ' if setup else 'установщик не собран: нет Inno Setup')
+
+
+if __name__ == '__main__':
+    main()

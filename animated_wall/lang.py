@@ -1,0 +1,108 @@
+"""Язык программы. Русский текст стоит прямо в коде и служит ключом, английский лежит здесь.
+
+Слова окна в window/words.js, просьбы в чат в prompts_ru.py и prompts_en.py. Новый язык: по такому же набору в трёх местах.
+"""
+import ctypes
+
+LANGUAGES = {'ru': 'русский', 'en': 'English'}
+now = 'ru'
+
+EN = {
+    # окно не открылось
+    'Для окна нужен Microsoft Edge WebView2, а на этом компьютере его нет. Он бесплатный.\n\n'
+    'Открыть страницу Microsoft, где его скачать?':
+        'The window needs Microsoft Edge WebView2, and this computer does not have it. It is free.\n\n'
+        'Open the Microsoft page where you can download it?',
+    'Animated Wall не смогла открыть своё окно. Перезагрузи компьютер и попробуй ещё раз.\n\n':
+        'Animated Wall could not open its window. Restart the computer and try again.\n\n',
+
+    # чат
+    'Окно чата закрыто': 'The chat window is closed',
+    'Окно чата закрыто. Открыть снова?': 'The chat window is closed. Open it again?',
+    'Окно чата не появилось. Попробовать ещё раз?': 'The chat window did not open. Try again?',
+    'Не получилось вывести окно чата вперёд': 'Could not bring the chat window to the front',
+    'Чат перекрыт, попробовать ещё раз?': 'Something covers the chat. Try again?',
+    'Войди в чат справа, я подожду': 'Sign in to the chat on the right, I will wait',
+    'Окно чата долго не отвечает': 'The chat window is not responding',
+    'Windows не дала найти поле ввода': 'Windows did not let me find the message box',
+    'Буфер обмена занят другой программой': 'Another app is using the clipboard',
+    'В буфере обмена появилось что-то другое, вставка остановлена': 'Something else got into the clipboard, so I stopped pasting',
+    'Не получилось записать буфер обмена': 'Could not write to the clipboard',
+    'Windows не приняла нажатие клавиш': 'Windows did not accept the key presses',
+    'Просьба уже в чате. Нажми Enter': 'The request is already in the chat. Press Enter',
+    'Остановлено по Esc': 'Stopped with Esc',
+    'Вставка сорвалась': 'Pasting failed',
+    '{}. Попробовать ещё раз?': '{}. Try again?',
+    'остановлено клавишей Esc': 'stopped with the Esc key',
+    'нужен Edge или Chrome: чат открывается в нём': 'Edge or Chrome is needed: the chat opens in it',
+    'чат не справился и после двух исправлений. Опиши обои попроще или возьми другой чат':
+        'the chat could not do it even after two fixes. Describe a simpler wallpaper or pick another chat',
+
+    'Wallpaper Engine не нашлась': 'Wallpaper Engine is not found',
+    '2 из 2.': '2 of 2.',
+    'Чат ответил? Нажми «Копировать»': 'Has the chat answered? Press “Copy”',
+    'Чат ответил? Нажми «Копировать» или «Скачать»': 'Has the chat answered? Press “Copy” or “Download”',
+
+    # файлы
+    'файл больше 1 МБ': 'the file is larger than 1 MB',
+    'эта картинка не открывается. Подойдут PNG, JPG и WebP': 'this picture does not open. PNG, JPG and WebP will work',
+    'не могу записать обои в папку {}: {}': 'could not write the wallpaper to the {} folder: {}',
+
+    # проверка. Эти же слова уходят в чат, когда он чинит обои
+    'для проверки нужен Edge или Chrome': 'Edge or Chrome is needed to check the wallpaper',
+    'файл пришёл не до конца': 'the file is cut off',
+    'код обращается в интернет': 'the code uses the internet',
+    'код обращается к файлам на диске': 'the code uses files on the disk',
+    'код просит камеру, микрофон, геолокацию или другие права': 'the code asks for the camera, microphone, location or other permissions',
+    'код открывает окна или уводит на другую страницу': 'the code opens windows or leads to another page',
+    'код скачивает файлы': 'the code downloads files',
+    'в обои вставлена чужая страница': 'another page is embedded in the wallpaper',
+    '{}: строка {}, {}': '{}: line {}, {}',
+    '{} или выполняет запрещённый код: {}': '{} or runs forbidden code: {}',
+    'в файле нет блока настроек aw-settings': 'the file has no aw-settings block',
+    'блок настроек aw-settings не читается как JSON: {}, строка {}': 'the aw-settings block is not valid JSON: {}, line {}',
+    'в блоке настроек aw-settings нет раздела properties': 'the aw-settings block has no properties section',
+    'настройка {} неизвестного вида {}, нужны slider, color или checkbox': 'setting {} has an unknown type {}, use slider, color or checkbox',
+    'имя настройки «{}» должно быть латиницей без пробелов': 'the setting name "{}" must use Latin letters without spaces',
+    'у ползунка {} неверные числа value, min и max': 'slider {} has wrong value, min and max numbers',
+    'у цвета {} значение должно быть вида #RRGGBB': 'the value of color {} must look like #RRGGBB',
+    'обои зависли или закрылись при проверке: {}': 'the wallpaper froze or closed during the check: {}',
+    'обои не загрузились за 40 секунд': 'the wallpaper did not load in 40 seconds',
+    'нет функции livelyPropertyListener, настройки не работают': 'there is no livelyPropertyListener function, the settings do not work',
+    'экран пустой: через 3 секунды на нём ничего нет': 'the screen is empty: nothing on it after 3 seconds',
+    'ничего не движется': 'nothing moves',
+    'ошибка при настройке {}: {}': 'error in setting {}: {}',
+    'ошибка при запуске: {}, строка {}': 'error at start: {}, line {}',
+    'ошибка, когда настройка «{}» ({}) равна {}: {}': 'error when the setting "{}" ({}) is {}: {}',
+    'ошибка на ходу: {}': 'error while running: {}',
+    'в ответе нет ни одного движения из списка': 'the answer has no motion from the list',
+    'ответ оборван или это не JSON': 'the answer is cut off or is not JSON',
+    'движение не подогналось под картинку: {}': 'could not fit the motion to the picture: {}',
+    'обои упали два раза подряд. Попробуй другую версию': 'the wallpaper crashed twice in a row. Try another version',
+
+    # подписи внутри обоев
+    'Живые обои': 'Live wallpaper',
+    'Живая картинка': 'Living picture',
+    'Сделано с ИИ в Animated Wall.': 'Made with AI in Animated Wall.',
+    'Вода': 'Water', 'Облака': 'Clouds', 'Звёзды': 'Stars', 'Дождь': 'Rain', 'Снег': 'Snow', 'Огонь': 'Fire', 'Свет': 'Light',
+    'Пар': 'Steam', 'Туман': 'Fog', 'Ветки': 'Branches', 'Лучи': 'Rays', 'Молнии': 'Lightning', 'Огоньки': 'Glow', 'Огни': 'Lights',
+    'Скорость': 'Speed', 'Сочность': 'Vividness', 'Под музыку': 'React to music',
+}
+
+
+def of_windows():
+    """Язык самой Windows. Русский или, для всех остальных, английский."""
+    return 'ru' if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x19 else 'en'
+
+
+def use(language=''):
+    """Говорить на этом языке. Пусто: на том же, что и Windows."""
+    global now
+    now = language if language in LANGUAGES else of_windows()
+    return now
+
+
+def tr(text, *values):
+    """Этот текст на языке программы. values встают на места {}."""
+    text = EN.get(text, text) if now == 'en' else text
+    return text.format(*values) if values else text

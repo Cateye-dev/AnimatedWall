@@ -1,0 +1,71 @@
+<!-- animated-wall 9TRX -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<script type="application/json" id="aw-settings">
+{ "title": "Снег над озером",
+  "properties": {
+    "speed": { "type": "slider", "text": "Скорость снега", "value": 1, "min": 0.1, "max": 3, "step": 0.05 },
+    "flakes": { "type": "slider", "text": "Сколько снега", "value": 260, "min": 0, "max": 900, "step": 10 },
+    "shine": { "type": "slider", "text": "Блики на воде", "value": 0.6, "min": 0, "max": 1, "step": 0.01 },
+    "snowColor": { "type": "color", "text": "Цвет снега", "value": "#F4F1E0" },
+    "wind": { "type": "checkbox", "text": "Ветер", "value": false } } }
+</script>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #050B1C; }
+#bg, canvas { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+#bg { object-fit: cover; }
+</style>
+</head>
+<body>
+<img id="bg" src="background.jpg" alt="">
+<canvas id="c"></canvas>
+<script>
+var set = JSON.parse(document.getElementById('aw-settings').textContent).properties, s = {};
+for (var k in set) s[k] = set[k].value;
+var c = document.getElementById('c'), g = c.getContext('2d');
+var W = 0, H = 0, paused = false, t = 0, last = performance.now(), snow = [];
+for (var i = 0; i < 900; i++) snow.push([Math.random(), Math.random(), 0.3 + Math.random() * 0.7, Math.random() * 6.28]);
+
+function size() {
+  var d = Math.min(window.devicePixelRatio || 1, 1.5);
+  W = c.width = Math.round(innerWidth * d); H = c.height = Math.round(innerHeight * d);
+}
+addEventListener('resize', size); size();
+
+function livelyPropertyListener(name, value) { if (name in s) s[name] = value; }
+function livelyAudioListener(bands) { }
+function livelyWallpaperPlaybackChanged(text) {
+  paused = JSON.parse(text).IsPaused;
+  if (!paused) { last = performance.now(); requestAnimationFrame(draw); }
+}
+
+function draw(now) {
+  if (paused) return;
+  requestAnimationFrame(draw);
+  var dt = Math.min((now - last) / 1000, 0.1); last = now; t += dt;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = '#FFF7D8';
+  for (var j = 0; j < 26; j++) {                       // дорожка луны на воде
+    var y = 0.64 + j * 0.013, w = (0.018 + j * 0.0035) * (0.6 + 0.4 * Math.sin(t * 1.7 + j * 1.9));
+    g.globalAlpha = s.shine * (0.45 - j * 0.013) * (0.6 + 0.4 * Math.sin(t * 2.3 + j * 2.7));
+    g.fillRect((0.66 - w + 0.006 * Math.sin(t + j)) * W, y * H, 2 * w * W, 0.004 * H);
+  }
+  g.fillStyle = s.snowColor;
+  for (var i = 0; i < s.flakes; i++) {
+    var f = snow[i];
+    f[1] += dt * s.speed * 0.06 * f[2];
+    f[0] += dt * (0.012 * Math.sin(t * 0.8 + f[3]) + (s.wind ? 0.07 * f[2] : 0));
+    if (f[1] > 1.01) f[1] = -0.01;
+    if (f[0] > 1.01) f[0] = -0.01; else if (f[0] < -0.01) f[0] = 1.01;
+    var q = (1 + 2.6 * f[2]) * H / 1080;
+    g.globalAlpha = 0.25 + 0.65 * f[2];
+    g.fillRect(f[0] * W, f[1] * H, q, q);
+  }
+  g.globalAlpha = 1;
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

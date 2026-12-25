@@ -1,0 +1,8 @@
+# Строки везде с LF, кроме файлов, которым нужен Windows
+* text=auto eol=lf
+*.iss text eol=crlf
+*.jpg binary
+*.png binary
+*.ico binary
+*.onnx binary
+*.wasm binary

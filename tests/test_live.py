@@ -1,0 +1,215 @@
+"""Проверка обоев в невидимом браузере и переходник для Wallpaper Engine. Нужен Edge или Chrome, иначе пропускаем."""
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from animated_wall import browser, cage, cdp, check, live, wall, wengine
+from animated_wall.walls import Wall
+
+HERE = Path(__file__).parent
+EXE = next((browser.find(b) for b in browser.BROWSERS.values() if browser.find(b)), None)
+PAGE = '''<!-- animated-wall 7K2M -->
+<!doctype html><html><head><meta charset="utf-8">
+<script type="application/json" id="aw-settings">{"title": "Проба", "properties": {
+ "speed": {"type": "slider", "text": "Скорость", "value": 1, "min": 0.1, "max": 3, "step": 0.1},
+ "dotColor": {"type": "color", "text": "Цвет", "value": "#FF8800"},
+ "music": {"type": "checkbox", "text": "Музыка", "value": true}}}</script>
+<style>html, body { margin: 0; height: 100%; } canvas { display: block; width: 100vw; height: 100vh; }</style></head>
+<body><canvas id="c"></canvas><script>
+var got = [], bands = null, paused = null, frames = 0, c = document.getElementById('c'), g = c.getContext('2d'), s = {speed: 1, dotColor: '#FF8800', music: true};
+function livelyPropertyListener(n, v) { got.push([n, v]); s[n] = v; }
+function livelyAudioListener(b) { bands = b; }
+function livelyWallpaperPlaybackChanged(t) { paused = JSON.parse(t).IsPaused; if (!paused) { requestAnimationFrame(draw); requestAnimationFrame(draw); } }
+function draw(t) { if (paused) return; frames++; requestAnimationFrame(draw); c.width = innerWidth; c.height = innerHeight;
+  g.fillStyle = s.dotColor; g.fillRect((t * s.speed / 5) % (c.width + 200) - 200, 100, 200, c.height - 200); BODY }
+requestAnimationFrame(draw);
+</script></body></html>'''
+
+
+def run(html):
+    a = wall.find_answer(html, '7K2M')
+    r, s = check.check_text(a)
+    live.check_live(EXE, a.html, s, r)
+    return r
+
+
+@unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
+class Profile(unittest.TestCase):
+    def test_forgotten_profile_is_removed(self):
+        old, fresh = (Path(tempfile.mkdtemp(prefix=cdp.PROFILE)) for _ in range(2))
+        os.utime(old, (time.time() - 7200,) * 2)
+        with cdp.Browser(EXE) as b:
+            own = b.dir
+            self.assertTrue(own.exists())
+        self.assertEqual((old.exists(), fresh.exists()), (False, True))
+        fresh.rmdir()
+
+
+@unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
+class Adapter(unittest.TestCase):
+    """Wallpaper Engine изображаем сами: зовём то, что зовёт она."""
+
+    @classmethod
+    def setUpClass(cls):
+        html = PAGE.replace('BODY', '')
+        cls.browser = cdp.Browser(EXE)
+        cls.addClassCleanup(cls.browser.close)
+        w = Wall('7K2M', 'Проба', html, wall.read_settings(html).items, own=True)       # без клетки: заглядываем внутрь
+        cls.page = p = cdp.Page(cls.browser, {'/index.html': ('text/html; charset=utf-8', wengine.page(w).encode())}, 960, 540)
+        p.before_load('window.wallpaperRegisterAudioListener = f => { window.__sound = f; };')
+        assert p.open()
+        cls.properties = wengine.project(w)['general']['properties']
+
+    def test_1_all_settings_come_at_start(self):
+        p = self.page
+        p.js(f'wallpaperPropertyListener.applyUserProperties({json.dumps(self.properties)}); undefined')
+        self.assertEqual(p.js('got'), [['speed', 1], ['dotColor', '#FF8800'], ['music', True]])
+
+    def test_2_one_changed_setting(self):
+        p = self.page
+        p.js('got.length = 0; wallpaperPropertyListener.applyUserProperties({dotcolor: {value: "0 0.5 1"}, ui_x: {value: 1}}); undefined')
+        self.assertEqual(p.js('got'), [['dotColor', '#0080FF']])
+
+    def test_3_frames_follow_the_engine(self):
+        p = self.page
+        for fps in (30, 15, 60):
+            p.js(f'wallpaperPropertyListener.applyGeneralProperties({{fps: {fps}}}); undefined')
+            p.pump(0.2)
+            a, t = p.js('frames'), p.js('performance.now()')
+            p.pump(1.5)
+            real = 1000 * (p.js('frames') - a) / (p.js('performance.now()') - t)
+            self.assertAlmostEqual(real, fps, delta=fps * 0.15)
+
+    def test_4_sound(self):
+        p = self.page
+        p.js('var raw = new Array(128).fill(0); raw[0] = 0.5; raw[64] = 0.3; raw[10] = 0.1; __sound(raw)')
+        bands = p.js('bands')
+        self.assertEqual(len(bands), 128)
+        self.assertTrue(all(0 <= b <= 1 for b in bands))
+        self.assertEqual(bands[0], 1)
+        self.assertTrue(0.3 < bands[20] < 0.5)
+
+    def test_5_pause_does_not_double_frames(self):
+        p = self.page
+        p.js('wallpaperPropertyListener.applyGeneralProperties({fps: 30}); wallpaperPropertyListener.setPaused(true); undefined')
+        p.pump(0.3)
+        a = p.js('frames')
+        p.pump(0.4)
+        self.assertEqual(p.js('frames'), a)
+        p.js('wallpaperPropertyListener.setPaused(false); undefined')
+        p.pump(0.2)
+        a, t = p.js('frames'), p.js('performance.now()')
+        p.pump(1)
+        self.assertLess(1000 * (p.js('frames') - a) / (p.js('performance.now()') - t), 36)
+
+    def test_6_no_errors(self):
+        self.assertEqual((self.page.errors, self.page.console, self.page.blocked), ([], [], []))
+
+
+@unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
+class Cage(unittest.TestCase):
+    """Чужая страница заперта, но настройки, звук, пауза и частота кадров до неё доходят. Сама она отвечает сообщением."""
+    ASK = '''window.addEventListener('message', function (e) { if (e.data[0] === 'property' && e.data[1] === 'ask') {
+      var can = {}; ['open', 'RTCPeerConnection', 'WebTransport'].forEach(function (n) { can[n] = typeof window[n]; });
+      try { can.storage = !!localStorage; } catch (x) { can.storage = false; }
+      try { can.parent = !!parent.document; } catch (x) { can.parent = false; }
+      parent.postMessage({ got: got, bands: bands && bands.length, paused: paused, frames: frames, can: can }, '*'); } });'''
+
+    def ask(self, page):
+        page.js("window.__told = null; livelyPropertyListener('ask', 1); undefined")
+        self.assertTrue(page.pump(5, lambda: page.js('window.__told')))
+        return page.js('window.__told')
+
+    def test_code_starts_when_the_size_is_known(self):
+        """Рамка сначала не знает своего размера. Код, который увидел экран 0 на 0, ломается навсегда."""
+        html = PAGE.replace('BODY', '').replace('<script>', '<script>parent.postMessage([innerWidth, innerHeight, "</script-->\u2028"], "*");', 1)
+        # спрятанная рамка размера не знает: так то же самое получается каждый раз, а не через раз
+        page = (cage.caged(html).replace('iframe { display: block;', 'iframe { display: none;')
+                .replace('<body>', "<body><script>window.born = []; addEventListener('message', e => { if (Array.isArray(e.data)) born.push(e.data); });"
+                                   "setTimeout(() => { document.getElementById('wall').style.display = 'block'; }, 500);</script>"))
+        with cdp.Browser(EXE) as b:
+            p = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', page.encode())}, 960, 540)
+            self.assertTrue(p.open())
+            self.assertTrue(p.pump(5, lambda: p.js('born.length')))
+            self.assertEqual(p.js('born'), [[960, 540, '</script-->\u2028']])
+
+    def test_all(self):
+        html = PAGE.replace('BODY', '').replace('requestAnimationFrame(draw);\n</script>', 'requestAnimationFrame(draw);' + self.ASK + '\n</script>')
+        w = Wall('7K2M', 'Проба', html, wall.read_settings(html).items)
+        with cdp.Browser(EXE) as b:
+            p = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', wengine.page(w).encode())}, 960, 540)
+            p.before_load('window.wallpaperRegisterAudioListener = f => { window.__sound = f; };'
+                          "window.addEventListener('message', e => { if (e.data && e.data.can) window.__told = e.data; });")
+            self.assertTrue(p.open())
+            p.js(f"wallpaperPropertyListener.applyUserProperties({json.dumps(wengine.project(w)['general']['properties'])}); undefined")
+            p.js('wallpaperPropertyListener.applyGeneralProperties({fps: 20}); undefined')
+            self.ask(p)                # настройки дождались рамку, а звук идёт без остановки, старый ей не нужен
+            p.js('__sound(new Array(128).fill(0.4)); undefined')
+            told = self.ask(p)
+            self.assertEqual([x for x in told['got'] if x[0] != 'ask'], [['speed', 1], ['dotColor', '#FF8800'], ['music', True]])
+            self.assertEqual((told['bands'], told['paused']), (128, None))
+            self.assertEqual(told['can'], {'open': 'undefined', 'RTCPeerConnection': 'undefined', 'WebTransport': 'undefined',
+                                           'storage': False, 'parent': False})
+            a, t = told['frames'], p.js('performance.now()')
+            p.pump(1.5)
+            real = 1000 * (self.ask(p)['frames'] - a) / (p.js('performance.now()') - t)
+            self.assertAlmostEqual(real, 20, delta=4)
+            p.js('wallpaperPropertyListener.setPaused(true); undefined')
+            p.pump(0.3)
+            told = self.ask(p)
+            p.pump(0.4)
+            self.assertEqual((told['paused'], self.ask(p)['frames']), (True, told['frames']))
+            self.assertEqual((p.errors, p.blocked), ([], []))
+
+
+@unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
+class WeakComputer(unittest.TestCase):
+    """Код от чата бывает тяжёлым. Рисовать он должен реже, а не съедать процессор."""
+
+    def rate(self, ms):
+        """Сколько кадров в секунду выйдет, если код рисует кадр столько миллисекунд."""
+        busy = f'for (var t0 = performance.now(); performance.now() - t0 < {ms};) {{}}' if ms else ''
+        page = wall.protected(cage.inside(PAGE.replace('BODY', busy), 60))
+        with cdp.Browser(EXE) as b:
+            p = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', page.encode())}, 960, 540)
+            self.assertTrue(p.open())
+            p.pump(5.5)
+            a, t = p.js('frames'), p.js('performance.now()')
+            p.pump(2)
+            return 1000 * (p.js('frames') - a) / (p.js('performance.now()') - t)
+
+    def test_light_code_is_smooth(self):
+        self.assertGreater(self.rate(0), 50)
+
+    def test_heavy_code_draws_less_often(self):
+        self.assertAlmostEqual(self.rate(9), 30, delta=4)
+        self.assertAlmostEqual(self.rate(38), 15, delta=3)
+
+
+@unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
+class LiveCheck(unittest.TestCase):
+    def test_storage_is_not_available_in_the_cage(self):
+        self.assertIn('localStorage', run(PAGE.replace('BODY', 'localStorage.setItem("a", 1);')).block[0])
+
+    def test_good(self):
+        r = run(PAGE.replace('BODY', ''))
+        self.assertEqual(r.block, [])
+        self.assertTrue(r.facts['moves'] and r.facts['pause'] and r.facts['fits'])
+        self.assertEqual(r.facts['dead'], ['music'])          # эту настройку проба не использует, и её должны поймать
+
+    def test_blank(self):
+        self.assertIn('пустой', run(PAGE.replace('BODY', 'g.clearRect(0, 0, c.width, c.height);')).block[0])
+
+    def test_error(self):
+        self.assertIn('nope is not defined', run(PAGE.replace('BODY', 'nope();')).block[0])
+
+    def test_hidden_network(self):
+        r = run(PAGE.replace('BODY', "if (!s.i) { s.i = new Image(); s.i.src = ['ht', 'tps:', '//example.com/a.png'].join(''); }"))
+        self.assertTrue(any('интернет' in b for b in r.block), r.block)
+
+
+if __name__ == '__main__':
+    unittest.main()

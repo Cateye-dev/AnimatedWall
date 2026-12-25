@@ -1,0 +1,484 @@
+"""Настоящее окно программы в работе. Запускает tests/test_window.py на невидимом рабочем столе:
+
+    python -m tests.window_run <сценарий> <папка с обоями>
+
+В последней строке печатает JSON с тем, что увидел. Звук выключен.
+"""
+import importlib.util
+import io
+import json
+import logging
+import subprocess
+import sys
+import threading
+import time
+import traceback
+from pathlib import Path
+
+from PIL import Image
+
+from animated_wall import app, cage, desktop, export, lang, live, lively, pages, single, wengine
+from animated_wall.library import Library
+from animated_wall.program import Program
+from animated_wall.winapi import user32
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Свои часы у обоев: два одинаковых запуска рисуют одно и то же, и любая разница на снимке это заслуга настройки
+STEPS = '<script>window.realTimeout = setTimeout.bind(window);</script><script>' + live.CLOCK + '</script><script>' + live.MUSIC + '''</script><script>
+{ const raf = requestAnimationFrame; let asked = 0; window.requestAnimationFrame = f => { asked++; return raf(f); };
+  addEventListener('message', async e => { if (e.data[0] !== 'step') { return; }
+    for (let i = 0; i < 400 && !asked; i++) { await new Promise(r => realTimeout(r, 20)); }
+    __awStep(e.data[1], true); parent.postMessage(['stepped'], '*'); }); }</script>'''
+
+
+class Hands:
+    """Руки проверки: нажимают на странице, смотрят на неё."""
+
+    def __init__(self, window):
+        self.window, self.program, self.last = window, window.program, 0
+
+    def _async(self, start):
+        """Дождаться того, что WebView2 делает не сразу. start() вернёт его задачу."""
+        from System import Action
+        ready, box = threading.Event(), []
+
+        def go():
+            task = start()
+
+            def done():
+                box.append(task)
+                ready.set()
+            task.GetAwaiter().OnCompleted(Action(done))
+        self.window.ui(go)
+        if not ready.wait(15):
+            raise TimeoutError('окно не ответило')
+        return box[0]
+
+    def js(self, code, wait=15):
+        """Выполнить тело функции на странице окна, обещания ждём."""
+        self.last += 1
+        name, end = f'__test{self.last}', time.monotonic() + wait
+        self._async(lambda: self.window.core.ExecuteScriptAsync(
+            f'(async () => {{ {code} }})().then(v => {name} = {{ v }}, e => {name} = {{ e: String(e.stack || e) }}); var {name}; 0'))
+        while time.monotonic() < end:
+            out = self._async(lambda: self.window.core.ExecuteScriptAsync(f'{name} ? JSON.stringify({name}) : 0')).Result
+            if out != '0':
+                out = json.loads(json.loads(out))
+                if 'e' in out:
+                    raise RuntimeError(out['e'])
+                return out.get('v')
+            time.sleep(0.02)
+        raise TimeoutError(code[:100])
+
+    def wait(self, condition, seconds=15):
+        end = time.monotonic() + seconds
+        while not self.js(f'return !!({condition})'):
+            if time.monotonic() > end:
+                raise TimeoutError(condition)
+            time.sleep(0.04)
+
+    def picture(self):
+        """Что сейчас видно в просмотре (PIL.Image), без скруглённых углов."""
+        from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat as Format
+        from System.IO import MemoryStream
+        stream = MemoryStream()
+        self._async(lambda: self.window.core.CapturePreviewAsync(Format.Png, stream))
+        image = Image.open(io.BytesIO(bytes(stream.ToArray()))).convert('RGB')
+        x, y, w, h = self.js('const r = $("screen").getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round)')
+        return image.crop((x + 14, y + 14, x + w - 14, y + h - 14))
+
+    def open(self, title):
+        self.js(f'const all = (await ask("begin")).recent; show(await ask("open", all.find(x => x.title === {json.dumps(title)}).id))')
+        self.wait('preview.ready')
+
+    def drop(self, path):
+        """Файл роняем так же, как это делает мышь."""
+        x, y = self.js('const r = $("screen").getBoundingClientRect(); return [r.left + 50, r.top + 50]')
+        data = {'items': [], 'files': [str(path)], 'dragOperationsMask': 1}
+        for kind in ('dragEnter', 'dragOver', 'drop'):
+            what = json.dumps({'type': kind, 'x': x, 'y': y, 'data': data})
+            self._async(lambda: self.window.core.CallDevToolsProtocolMethodAsync('Input.dispatchDragEvent', what))
+
+
+def usual(h):
+    """Обычная работа: листы, просмотр, ползунки, версии, пауза, окно."""
+    out = {'start': h.js('return [document.body.className, $("next").textContent, document.querySelectorAll("#slots button").length]')}
+    for title in ('Море точек', 'Проба'):
+        h.open(title)
+        time.sleep(1)
+        a = h.picture()
+        time.sleep(0.5)
+        moves = live.difference(a, h.picture())
+        h.js('$("pause").click()')
+        time.sleep(0.5)
+        a = h.picture()
+        time.sleep(0.5)
+        still = live.difference(a, h.picture())
+        # на паузе ползунок всё равно виден в деле
+        h.js('const i = document.querySelectorAll(".knob [type=range]")[1]; i.value = i.max; i.dispatchEvent(new Event("input"))')
+        time.sleep(0.8)
+        out[title] = {'moves': moves, 'still': still, 'on_pause': live.difference(a, h.picture())}
+        h.js('$("pause").click()')
+    h.open('Море точек')
+    saved = h.program.saved
+    h.js('''const [speed, height, dot] = document.querySelectorAll('.knob'), put = (i, v) => { i.value = v; i.dispatchEvent(new Event('input')); };
+      put(speed.querySelector('[type=text]'), '2,5'); put(height.querySelector('[type=text]'), '1000'); put(dot.querySelector('[type=text]'), '#f0a');
+      document.querySelector('.knob [type=checkbox]').click(); await new Promise(r => setTimeout(r, 700));''')
+    out['values'] = dict(saved.version().values)
+    out['clean'] = h.js('''const field = document.querySelectorAll('.knob [type=text]')[1], before = field.value;
+      field.dispatchEvent(new Event('change')); return [before, field.value]''')
+    h.js('document.querySelectorAll("#slots button")[0].click()')
+    h.wait('preview.wall.versions[0].current && preview.ready')
+    out['picked'] = [saved.current, h.program.saved.current, h.js('return document.querySelector(".knob [type=text]").value')]
+    h.js('''window.bands = []; const real = preview.send; preview.send = function (name, value) { if (name === 'audio') { bands.push(value); } real.call(this, name, value); };
+      $('sound').click(); await new Promise(r => setTimeout(r, 1500)); $('sound').click();''')
+    out['sound'] = h.js('return [bands.length, new Set(bands.map(b => b.length)).size, bands[0].length, Math.min(...bands.flat()), Math.max(...bands.flat()), Math.max(...bands.at(-1))]')
+    h.drop(ROOT / 'tests' / 'samples' / 'leak.html')
+    h.wait('$("hint").classList.contains("trouble")')
+    out['dangerous'] = h.js('return [$("hint").textContent, $("title").textContent]')
+    out['strangers'] = h.js('''const out = []; for (const n of ["view", "_work", "tell", "library", "__init__", "work"]) { try { await ask(n); out.push(n); } catch (e) {} } return out''')
+    out['frame'] = around(h)
+    return out
+
+
+def around(h):
+    """Своя шапка: развернуть, на весь экран, свернуть. Размер каждый раз возвращается точно прежний."""
+    frame, hwnd = h.window.frame, h.window.frame.hwnd
+    out = {'start': frame._rect()}
+    edges = frame._rect()
+    out['edges'] = [user32.SendMessageW(hwnd, 0x84, 0, (y & 0xFFFF) << 16 | (x & 0xFFFF)) for x, y in (
+        ((edges[0] + edges[2]) // 2, edges[1] + 2), (edges[0] + 10, edges[1] + 1), (edges[2] - 3, (edges[1] + edges[3]) // 2))]
+
+    def after(code):
+        h.js(code)
+        time.sleep(0.7)
+        return frame._rect()
+    after('$("maximize").click()')
+    out['big'] = [bool(user32.IsZoomed(hwnd)), h.js('return [document.body.classList.contains("big"), innerWidth === screen.availWidth]')]
+    out['back'] = after('$("maximize").click()')
+    after('wide(true)')
+    out['full'] = h.js('return [innerWidth === screen.width, innerHeight === screen.height, $("screen").clientWidth === screen.width]')
+    out['back_from_full'] = after('wide(false)')
+    after('$("minimize").click()')
+    out['small'] = [bool(user32.IsIconic(hwnd)), h.js('return document.visibilityState')]
+    return out
+
+
+def settings(h):
+    """Каждая настройка меняет картинку в самом окне."""
+    real, out = cage.shown, {}
+    pages.shown = lambda html, own=False, width=0: real(cage.with_head(html, STEPS), own, width)
+
+    def shot(title, s=None):
+        h.open(title)
+        h.js('''const step = () => new Promise(r => { const f = e => { if (e.data[0] === 'stepped') { removeEventListener('message', f); r(); } }; addEventListener('message', f); preview.send('step', 1500); });
+          $('cover').hidden = true; preview.frame.style.transition = 'none'; preview.frame.classList.add('seen'); await step();
+          const s = preview.wall.settings.find(s => s.name === NAME);
+          if (s) { const i = document.getElementById('knob-' + NAME); if (s.type === 'checkbox') { i.click(); } else {
+            const x = s.type === 'color' ? i : i.closest('.knob').querySelector('[type=range]'); x.value = VALUE; x.dispatchEvent(new Event('input')); } }
+          await step(); await new Promise(r => setTimeout(r, 250));'''
+             .replace('NAME', json.dumps(s and s.name)).replace('VALUE', json.dumps(s and live.other_value(s))))
+        image = h.picture()
+        if s:
+            time.sleep(0.3)
+            h.program.saved.put(s.name, s.value)
+        return image
+    for title in ('Море точек', 'Проба'):
+        base = shot(title)
+        out[title] = {'noise': live.difference(base, shot(title), 0)}
+        for s in h.program.saved.version().settings:
+            out[title][s.text] = live.difference(base, shot(title, s), 0)
+    return out
+
+
+def attack(h):
+    """Злой и зависший код прямо в просмотре, мимо проверки."""
+    spec = importlib.util.spec_from_file_location('leak', ROOT / 'tools' / 'leak.py')
+    leak = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(leak)
+    server, home, cover = leak.Server(), h.program.library, Image.new('RGB', (960, 540), '#335577')
+    page = (ROOT / 'tests' / 'samples' / 'leak.html').read_text(encoding='utf-8').replace('PORT', str(server.port))
+    reach = '''<script>setTimeout(function () { var out = {}; function t(n, f) { try { f(); out[n] = 'вышло'; } catch (e) { out[n] = e.name; } }
+      t('message', function () { chrome.webview.postMessage({ id: 777, name: 'close', args: [] }); });
+      t('title', function () { return parent.document.title; }); t('away', function () { top.location = 'https://animated-wall.example/words.js'; });
+      parent.postMessage({ reach: out }, '*'); location.href = 'https://animated-wall.example/index.html'; }, 200);</script>'''
+    home.new('Утечка', 'LEAK').add(page, [], cover)
+    home.new('Дотянуться', 'REAC').add(page.replace('</body>', reach + '</body>'), [], cover)
+    home.new('Зависшие', 'HANG').add('<!doctype html><html><head></head><body><script>setTimeout(function () { for (;;) {} }, 300);</script></body></html>', [], cover)
+    asked, real = [], h.program.receive
+    h.program.receive = lambda text, files=(): (asked.append(text), real(text, files))
+    h.js('window.told = null; addEventListener("message", e => { if (e.data && e.data.reach) { told = e.data.reach; } })')
+    h.open('Утечка')
+    time.sleep(5)
+    h.open('Дотянуться')
+    h.wait('told')
+    time.sleep(1)
+    out = {'reached': h.js('return told'), 'asked': [a for a in asked if '777' in a], 'window': h.js('return location.pathname')}
+    h.open('Зависшие')
+    time.sleep(1.5)
+    t = time.monotonic()
+    h.js('$("chat").click(); $("chat").click(); $("again").click()')
+    h.wait('document.body.classList.contains("start")')
+    h.open('Море точек')
+    return out | {'after_hang': time.monotonic() - t, 'seen': sorted(set(server.seen))}
+
+
+def twice(h):
+    """Программу запустили второй раз с файлом. Второго окна нет, прежнее выходит из свёрнутого и открывает файл."""
+    out, frame = {}, h.window.frame
+    h.js('$("minimize").click()')
+    time.sleep(0.8)
+    t = time.monotonic()
+    second = subprocess.run([sys.executable, '-m', 'animated_wall', '--home', str(h.program.library.home), str(ROOT / 'tests' / 'samples' / 'dots.html')],
+                            capture_output=True, text=True, timeout=25)
+    out['second'], out['took'], out['small'] = second.returncode, time.monotonic() - t, bool(user32.IsIconic(frame.hwnd))
+    h.wait('document.body.classList.contains("work")', 5)
+    h.wait('preview.ready', 30)
+    return out | {'title': h.js('return $("title").textContent'), 'versions': len(h.program.saved.versions)}
+
+
+def fallen(h):
+    """Процесс с обоями упал, потом ещё раз, потом упал весь WebView2."""
+    from System.Diagnostics import Process
+
+    def drawing():
+        return set(h.window.ui(lambda: [p.ProcessId for p in h.window.core.Environment.GetProcessInfos() if str(p.Kind) == 'Renderer']))
+    before, out = drawing(), {}
+    h.open('Море точек')
+    time.sleep(0.5)
+    for name in ('once', 'twice'):
+        for pid in drawing() - before:
+            Process.GetProcessById(pid).Kill()
+        time.sleep(2.5)
+        out[name] = h.js('return [preview.ready, $("hint").textContent, $("cover").hidden]')
+    h.open('Проба')
+    out['next'] = h.js('return [preview.ready, $("hint").textContent]')
+    Process.GetProcessById(int(h.window.ui(lambda: h.window.core.BrowserProcessId))).Kill()
+    time.sleep(3)
+    return out | {'restart': h.window.restart}
+
+
+def closing(h):
+    """Окно закрыли посреди проверки."""
+    h.drop(ROOT / 'tests' / 'samples' / 'dots.html')
+    h.wait('document.body.classList.contains("work")', 5)
+    job, end = h.program.job, time.monotonic() + 10
+    while not (job.cut and job.cut.__self__.browser) and time.monotonic() < end:
+        time.sleep(0.05)
+    time.sleep(1)
+    folder = job.cut.__self__.browser.dir              # job.cut это stop() нынешней проверки
+    return {'checking': folder.exists(), 'folder': str(folder)}
+
+
+class Programs:
+    """Lively и Wallpaper Engine понарошку: папки во временном месте, команды только записываем."""
+
+    def __init__(self, home):
+        self.told, self.running, self.stands = [], {'lively': False, 'engine': True}, {'lively': True, 'engine': True}
+        self.on, self.players, self.works = {'lively': [], 'engine': ''}, [1], True
+        self.app = lively.Lively(True, 'Lively.exe', home / 'lively', home / 'lively', 'C:\\Lively')
+        self.engine = wengine.Engine(home / 'engine', Path('wallpaper64.exe'))
+        lively.find = lambda: self.app if self.stands['lively'] else None
+        wengine.find = lambda: self.engine if self.stands['engine'] else None
+        lively.running_path = lambda: 'Lively.exe' if self.running['lively'] else None
+        wengine.running = lambda: self.running['engine']
+        lively.activate_store, wengine.send = self.lively_hears, self.engine_hears
+        lively.player_windows, lively.current, wengine.current = lambda: self.players, lambda app: self.on['lively'], lambda engine: self.on['engine']
+
+    def lively_hears(self, line):
+        self.told.append('lively ' + line)
+        if not line:
+            self.running['lively'] = True
+        elif line.startswith('setwp') and self.works:
+            self.on['lively'], self.players = [line.rsplit('\\', 1)[1].strip('"')], [self.players[0] + 1]
+
+    def engine_hears(self, engine, line):
+        self.told.append('engine ' + line)
+        if line.startswith('openWallpaper') and self.works:
+            self.running['engine'], self.on['engine'] = True, line
+
+
+def share(h):
+    """Лист 6: что стоит на компьютере, экспорт в обе программы, вопрос, где включать, и повторный экспорт."""
+    p, out = Programs(h.program.library.home), {}
+    h.program.window.program = h.program
+    looked = []
+    desktop.show_desktop = lambda: looked.append(True)
+
+    def sheet():
+        return h.js('return { hint: $("hint").textContent, next: $("next").checkVisibility() && !$("next").disabled && $("next").textContent, '
+                    'rows: [...document.querySelectorAll("#places > *")].map(r => r.innerText.replace(/\\s+/g, " ").trim()), '
+                    'checked: [...document.querySelectorAll("#places input")].map(i => i.checked), workshop: !$("workshop").disabled, '
+                    'choice: $("choice").checkVisibility() && [...$("choice").children].map(b => b.textContent), title: $("title").textContent }')
+
+    def ready():
+        h.wait('on("export") && !on("work") && share.found', 10)
+        time.sleep(0.1)
+        return sheet()
+
+    def press(code='$("next").click()'):
+        h.js(code)
+        h.wait('on("work")', 5)
+        h.wait('!on("work")', 30)
+        return ready()
+    h.open('Море точек')
+    h.program.saved.put('speed', 2.5)
+    h.js('$("next").click()')
+    out['both'] = ready()
+    out['done'] = press()
+    out['told'] = list(p.told)
+    out['files'] = sorted(str(f.relative_to(h.program.library.home)).replace('\\', '/') for name in ('lively', 'engine') for f in (h.program.library.home / name).rglob('*') if f.is_file())
+    out['speed'] = [json.loads((lively.folder(p.app, h.program.saved.id) / 'LivelyProperties.json').read_text(encoding='utf-8'))['speed']['value'],
+                    json.loads((wengine.folder(p.engine, h.program.saved.id) / 'project.json').read_text(encoding='utf-8'))['general']['properties']['speed']['value']]
+    h.js('$("next").click()')
+    out['looked'] = bool(looked) or time.sleep(0.5) or bool(looked)
+    # запущены обе: где включать, решает человек
+    p.running['lively'] = True
+    p.told.clear()
+    h.js('$("back").click()')
+    h.wait('preview.ready')
+    out['back'] = h.js('return [on("export"), $("next").textContent, $("hint").textContent, preview.ready]')
+    h.js('$("next").click()')
+    ready()
+    h.js('$("next").click()')
+    h.wait('!$("choice").hidden')
+    out['asks'] = sheet()
+    out['again'] = press('$("choice").children[0].click()')
+    out['told_again'] = list(p.told)
+    out['remembered'] = h.program.library.choices['show_in']
+    # передумал: включать в другой
+    h.js('document.querySelector("#places .link").click()')
+    h.wait('share.found.on === "engine"')
+    out['moved'] = ready()
+    # только в одну
+    h.js('$("place-engine").click()')
+    h.wait('share.found.on === "lively"')
+    out['one'] = sheet()
+    h.js('$("place-lively").click()')
+    h.wait('$("next").disabled')
+    out['none'] = sheet()
+    # обои не включились
+    h.js('$("place-lively").click()')
+    h.wait('share.found.on === "lively"')
+    p.works, export.WAIT = False, 1
+    out['fails'] = press()
+    # программу удалили, потом поставили снова: лист замечает сам
+    p.stands.update(lively=False, engine=False)
+    h.wait('!share.found.places.length', 6)
+    out['nothing'] = sheet()
+    p.stands['lively'] = True
+    h.wait('share.found.places.length', 6)
+    out['found'] = sheet()
+    return out
+
+
+def post(h):
+    """Лист 7: поля заполнены, человек их правит, проект уходит в Wallpaper Engine."""
+    home = h.program.library.home
+    p, copied, opened = Programs(home), [], []
+    desktop.clipboard_set_text = lambda text, *_: copied.append(str(text)) or True
+    wengine.show = lambda: opened.append(True)
+
+    def sheet():
+        return h.js('return { title: $("s-title").value, story: $("s-story").value, genre: $("s-genre").selectedOptions[0].textContent, age: $("s-rating").selectedOptions[0].textContent, '
+                    'steps: [...$("s-steps").children].map(li => li.innerText), next: [$("next").textContent, $("next").disabled], hint: $("hint").textContent, '
+                    'cover: $("s-cover").naturalWidth, name: $("title").textContent, back: $("back").checkVisibility(), copy: $("s-copy").textContent }')
+    h.open('Море точек')
+    h.js('$("next").click()')
+    h.wait('on("export") && share.found')
+    h.js('$("workshop").click()')
+    h.wait('on("post") && $("s-cover").complete && $("s-cover").naturalWidth')
+    out = {'filled': sheet()}
+    h.js('const put = (id, value, name) => { $(id).value = value; $(id).dispatchEvent(new Event(name)); }; put("s-title", "", "input")')
+    out['empty'] = sheet()
+    h.js('const put = (id, value, name) => { $(id).value = value; $(id).dispatchEvent(new Event(name)); }; '
+         'put("s-title", "Тихие точки", "input"); put("s-genre", "Relaxing", "change"); put("s-story", "Просто точки.", "input"); $("s-copy").click(); $("next").click()')
+    h.wait('$("s-copy").textContent === words.sCopied')
+    time.sleep(0.3)
+    out['changed'], out['copied'], out['opened'] = sheet(), [str(Path(x).relative_to(home)) for x in copied], opened
+    project = json.loads((wengine.folder(p.engine, h.program.saved.id) / 'project.json').read_text(encoding='utf-8'))
+    out['project'] = {k: project[k] for k in ('title', 'description', 'tags', 'contentrating')}
+    out['files'] = sorted(f.name for f in wengine.folder(p.engine, h.program.saved.id).iterdir())
+    h.js('$("back").click()')
+    h.wait('on("export") && share.found && preview.ready')
+    out['back'] = [h.js('return $("title").textContent'), h.js('return $("next").textContent')]
+    p.stands.update(engine=False)
+    h.wait('$("workshop").disabled', 5)
+    return out
+
+
+def speaks(h):
+    """Язык меняют на разных листах: слова новые, обои и настройки прежние."""
+    look = lambda: h.js('return { lang: document.documentElement.lang, next: $("next").textContent, head: $("tuning").querySelector("h2").textContent, chat: $("chat").textContent, '
+                        'speed: document.querySelector(".knob [type=text]")?.value, hint: $("hint").textContent, title: $("title").textContent, export: on("export"), places: $("places").innerText }')
+
+    def speak(language):
+        h.js(f'$("chat").click(); [...$("chats").querySelectorAll("[role=menuitemradio]")].find(b => b.textContent === "{language}").click()')
+        h.wait(f'menu.language === "{"en" if language == "English" else "ru"}"')
+    out = {'start': look()}
+    speak('English')
+    h.wait('on("start")')
+    out['start_en'] = look()
+    h.open('Море точек')
+    h.program.saved.put('speed', 2.5)
+    speak('русский')
+    h.wait('preview.ready && document.querySelector(".knob [type=text]").value === "2,5"')
+    out['tune'] = look()
+    speak('English')
+    h.wait('preview.ready && document.querySelector(".knob [type=text]").value === "2.5"')
+    out['tune_en'] = look()
+    Programs(h.program.library.home)
+    h.js('$("next").click()')
+    h.wait('on("export") && share.found')
+    speak('русский')
+    h.wait('on("export") && share.found')
+    out['export'] = look()
+    out['told'] = [lang.now, h.program.library.choices['language']]
+    return out
+
+
+def busy(h):
+    """Пока мы открыты, запускается окно с той же папкой WebView2, но другими ключами: так бывает, когда прошлый запуск ещё
+    закрывается. Оно должно дождаться нас, а не остаться невидимым навсегда."""
+    second = subprocess.Popen([sys.executable, '-W', 'ignore', '-m', 'tests.window_run', 'alive', str(h.program.library.home)],
+                              stdout=subprocess.PIPE, text=True, encoding='utf-8')
+    time.sleep(4)
+    return {'second': second}
+
+
+def alive(h):
+    return {'tries': h.window.tries, 'title': h.js('return document.title')}
+
+
+def main(scenarios):
+    scenario, home = sys.argv[1:]
+    if scenario != 'alive':
+        app.ARGS += ' --mute-audio'
+    sys.stdout.reconfigure(encoding='utf-8')
+    logging.basicConfig(level=logging.CRITICAL if scenarios is globals() else logging.ERROR)
+    out, done = {}, threading.Event()
+
+    def work(window):
+        try:
+            out.update(scenarios[scenario](Hands(window)))
+        except Exception:
+            out['error'] = traceback.format_exc()
+        finally:
+            window.close()
+            done.set()
+    held = single.claim(home)                          # как настоящая программа: второй запуск должен нас найти
+    library = Library(home)
+    lang.use(library.choices['language'])
+    window = app.Window(Program(library))
+    window.run(work)
+    window.program.finish()
+    done.wait(20)                                      # окно могло закрыться раньше, чем сценарий договорил
+    if 'second' in out and held and scenario == 'busy':
+        out['second'] = json.loads(out['second'].communicate(timeout=30)[0].strip().splitlines()[-1])
+    print(json.dumps(out, ensure_ascii=False))
+    app.leave(0)
+
+
+if __name__ == '__main__':
+    main(globals())

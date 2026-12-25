@@ -1,0 +1,270 @@
+"""Обои человека на диске. Каждая правка ложится отдельной версией, к старой можно вернуться.
+
+%LocalAppData%\\Animated Wall\\
+  settings.json                чат, язык и другие выборы человека
+  walls\\<имя>\\
+    wall.json                  название, описание, версии и значения настроек
+    background.jpg             фон, если он есть
+    versions\\1\\index.html     сами обои, рядом их снимок cover.jpg и размытый aura.jpg для окна. У живой картинки ещё
+                               markup.json: как её разметил чат
+  draft\\                     картинки, из которых обои ещё не сделали
+"""
+import json
+import os
+import re
+import shutil
+from dataclasses import asdict, dataclass, field, fields, replace
+from pathlib import Path
+
+from . import scene, wall, wengine, workshop
+from .files import folder_name, write_json, write_text
+from .walls import Wall
+
+HOME = Path(os.environ.get('LOCALAPPDATA', '.')) / 'Animated Wall'
+NAME = re.compile(r'[\w-]+', re.ASCII)                 # имя папки обоев: такие даёт files.folder_name
+COVER = (960, 540)
+CHOICES = {
+    'met': False,                  # знакомство (листы А, Б, В) уже было
+    'language': '',                # пусто: тот же, что у Windows
+    'chat': 'chatgpt', 'other': '',                    # какой чат и адрес своего, если выбран «Другой»
+    'claude_sends': False,         # нажимать ли Enter в Claude самим
+    'show_in': ''}                 # где включать обои, когда программы для них запущены обе: lively или engine
+
+
+@dataclass
+class Version:
+    n: int
+    asked: str = ''                # что человек попросил
+    own: bool = False              # живая картинка на нашем движке: чужого кода в ней нет
+    settings: list = field(default_factory=list)       # wall.Setting, value это начальное значение
+    values: dict = field(default_factory=dict)         # что человек поменял
+    glow: str = '#4A3F33'          # главный цвет снимка: им светится окно вокруг просмотра
+
+    @classmethod
+    def read(cls, data):
+        data = known(cls, data)
+        return cls(**data | {'settings': [wall.Setting(**known(wall.Setting, s)) for s in data.get('settings', [])]})
+
+    def value(self, s):
+        return self.values.get(s.name, s.value)
+
+
+def known(cls, data):
+    """Только те поля, которые знает эта версия программы: файл мог записать более новый выпуск."""
+    names = {f.name for f in fields(cls)}
+    return {k: v for k, v in data.items() if k in names}
+
+
+def fit(s, value):
+    """Значение, которое эта настройка примет. ValueError: такое ей не подходит."""
+    if s.type == 'checkbox':
+        if not isinstance(value, bool):
+            raise ValueError(f'{s.name}: нужно да или нет')
+        return value
+    if s.type == 'color':
+        value = wall.color(value)
+        if value is None:
+            raise ValueError(f'{s.name}: нужен цвет вида #RRGGBB')
+        return value
+    value = wall.number(value)
+    if value is None:
+        raise ValueError(f'{s.name}: нужно число')
+    return min(max(value, s.min), s.max)
+
+
+class Saved:
+    """Одни обои в папке человека."""
+
+    def __init__(self, folder, **about):
+        self.folder = Path(folder)
+        self.number = about.get('number', '')
+        self.title = about.get('title', '')
+        self.description = about.get('description', '')
+        self.story = about.get('story', '')            # описание для Steam Workshop, если человек его поправил
+        self.genre, self.rating = about.get('genre', ''), about.get('rating', 'Everyone')      # жанр пуст: угадываем по описанию
+        self.chat, self.talk = about.get('chat', ''), about.get('talk', '')        # в каком чате делали и адрес разговора
+        self.current = about.get('current', 0)
+        self.versions = [Version.read(v) for v in about.get('versions', [])]
+
+    @classmethod
+    def read(cls, folder):
+        return cls(folder, **json.loads((Path(folder) / 'wall.json').read_text(encoding='utf-8')))
+
+    @property
+    def id(self):
+        return self.folder.name
+
+    def save(self):
+        write_json(self.folder / 'wall.json', {
+            'number': self.number, 'title': self.title, 'description': self.description, 'story': self.story, 'genre': self.genre,
+            'rating': self.rating, 'chat': self.chat, 'talk': self.talk, 'current': self.current,
+            'versions': [asdict(v) for v in self.versions]})
+
+    # --- файлы ---
+
+    @property
+    def background(self):
+        path = self.folder / wall.BACKGROUND
+        return path if path.exists() else None
+
+    def place(self, n):
+        return self.folder / 'versions' / str(int(n))
+
+    def html(self, n=None):
+        html = (self.place(n or self.current) / 'index.html').read_text(encoding='utf-8')
+        return scene.fresh(html) if self.version(n).own else html
+
+    def markup(self):
+        """Разметка, из которой собрана нынешняя живая картинка: чату для правки. {}: её не сохранили."""
+        try:
+            return json.loads((self.place(self.current) / 'markup.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return {}
+
+    # --- версии ---
+
+    def version(self, n=None):
+        """Версия с этим номером, без номера нынешняя."""
+        n = n or self.current
+        found = next((v for v in self.versions if v.n == n), None)
+        if not found:
+            raise KeyError(f'нет версии {n}')
+        return found
+
+    def add(self, html, settings, cover, own=False, asked='', markup=None):
+        """Новая версия. То, что человек уже настроил, остаётся: правка просит изменить одно, а остальное сохранить."""
+        n = max((v.n for v in self.versions), default=0) + 1
+        values = {}
+        if self.versions:
+            old = self.version()
+            for s in settings:
+                was = next((x for x in old.settings if x.name == s.name and x.type == s.type), None)
+                if was and s.name in old.values:
+                    values[s.name] = fit(s, old.values[s.name])
+        place = self.place(n)
+        shutil.rmtree(place, ignore_errors=True)       # остаток прошлого раза: программу закрыли, пока она писала
+        place.mkdir(parents=True)
+        write_text(place / 'index.html', html)
+        if markup:
+            write_json(place / 'markup.json', markup)
+        v = Version(n, asked, own, settings, values)
+        if cover:
+            v.glow = save_cover(cover, place)
+        self.versions.append(v)
+        self.current = n
+        self.save()
+        return v
+
+    def pick(self, n):
+        self.current = self.version(n).n
+        self.save()
+
+    def put(self, name, value):
+        """Человек сдвинул ползунок или вписал число. Возвращает значение, которое правда записано."""
+        v = self.version()
+        s = next((s for s in v.settings if s.name == name), None)
+        if not s:
+            raise KeyError(f'нет настройки {name}')
+        value = fit(s, value)
+        v.values.pop(name, None)
+        if value != s.value:
+            v.values[name] = value
+        self.save()
+        return value
+
+    def cover(self):
+        """Снимок нынешней версии (PIL.Image)."""
+        from PIL import Image
+        try:
+            with Image.open(self.place(self.current) / 'cover.jpg') as image:
+                return image.convert('RGB')
+        except OSError:                                # снимок стёрли: обложкой будет ровный цвет обоев
+            return Image.new('RGB', COVER, self.version().glow)
+
+    def wall(self):
+        """Нынешняя версия для экспорта: начальные значения такие, какие выбрал человек."""
+        v = self.version()
+        return Wall(self.number, self.title, self.html(), [replace(s, value=v.value(s)) for s in v.settings],
+                    self.story or workshop.story(self.description), self.background,
+                    self.genre or workshop.guess(f'{self.title}. {self.description}'), self.rating, v.own)
+
+    def tell(self, name, value):
+        """Человек поправил то, что увидят в Steam Workshop. False: так нельзя, осталось прежнее."""
+        value = str(value).strip()
+        good = {'title': 0 < len(value) <= workshop.LONGEST['title'], 'story': len(value) <= workshop.LONGEST['story'],
+                'genre': value in wengine.GENRES, 'rating': value in wengine.RATINGS}
+        if not good.get(name):
+            return False
+        setattr(self, name, value)
+        self.save()
+        return True
+
+
+def save_cover(image, folder):
+    """Снимок обоев для списка версий и его размытая копия: из неё окно берёт мягкий свет вокруг просмотра. Возвращает
+    главный цвет снимка."""
+    from PIL import Image, ImageFilter
+    cover = image.convert('RGB')
+    cover.thumbnail(COVER, Image.LANCZOS)
+    cover.save(Path(folder) / 'cover.jpg', 'JPEG', quality=88)
+    small = cover.resize((96, 54), Image.BOX)
+    small.filter(ImageFilter.GaussianBlur(7)).save(Path(folder) / 'aura.jpg', 'JPEG', quality=90)
+    points = small.resize((32, 18), Image.BOX)
+    points = [points.getpixel((x, y)) for y in range(points.height) for x in range(points.width)]
+    points.sort(key=lambda p: (max(p) - min(p)) * 1.5 + max(p), reverse=True)      # самые яркие и цветные
+    best = points[:len(points) // 6]
+    return '#' + ''.join(f'{round(sum(p[i] for p in best) / len(best)):02X}' for i in range(3))
+
+
+class Library:
+    def __init__(self, home=HOME):
+        self.home = Path(home)
+        self.walls = self.home / 'walls'
+        self.choices = dict(CHOICES)
+        try:
+            saved = json.loads((self.home / 'settings.json').read_text(encoding='utf-8'))
+            self.choices.update({k: v for k, v in saved.items() if k in CHOICES and type(v) is type(CHOICES[k])})
+        except (OSError, ValueError, AttributeError):
+            pass                                       # первого запуска ещё не было или файл испорчен: берём обычное
+
+    def choose(self, **changed):
+        self.choices.update(changed)
+        self.home.mkdir(parents=True, exist_ok=True)
+        write_json(self.home / 'settings.json', self.choices)
+
+    def new(self, title, number, background=None, **about):
+        """Папка под новые обои. background: уже сохранённая картинка, копируем её к обоям."""
+        folder = self.walls / folder_name(title, number)
+        while folder.exists():                         # тот же файл открыли второй раз: это другие обои, прежние не трогаем
+            number = wall.new_number()
+            folder = self.walls / folder_name(title, number)
+        folder.mkdir(parents=True)
+        if background:
+            shutil.copyfile(background, folder / wall.BACKGROUND)
+        return Saved(folder, number=number, title=title, **about)
+
+    def open(self, name):
+        """Обои по имени папки. Имя приходит со страницы окна, поэтому берём только то, что лежит прямо в walls."""
+        folder = self.walls / str(name)
+        if not NAME.fullmatch(str(name)) or not (folder / 'wall.json').is_file():
+            raise KeyError(f'нет обоев {name}')
+        return Saved.read(folder)
+
+    def recent(self, limit=12):
+        """Последние обои, новые первыми. Испорченные пропускаем."""
+        try:
+            places = [p for p in self.walls.iterdir() if NAME.fullmatch(p.name) and (p / 'wall.json').is_file()]
+        except OSError:
+            return []
+        places.sort(key=lambda p: (p / 'wall.json').stat().st_mtime, reverse=True)
+        found = []
+        for place in places:
+            try:
+                saved = Saved.read(place)
+                saved.version()
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            found.append(saved)
+            if len(found) == limit:
+                break
+        return found

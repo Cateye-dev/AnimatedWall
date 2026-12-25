@@ -1,0 +1,574 @@
+'use strict';
+/* Страница окна. Что показать, говорит программа (app.py), что изменил человек, сразу узнаёт она: страница сама ничего
+   не хранит. Чужой текст вставляем только через textContent. */
+
+const $ = id => document.getElementById(id);
+let words = WORDS.ru;
+
+function make(tag, about = {}, ...inside) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(about)) {
+    if (name in node && name !== 'role') { node[name] = value; } else { node.setAttribute(name, value); }
+  }
+  node.append(...inside);
+  return node;
+}
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+}
+
+/* --- связь с программой --- */
+
+const link = chrome.webview, waiting = new Map(), news = {};
+let last = 0;
+function ask(name, ...args) {
+  return new Promise((done, fail) => { waiting.set(++last, [done, fail]); link.postMessage({ id: last, name, args }); });
+}
+link.addEventListener('message', ({ data }) => {
+  if (!data.id) { news[data.news](data.value); return; }
+  const [done, fail] = waiting.get(data.id);
+  waiting.delete(data.id);
+  if (data.error) { fail(new Error(data.error)); } else { done(data.value); }
+});
+
+/* --- просмотр --- */
+
+const preview = {
+  wall: null, frame: null, ready: false, paused: false,
+
+  open(wall) {
+    this.shut();
+    this.wall = wall;
+    $('cover').src = wall.cover;
+    $('cover').hidden = false;
+    // Код от чата заперт так же, как в готовых обоях: ему можно только рисовать. Нашему движку нужна ещё сама картинка,
+    // а чужому адресу браузер её точки не отдаёт. До окна и программы не дотянуться ни тому, ни другому
+    this.frame = make('iframe', { sandbox: wall.own ? 'allow-scripts allow-same-origin' : 'allow-scripts', tabIndex: -1 });
+    this.frame.src = `${wall.page}?${screen.width}`;
+    $('screen').insertBefore(this.frame, $('shield'));
+    this.fit();
+  },
+  shut() {
+    if (this.frame) { this.frame.remove(); }
+    this.wall = this.frame = null;
+    this.ready = false;
+    $('cover').hidden = true;
+  },
+  fall() {                                             // обои упали: вместо них остаётся их снимок
+    if (this.frame) { this.frame.remove(); }
+    this.ready = false;
+  },
+  send(...message) { if (this.ready) { this.frame.contentWindow.postMessage(message, '*'); } },
+
+  // Код от чата рассчитан на весь экран. Пусть думает, что он на нём и есть, просто точки крупные: тогда звёзды и буквы
+  // в маленьком окне такие же, как будут на рабочем столе, а рисует он меньше. Наш движок подстраивается сам
+  fit() {
+    if (!this.frame || this.wall.own) { return; }
+    const box = $('screen'), k = box.clientWidth / screen.width;
+    Object.assign(this.frame.style, { width: screen.width + 'px', height: box.clientHeight / k + 'px', zoom: k });
+  },
+  hear(e) {
+    if (!this.frame || e.source !== this.frame.contentWindow || e.data !== 'ready') { return; }
+    this.ready = true;
+    for (const s of this.wall.settings) { this.send('property', s.name, s.now); }
+    this.play(true);
+    if (this.paused) { this.rest(); }
+    const frame = this.frame;
+    setTimeout(() => frame.classList.add('seen'), 250);
+  },
+  play(on) { this.send('playback', JSON.stringify({ IsPaused: !on })); },
+  // Настройку меняют на паузе: обои оживают, пока двигают ползунок, иначе перемену не увидеть
+  change(name, value) {
+    this.send('property', name, value);
+    if (this.paused) { this.play(true); this.rest(); }
+  },
+  rest() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { if (this.paused) { this.play(false); } }, 300);
+  },
+  pause(on) {
+    this.paused = on;
+    this.play(!on);
+    $('pause').setAttribute('aria-pressed', on);
+    $('pause').querySelector('use').setAttribute('href', on ? '#i-play' : '#i-pause');
+    $('pause').querySelector('span').textContent = on ? words.play : words.pause;
+  },
+};
+addEventListener('message', e => preview.hear(e));
+new ResizeObserver(() => preview.fit()).observe($('screen'));
+
+function sound(on) {
+  $('sound').setAttribute('aria-pressed', on);
+  music.stop();
+  if (on) { music.start(bands => preview.send('audio', bands)); } else { preview.send('audio', new Array(128).fill(0)); }
+}
+
+let full = false;
+function wide(on) {
+  if (full === on) { return; }
+  full = on;
+  document.body.classList.toggle('wide', on);
+  document.body.classList.toggle('fresh', on);
+  if (on) { setTimeout(() => document.body.classList.remove('fresh'), 2500); }
+  ask('fullscreen', on);
+}
+
+/* --- настройки --- */
+
+const say = (s, value) => s.percent ? +(value * 100).toFixed(1) + '%' : String(+value.toFixed(4)).replace('.', words.comma).replace('-', '\u2212');
+const number = text => /\d/.test(text) ? Number(text.replace(/[\s%\u00a0]/g, '').replace(',', '.').replace('\u2212', '-')) : NaN;
+
+function knob(s) {
+  const id = 'knob-' + s.name;
+  let timer = 0;
+  // Обои слушаются сразу, а на диск пишем, когда рука остановилась
+  const change = (value, wait) => {
+    s.now = value;
+    preview.change(s.name, value);
+    clearTimeout(timer);
+    timer = setTimeout(() => ask('put', s.name, value), wait);
+  };
+  const label = make('label', { htmlFor: id, textContent: s.text, title: s.text });
+
+  if (s.type === 'checkbox') {
+    const box = make('input', { type: 'checkbox', id, checked: s.now });
+    box.onchange = () => change(box.checked, 0);
+    return make('div', { className: 'knob' }, label, box);
+  }
+
+  const field = make('input', { type: 'text', id, spellcheck: false, autocomplete: 'off' });
+  const read = s.type === 'color'
+    ? text => { const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(text.trim()); return m ? '#' + (m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1]).toUpperCase() : null; }
+    : text => { const n = number(text) / (s.percent ? 100 : 1); return Number.isFinite(n) ? +Math.min(s.max, Math.max(s.min, n)).toFixed(6) : null; };
+  const write = s.type === 'color' ? value => value : value => say(s, value);
+  const other = s.type === 'color' ? make('input', { type: 'color', title: s.text, ariaLabel: s.text })
+    : make('input', { type: 'range', min: s.min, max: s.max, step: s.step, ariaLabel: s.text });
+  const show = value => {
+    other.value = value;
+    other.style.setProperty('--at', (value - s.min) / (s.max - s.min) * 100 + '%');
+  };
+  show(s.now);
+  field.value = write(s.now);
+
+  other.oninput = () => {
+    const value = s.type === 'color' ? other.value.toUpperCase() : Number(other.value);
+    show(value);
+    field.value = write(value);
+    field.classList.remove('wrong');
+    change(value, 250);
+  };
+  field.oninput = () => {
+    const value = read(field.value);
+    field.classList.toggle('wrong', value === null);
+    if (value !== null) { show(value); change(value, 400); }
+  };
+  field.onblur = field.onchange = () => { field.value = write(s.now); field.classList.remove('wrong'); };
+  field.onfocus = () => field.select();
+  field.onkeydown = e => {
+    if (e.key === 'Enter') { field.blur(); }
+    const way = { ArrowUp: 1, ArrowDown: -1 }[e.key];
+    if (way && s.type === 'slider') {
+      e.preventDefault();
+      const value = +Math.min(s.max, Math.max(s.min, s.now + way * s.step)).toFixed(6);
+      show(value);
+      field.value = write(value);
+      change(value, 250);
+    }
+  };
+  if (s.type === 'color') {
+    field.className = 'hex';
+    return make('div', { className: 'knob' }, label, other, field);
+  }
+  return make('div', { className: 'knob' }, label, field, other);
+}
+
+/* --- листы --- */
+
+let tab = 'chat', now = {};                            // что выбрано: «С нуля» или «Из своей картинки», и что сейчас на листе
+const texts = { chat: '', own: '' };                   // у каждого начала своё описание
+
+function slots(title, items, press) {
+  $('strip').querySelector('h2').textContent = title;
+  $('slots').replaceChildren(...items.map(x => {
+    const button = make('button', { className: 'slot', title: x.title || '' }, make('img', { src: x.cover, alt: x.title || '', draggable: false }));
+    if (x.n) { button.append(make('b', { textContent: x.n })); }
+    if (x.current) { button.setAttribute('aria-current', true); }
+    button.onclick = () => press(x);
+    return button;
+  }), ...Array.from({ length: Math.max(0, 4 - items.length) }, () => make('span', { className: 'slot' })));
+  const chosen = $('slots').querySelector('[aria-current]');
+  if (chosen) { chosen.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } else { $('slots').scrollLeft = 0; }
+  more();
+}
+function more() {                                      // справа есть ещё: край тает
+  const box = $('slots');
+  box.classList.toggle('more', box.scrollLeft + box.clientWidth < box.scrollWidth - 8);
+}
+$('slots').onscroll = more;
+$('slots').onwheel = e => { $('slots').scrollLeft += e.deltaY || e.deltaX; };
+new ResizeObserver(more).observe($('slots'));
+
+function sheet(name, working = false) {
+  document.body.classList.remove('start', 'tune', 'draft', 'asks', 'export', 'first', 'post');
+  document.body.classList.add(name);
+  document.body.classList.toggle('work', working);
+  for (const part of ['tuning', 'export', 'strip', 'begin', 'change', 'chat']) { $(part).inert = working; }
+  if (working) { menu.open(false); }
+  $('next').disabled = false;
+  $('tip').hidden = true;
+  dots(-1);
+  hint('');
+}
+const on = name => document.body.classList.contains(name);
+function hint(text, trouble = false) {
+  $('hint').textContent = text;
+  $('hint').title = '';
+  $('hint').classList.toggle('trouble', trouble);
+}
+function picture(cover, chip = '') {                   // неподвижная картинка вместо просмотра
+  $('cover').hidden = !cover;
+  if (cover) { $('cover').src = cover; }
+  $('chip').hidden = !chip;
+  $('chip').textContent = chip;
+}
+function later() {                                     // настроек ещё нет
+  $('knobs').className = 'none';
+  $('knobs').replaceChildren(make('p', { textContent: words.settingsLater }));
+}
+
+const failed = why => hint(words.trouble + why, true);
+function show(state) {
+  now = state;
+  if (state.done) {                                    // просьба выполнена: поле для следующей пустое
+    $('wish').value = '';
+    if (state.wall) { texts.chat = texts.own = ''; }
+  }
+  if (state.wall) { tune(state.wall); } else { start(state.tab); }
+  if (state.wall && state.at === 'export') { share.open(state.exported); }
+  if (state.trouble) { failed(state.trouble); }
+}
+
+function start(which) {                                // лист 1, а с картинкой 2 или 3
+  const draft = now.drafts[which];
+  tab = which;
+  preview.shut();
+  sound(false);
+  sheet('start');
+  document.body.classList.toggle('draft', !!draft);
+  $('aura').classList.remove('on');
+  $('screen').style.removeProperty('--glow');
+  $('title').textContent = '';
+  later();
+  $('scratch').setAttribute('aria-selected', tab === 'chat');
+  $('picture').setAttribute('aria-selected', tab === 'own');
+  $('what').value = texts[tab] = texts[tab] || (draft ? draft.what : '');
+  $('what').placeholder = tab === 'own' ? words.whatPicture : words.whatScratch;
+  $('empty').querySelector('p').textContent = tab === 'own' ? words.emptyPicture : words.empty;
+  picture(draft && draft.picture, draft && (tab === 'own' ? draft.name : words.downloaded));
+  if (draft && tab === 'chat') {
+    slots(words.variants, draft.pictures, x => { if (!x.current) { ask('variant', x.n).then(show); } });
+  } else {
+    slots(now.recent.length ? words.recent : words.versions, now.recent, x => ask('open', x.id).then(show));
+  }
+  hint(tab === 'own' ? draft ? words.hintOwn : words.hintPicture : draft ? words.hintDraft : words.hintScratch);
+  $('another').hidden = !draft || tab === 'own';
+  $('next').textContent = draft ? words.animate : tab === 'own' ? words.choose : words.create;
+  if (!now.recent.length && !draft) { first(); }
+}
+
+function first() {                                     // лист Г: своих обоев ещё нет, помогаем сделать первые
+  if (meet.fresh) { dots(3); }
+  if (tab === 'own') { return; }
+  document.body.classList.add('first');
+  if (!texts.chat && meet.fresh) { $('what').value = texts.chat = words.ready[0].what; }
+  $('strip').querySelector('h2').textContent = words.examples;
+  $('slots').replaceChildren(...words.ready.map(x => {
+    const button = make('button', { className: 'plain', textContent: x.name });
+    button.onclick = () => { $('what').value = texts.chat = x.what; tell(); };
+    return button;
+  }));
+  hint(words.dHint);
+  tell();
+}
+const example = what => words.ready.some(x => x.what === what);
+function tell() {                                      // какой пример взят и пора ли нажать «Создать»
+  const what = $('what').value.trim();
+  words.ready.forEach((x, i) => $('slots').children[i].setAttribute('aria-pressed', x.what === what));
+  $('tip').hidden = !what;
+}
+
+function tune(wall) {                                  // лист 5
+  sheet('tune');
+  picture('');
+  $('another').hidden = true;
+  $('title').textContent = wall.title;
+  $('aura').style.backgroundImage = `url(${wall.aura})`;
+  $('aura').classList.add('on');
+  $('screen').style.setProperty('--glow', wall.glow);
+  $('knobs').className = '';
+  $('knobs').replaceChildren(...wall.settings.map(knob));
+  // Поля для чисел одной ширины: такой, чтобы влезло самое длинное число
+  const sliders = wall.settings.filter(s => s.type === 'slider');
+  $('knobs').style.setProperty('--signs', Math.max(4, ...sliders.flatMap(s => [s.min, s.max, s.now, s.min + s.step].map(v => say(s, v).length))));
+  $('knobs').scrollTop = 0;
+  slots(words.versions, wall.versions, x => {
+    if (!x.current) { ask('pick', x.n).then(state => show({ ...state, at: on('export') ? 'export' : '' })); }
+  });
+  hint(words.hintReady);
+  $('next').textContent = words.export;
+  preview.open(wall);
+}
+
+/* --- лист 6: какие программы для обоев есть на этом компьютере --- */
+
+const share = {
+  off: new Set(), found: null, result: null,           // с каких программ сняли галочку, что нашлось, чем кончился экспорт
+
+  open(result = null) {
+    this.result = result;
+    this.found = null;
+    document.body.classList.add('export');
+    $('next').disabled = true;
+    this.look();
+  },
+  close() {
+    document.body.classList.remove('export');
+    $('next').disabled = false;
+    $('next').textContent = words.export;
+    hint(words.hintReady);
+  },
+  // Программу могут поставить или открыть, пока лист на экране: смотрим каждые две секунды
+  async look() {
+    clearTimeout(this.timer);
+    const found = await ask('places', [...this.off]);
+    if (!on('export') || on('work')) { return; }
+    if (this.found && found.places.length !== this.found.places.length) { this.result = null; }
+    if (JSON.stringify(found) !== JSON.stringify(this.found)) { this.found = found; this.draw(); }
+    this.timer = setTimeout(() => this.look(), 2000);
+  },
+  draw() {
+    const { places, on: here, choice } = this.found, chosen = places.filter(p => !this.off.has(p.id));
+    $('places').className = places.length ? '' : 'none';
+    $('places').replaceChildren(...places.map(p => this.row(p, here, choice && chosen.length > 1)), ...(places.length ? [] : this.offers()));
+    $('workshop').disabled = !places.some(p => p.id === 'engine');
+    $('workshop').title = $('workshop').disabled ? words.needsEngine : '';
+    $('next').disabled = !chosen.length;
+    this.say(chosen, places);
+  },
+  say(chosen, places) {                                // подсказка и главная кнопка
+    const one = text => text.replace('{name}', chosen[0].name);
+    if (this.result) {
+      hint(this.result.shown ? words.exported : words.added);
+      $('next').textContent = this.result.shown ? words.look : words.exportNone;
+    } else {
+      hint(!places.length ? words.installLater : !chosen.length ? words.toNone : chosen.length > 1 ? words.toBoth : one(words.toOne));
+      $('next').textContent = !chosen.length ? words.exportNone : chosen.length > 1 ? words.exportBoth : one(words.exportOne);
+    }
+  },
+  row(p, here, choice) {
+    const box = make('input', { type: 'checkbox', id: 'place-' + p.id, checked: !this.off.has(p.id) });
+    box.onchange = () => { this.off[box.checked ? 'delete' : 'add'](p.id); this.result = null; this.look(); };
+    const about = make('span', {}, p.running ? words.running : p.ready ? words.installed : words.unopened);
+    const row = make('div', { className: 'place' }, box, make('label', { htmlFor: box.id }, make('b', { textContent: p.name }), about));
+    if (here === p.id) { row.append(make('em', { textContent: words.turnHere })); } else if (here && choice && p.ready) {
+      const button = make('button', { className: 'link', textContent: words.turnThere });
+      button.onclick = () => ask('choose', 'show_in', p.id).then(() => { this.result = null; this.look(); });
+      row.append(button);
+    }
+    return row;
+  },
+  offers() {                                           // ни одной программы нет: где их взять
+    return [make('p', { textContent: words.noPlace }), ...['lively', 'engine'].map(id => {
+      const button = make('button', { className: 'plain', textContent: id === 'lively' ? words.install : words.steam });
+      button.onclick = () => ask('get', id);
+      return make('div', {}, make('b', { textContent: id === 'lively' ? 'Lively' : 'Wallpaper Engine' }), make('span', { textContent: words[id] }), button);
+    })];
+  },
+  // Главная кнопка: положить в отмеченные программы. Где включать, если непонятно, спрашиваем один раз
+  async go() {
+    if (this.result && this.result.shown) { ask('look'); return; }
+    const chosen = this.found.places.filter(p => !this.off.has(p.id)), ids = chosen.map(p => p.id);
+    if (!this.found.choice || this.found.on || chosen.length < 2) { ask('export', ids); return; }
+    hint(words.whichTurn);
+    $('choice').replaceChildren(...chosen.map(p => {
+      const button = make('button', { className: 'plain', textContent: p.name });
+      button.onclick = () => ask('choose', 'show_in', p.id).then(() => ask('export', ids));
+      return button;
+    }));
+    choosing(true);
+  },
+};
+function choosing(yes) {                               // вместо главной кнопки вопрос с двумя ответами
+  $('choice').hidden = !yes;
+  $('next').hidden = yes;
+}
+
+function work({ steps, at, hint: name, more: why, question }) {        // лист 4: что программа уже сделала и чего ждёт
+  if (!on('work')) {
+    const draft = !now.wall && now.drafts[tab], sharing = on('export');
+    preview.shut();
+    sound(false);
+    sheet(now.wall ? 'tune' : 'start', true);
+    document.body.classList.toggle('export', sharing);
+    choosing(false);
+    if (!now.wall) { later(); }
+    picture(now.wall ? now.wall.cover : draft && draft.picture);
+  }
+  $('steps').replaceChildren(...steps.map((step, i) => {
+    const how = i < at ? 2 : i === at ? 1 : 0;
+    let text = words.steps[step][how];
+    if (!how && ['copy', 'both'].includes(steps[i - 1])) { text = words.take + text[0].toLowerCase() + text.slice(1); }
+    const li = make('li', { className: ['', 'now', 'done'][how] }, icon(['later', 'dots', 'check'][how]), text);
+    if (how === 1) { li.setAttribute('aria-current', 'step'); }
+    return li;
+  }));
+  document.body.classList.toggle('asks', !!question);
+  hint(question || words.hints[name] || '');
+  $('hint').title = why;                               // что именно сломано, покажем, если навести мышь
+  if (question) { $('next').textContent = words.yes; }
+}
+
+function next() {                                      // главная кнопка: на каждом листе свой следующий шаг
+  if (meet.page) { meet.next(); return; }
+  if (on('post')) { post.go(); return; }
+  if (on('work')) { ask('again'); return; }
+  if (now.wall) { if (on('export')) { share.go(); } else { share.open(); } return; }
+  const what = $('what').value.trim();
+  if (now.drafts[tab]) { ask('animate', tab, what); } else if (tab === 'own') { $('file').click(); } else if (what) { ask('create', what, on('first') && example(what)); } else {
+    hint(words.hintEmpty);
+    $('what').focus();
+  }
+}
+
+/* --- кнопки --- */
+
+$('again').onclick = () => ask('leave').then(show);
+$('stop').onclick = () => ask('stop');
+$('scratch').onclick = () => start('chat');
+$('picture').onclick = () => start('own');
+$('next').onclick = next;
+$('another').onclick = () => ask('another', $('what').value);
+$('back').onclick = () => { if (meet.page) { meet.back(); } else if (on('post')) { post.close(); } else if ($('choice').hidden) { share.close(); } else { choosing(false); share.draw(); } };
+$('empty').onclick = () => { if (tab === 'own') { $('file').click(); } };
+$('file').onchange = e => { give(e.target.files); e.target.value = ''; };
+$('what').oninput = () => { texts[tab] = $('what').value; if (on('first')) { tell(); } };
+$('send').onclick = () => { if ($('wish').value.trim()) { ask('edit', $('wish').value); } else { $('wish').focus(); } };
+// Enter отправляет, новая строка через Shift+Enter: как в самих чатах
+for (const [field, button] of [['what', 'next'], ['wish', 'send']]) {
+  $(field).onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $(button).click(); } };
+}
+$('sound').onclick = () => sound($('sound').getAttribute('aria-pressed') !== 'true');
+$('pause').onclick = () => preview.pause(!preview.paused);
+$('full').onclick = () => wide(true);
+$('shield').onclick = () => wide(false);
+for (const name of ['minimize', 'maximize', 'close']) { $(name).onclick = () => ask(name); }
+
+// Списки в шапке: язык и чат
+const menu = {
+  chats: [], chat: '', site: '', languages: [], language: '',
+
+  open(on, which = null) {
+    for (const box of document.querySelectorAll('.menu')) {
+      const now = on && box === which;
+      box.lastElementChild.hidden = !now;
+      box.firstElementChild.setAttribute('aria-expanded', now);
+    }
+  },
+  item(text, chosen, press) {
+    const button = make('button', { role: 'menuitemradio' }, icon('check'), text);
+    button.setAttribute('aria-checked', chosen);
+    button.onclick = press;
+    return button;
+  },
+  take({ chats, chat, site }) {                        // чаты и какой из них выбран
+    Object.assign(this, { chats, chat, site });
+    this.fill();
+  },
+  fill() {
+    const own = this.chats.find(c => c.id === 'other'), [list, language] = $('chats').querySelectorAll(':scope > div');
+    $('chat').querySelector('span').textContent = words.chat + this.chats.find(c => c.id === this.chat).name;
+    list.replaceChildren(...this.chats.map(c => this.item(c.name, c.id === this.chat, () => {
+      this.open(false);
+      ask('choose', 'chat', c.id).then(chats => this.take(chats));
+    })), this.address(own));
+    const speech = () => this.languages.map(([id, name]) => this.item(name, id === this.language, () => { this.open(false); speak(id); }));
+    language.replaceChildren(...speech());
+    $('tongue').lastElementChild.replaceChildren(...speech());
+    $('tongue').querySelector('span').textContent = `${words.language}: ${this.languages.find(l => l[0] === this.language)[1]}`;
+  },
+  address(own) {                                       // «Другой»: поле для адреса своего чата
+    const button = this.item(own ? words.bAddress : words.other, false, () => {
+      const field = make('input', { type: 'text', value: this.site, placeholder: 'https://', spellcheck: false, autocomplete: 'off', ariaLabel: words.bAddress });
+      field.oninput = () => field.classList.remove('wrong');
+      field.onkeydown = e => {
+        if (e.key === 'Enter') { ask('site', field.value).then(chats => { if (chats) { this.open(false); this.take(chats); } else { field.classList.add('wrong'); } }); }
+      };
+      button.replaceWith(field);
+      field.focus();
+    });
+    return button;
+  },
+};
+for (const box of document.querySelectorAll('.menu')) {
+  box.firstElementChild.onclick = () => { const on = box.lastElementChild.hidden; menu.fill(); menu.open(on, box); };
+}
+for (const box of document.querySelectorAll('.claude')) {
+  box.onchange = () => ask('choose', 'claude_sends', box.checked).then(chats => {
+    for (const other of document.querySelectorAll('.claude')) { other.checked = box.checked; }
+    menu.take(chats);
+    if (meet.page === 'b') { meet.chats(); }
+  });
+}
+addEventListener('pointerdown', e => { if (!e.target.closest('.menu')) { menu.open(false); } });
+addEventListener('blur', () => menu.open(false));
+addEventListener('keydown', e => { if (e.key === 'Escape') { menu.open(false); wide(false); } });
+
+// Файл, который уронили на окно, браузер открыл бы вместо программы
+function give(files) { if (files.length && !meet.page && !on('post')) { link.postMessageWithAdditionalObjects({ id: 0, name: 'drop', args: [] }, files); } }
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); give(e.dataTransfer.files); });
+addEventListener('contextmenu', e => { if (!e.target.matches('textarea, input[type=text]')) { e.preventDefault(); } });
+
+/* --- новости от программы --- */
+
+news.window = state => {
+  document.body.classList.toggle('big', state.big);
+  $('maximize').title = state.big ? words.restore : words.maximize;
+};
+news.sheet = show;
+news.fell = why => { preview.fall(); failed(why); };
+news.work = work;
+
+news.chat = state => meet.hear(state);
+
+function say_all(language) {                           // все постоянные надписи на этом языке
+  words = WORDS[language];
+  menu.language = language;
+  document.documentElement.lang = language;
+  for (const node of document.querySelectorAll('[data-word]')) { node.textContent = words[node.dataset.word]; }
+  for (const name of ['minimize', 'maximize', 'close']) { $(name).title = words[name]; }
+  $('leave').textContent = words.leave;
+  $('wish').placeholder = words.wish;
+  preview.pause(preview.paused);
+  menu.fill();
+}
+async function speak(language) {                       // язык сменил человек: лист рисуем заново
+  if (language === menu.language) { return; }
+  if (example(texts.chat)) { texts.chat = WORDS[language].ready[words.ready.findIndex(x => x.what === texts.chat)].what; }
+  await ask('choose', 'language', language);
+  say_all(language);
+  if (meet.page) { meet.draw(); } else if (on('post')) { post.open(); } else if (!on('work')) { const at = on('export') ? 'export' : ''; show({ ...await ask('begin'), at }); }
+}
+
+ask('begin').then(({ language, languages, met, claude_sends, chats, chat, site, ...state }) => {
+  Object.assign(menu, { chats, chat, site, languages });
+  say_all(language);
+  document.documentElement.style.setProperty('--shape', Math.min(2.4, Math.max(1.33, screen.width / screen.height)));
+  for (const box of document.querySelectorAll('.claude')) { box.checked = claude_sends; }
+  now = state;
+  if (met) { show(state); } else { meet.open('a'); }
+  ask('shown');
+});

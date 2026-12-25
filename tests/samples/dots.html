@@ -1,0 +1,68 @@
+<!-- animated-wall 7K2M -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<script type="application/json" id="aw-settings">
+{ "title": "Море точек",
+  "properties": {
+    "speed": { "type": "slider", "text": "Скорость", "value": 1, "min": 0.1, "max": 3, "step": 0.1 },
+    "height": { "type": "slider", "text": "Высота волн", "value": 60, "min": 10, "max": 140, "step": 1 },
+    "dotColor": { "type": "color", "text": "Цвет точек", "value": "#7FD4FF" },
+    "sky": { "type": "color", "text": "Цвет фона", "value": "#07121F" },
+    "music": { "type": "checkbox", "text": "Под музыку", "value": true } } }
+</script>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #07121F; }
+canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+var set = JSON.parse(document.getElementById('aw-settings').textContent).properties, s = {};
+for (var k in set) s[k] = set[k].value;
+var c = document.getElementById('c'), g = c.getContext('2d', { alpha: false });
+var W = 0, H = 0, bass = 0, target = 0, paused = false, phase = 0, last = performance.now();
+
+function size() {
+  var d = Math.min(window.devicePixelRatio || 1, 1.5);
+  W = c.width = Math.round(innerWidth * d); H = c.height = Math.round(innerHeight * d);
+}
+addEventListener('resize', size); size();
+
+function livelyPropertyListener(name, value) { if (name in s) s[name] = value; }
+function livelyAudioListener(bands) { var a = 0; for (var i = 0; i < 12; i++) a += bands[i]; target = a / 12; }
+function livelyWallpaperPlaybackChanged(text) {
+  paused = JSON.parse(text).IsPaused;
+  if (!paused) { last = performance.now(); requestAnimationFrame(draw); }
+}
+
+function draw(now) {
+  if (paused) return;
+  requestAnimationFrame(draw);
+  var dt = Math.min((now - last) / 1000, 0.1); last = now;
+  phase += dt * s.speed;
+  bass += (target - bass) * (1 - Math.exp(-10 * dt));
+  target *= Math.exp(-3 * dt);
+  g.fillStyle = s.sky; g.fillRect(0, 0, W, H);
+  g.fillStyle = s.dotColor;
+  var rows = 22, cols = 64, up = s.height * (1 + (s.music ? bass * 2 : 0)) * H / 1080;
+  for (var r = 0; r < rows; r++) {
+    var z = r / (rows - 1), y0 = H * (0.42 + 0.55 * z * z), k = 0.35 + 0.65 * z, spread = W * (0.75 + 0.6 * z);
+    g.globalAlpha = 0.15 + 0.85 * z;
+    g.beginPath();
+    for (var i = 0; i < cols; i++) {
+      var u = i / (cols - 1) - 0.5, x = W / 2 + u * spread;
+      var y = y0 + Math.sin(u * 9 + phase + z * 4) * up * k * 0.5 + Math.sin(u * 5 - phase * 0.7 + z * 7) * up * k * 0.5;
+      var q = 1 + 2.6 * z * H / 1080;
+      g.rect(x - q / 2, y - q / 2, q, q);
+    }
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

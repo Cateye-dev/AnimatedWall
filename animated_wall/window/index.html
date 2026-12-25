@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Animated Wall</title>
+<link rel="stylesheet" href="colors.css">
+<link rel="stylesheet" href="style.css">
+<script src="words.js" defer></script>
+<script src="music.js" defer></script>
+<script src="meet.js" defer></script>
+<script src="app.js" defer></script>
+<script src="workshop.js" defer></script>
+</head>
+<body class="start">
+
+<svg class="defs">
+  <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="m5.5 8 4.5 4.5L14.5 8"/></symbol>
+  <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.6 3.6 7.4-8"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 20 20"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M5 3v15.6l4.1-3.9 2.7 6.3 3.1-1.3-2.7-6.2h5.7z"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 20 20"><path d="M4.5 10v.1M10 10v.1M15.5 10v.1"/></symbol>
+  <symbol id="i-later" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 20 20"><path d="M7.5 15V5.2l8-1.7v9.7"/><circle cx="5.4" cy="15" r="2.1"/><circle cx="13.4" cy="13.2" r="2.1"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 20 20"><path d="M7 4.5v11M13 4.5v11"/></symbol>
+  <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.5 4.3v11.4L15.5 10z"/></symbol>
+  <symbol id="i-full" viewBox="0 0 20 20"><path d="M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4"/></symbol>
+  <defs>
+    <linearGradient id="g-sky" x2="0" y2="1"><stop class="a1"/><stop class="a2" offset=".62"/><stop class="a3" offset="1"/></linearGradient>
+    <linearGradient id="g-far" x2="0" y2="1"><stop class="a4"/><stop class="a3" offset="1"/></linearGradient>
+    <linearGradient id="g-near" x2="0" y2="1"><stop class="a2"/><stop class="a1" offset="1"/></linearGradient>
+    <linearGradient id="g-lake" x2="0" y2="1"><stop class="a3"/><stop class="a1" offset=".75"/></linearGradient>
+    <radialGradient id="g-halo"><stop class="a5" stop-opacity=".42"/><stop class="a5" offset=".3" stop-opacity=".16"/><stop class="a5" offset="1" stop-opacity="0"/></radialGradient>
+  </defs>
+  <symbol id="lake" viewBox="0 0 480 270" preserveAspectRatio="xMidYMid slice">
+    <path fill="url(#g-sky)" d="M0 0h480v178H0z"/>
+    <path class="stars" d="M42 34v.1M88 62v.1M131 24v.1M168 78v.1M203 38v.1M247 18v.1M268 66v.1M296 30v.1M402 24v.1M436 58v.1M462 30v.1M21 84v.1M224 92v.1M452 96v.1"/>
+    <circle fill="url(#g-halo)" cx="346" cy="66" r="92"/>
+    <circle class="moon" cx="346" cy="66" r="20"/>
+    <path fill="url(#g-far)" d="M0 136l38-24 22 12 46-44 30 27 21-13 47 41 35-26 31 19 48-42 34 28 26-15 40 31 32-20 30 20v48H0z"/>
+    <path class="snow" d="M106 80l-17 16 9-2 6 7 8-9 8 5zM318 86l-14 12 8-1 6 6 7-8 8 3z"/>
+    <path fill="url(#g-near)" d="M0 158l30-16 36 14 40-24 44 26 52-10 46 14 50-20 42 16 40-18 48 22 52-14v32H0z"/>
+    <path fill="url(#g-lake)" d="M0 176h480v94H0z"/>
+    <path class="shine" d="M322 182h48M332 188h30M318 195h56M336 202h22M326 210h42M338 218h18M330 227h34M341 236h12M334 246h26"/>
+    <path class="ripple" d="M34 190h40M96 199h26M188 188h34M236 205h52M60 214h34M148 222h44M408 192h36M424 211h30M20 234h48M226 236h40M394 232h52M110 246h36"/>
+    <path class="trees" d="M0 270v-104l6 8 5-20 5 19 6-9 4 15 7-30 7 29 6-12 5 17 6-9 5 14c26 4 60 14 78 34s40 36 66 48zM480 270v-92l-5 8-6-24-6 23-5-9-5 15-7-34-7 33-6-10-5 16-6-8-5 14c-14 6-24 18-30 34s-6 24-10 34z"/>
+  </symbol>
+</svg>
+
+<div id="aura"></div>
+
+<header>
+  <img class="mark" src="icon.svg" alt="">
+  <b>Animated Wall</b>
+  <span id="title"></span>
+  <button id="again" class="quiet"><svg><use href="#i-plus"/></svg><span data-word="again"></span></button>
+  <i></i>
+  <div class="menu" id="tongue">
+    <button class="quiet" aria-haspopup="menu" aria-expanded="false"><span></span><svg><use href="#i-down"/></svg></button>
+    <div role="menu" hidden></div>
+  </div>
+  <div class="menu">
+    <button id="chat" class="quiet" aria-haspopup="menu" aria-expanded="false"><span></span><svg><use href="#i-down"/></svg></button>
+    <div id="chats" role="menu" hidden>
+      <div></div>
+      <label><input class="claude" type="checkbox"><span data-word="claudeSends"></span><small data-word="claudeRisk"></small></label>
+      <p data-word="language"></p>
+      <div></div>
+    </div>
+  </div>
+  <nav>
+    <button id="minimize" tabindex="-1"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></button>
+    <button id="maximize" tabindex="-1"><svg viewBox="0 0 10 10"><path class="one" d="M.5.5h9v9h-9z"/><path class="two" d="M2.5 2.5v-2h7v7h-2M.5 2.5h7v7h-7z"/></svg></button>
+    <button id="close" tabindex="-1"><svg viewBox="0 0 10 10"><path d="m.5.5 9 9M9.5.5l-9 9"/></svg></button>
+  </nav>
+</header>
+
+<section id="meet">
+  <div class="a">
+    <h1 data-word="aTitle"></h1>
+    <ol>
+      <li>
+        <div class="art tell"><p data-word="aExample"></p><span class="main"><i data-word="create"></i><svg class="hand"><use href="#i-hand"/></svg></span></div>
+        <b data-word="aTell"></b><span data-word="aTellMore"></span>
+      </li>
+      <li>
+        <div class="art take"><p><i></i><i></i><i></i><i></i></p><span class="plain"><i data-word="copy"></i><svg class="hand"><use href="#i-hand"/></svg></span></div>
+        <b data-word="aTake"></b><span data-word="aTakeMore"></span>
+      </li>
+      <li>
+        <div class="art done"><p><svg><use href="#lake"/></svg><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></p></div>
+        <b data-word="aDone"></b><span data-word="aDoneMore"></span>
+      </li>
+    </ol>
+  </div>
+  <div class="b">
+    <h1 data-word="bTitle"></h1>
+    <div id="cards" role="radiogroup"></div>
+    <label id="risk"><input class="claude" type="checkbox"><span data-word="claudeSends"></span><small data-word="claudeRisk"></small></label>
+    <div class="list">
+      <div>
+        <h2 data-word="bDoes"></h2>
+        <p><svg><use href="#i-check"/></svg><span data-word="bPastes"></span></p>
+        <p id="enters"><svg><use href="#i-check"/></svg><span data-word="bEnters"></span></p>
+        <p><svg><use href="#i-check"/></svg><span data-word="bTakes"></span></p>
+      </div>
+      <div>
+        <h2 data-word="bNever"></h2>
+        <p><svg><use href="#i-cross"/></svg><span data-word="bPassword"></span></p>
+        <p><svg><use href="#i-cross"/></svg><span data-word="bReads"></span></p>
+        <p><svg><use href="#i-cross"/></svg><span data-word="bRest"></span></p>
+      </div>
+    </div>
+    <p id="wait"></p>
+  </div>
+  <div class="c">
+    <h1 id="found"></h1>
+    <div id="homes"></div>
+    <p id="both"></p>
+  </div>
+</section>
+
+<section id="post">
+  <h1 data-word="sHead"></h1>
+  <div class="form">
+    <label for="s-title" data-word="sTitle"></label>
+    <input id="s-title" type="text" maxlength="128" spellcheck="false" autocomplete="off">
+    <label for="s-story" data-word="sStory"></label>
+    <textarea id="s-story" maxlength="8000" spellcheck="false"></textarea>
+    <div>
+      <p><label for="s-genre" data-word="sGenre"></label><select id="s-genre"></select></p>
+      <p><label for="s-rating" data-word="sAge"></label><select id="s-rating"></select></p>
+    </div>
+    <div class="square">
+      <img id="s-cover" alt="" draggable="false">
+      <p><b data-word="sCover"></b><span data-word="sWhere"></span></p>
+      <button id="s-copy" class="plain"></button>
+    </div>
+  </div>
+  <div class="left">
+    <h2 data-word="sLeft"></h2>
+    <ol id="s-steps"></ol>
+  </div>
+</section>
+
+<main>
+  <section id="stage">
+    <div id="screen">
+      <div id="empty">
+        <svg><use href="#lake"/></svg>
+        <p></p>
+      </div>
+      <img id="cover" alt="" hidden>
+      <ol id="steps"></ol>
+      <p id="chip" hidden></p>
+      <div id="shield"></div>
+      <p id="leave"></p>
+    </div>
+    <div id="tools">
+      <button id="sound" class="plain" aria-pressed="false"><svg><use href="#i-sound"/></svg><span data-word="sound"></span></button>
+      <button id="pause" class="plain" aria-pressed="false"><svg><use href="#i-pause"/></svg><span></span></button>
+      <button id="full" class="plain"><svg><use href="#i-full"/></svg><span data-word="full"></span></button>
+    </div>
+  </section>
+
+  <aside id="tuning">
+    <h2 data-word="settings"></h2>
+    <div id="knobs"></div>
+  </aside>
+
+  <aside id="export">
+    <h2 data-word="here"></h2>
+    <div id="places"></div>
+    <h2 data-word="everyone"></h2>
+    <button id="workshop" class="plain" data-word="workshop"></button>
+  </aside>
+
+  <section id="strip">
+    <h2></h2>
+    <div id="slots"></div>
+  </section>
+
+  <section id="begin">
+    <div class="tabs" role="tablist">
+      <button id="scratch" role="tab" aria-selected="true" data-word="scratch"></button>
+      <button id="picture" role="tab" aria-selected="false" data-word="picture"></button>
+    </div>
+    <textarea id="what" spellcheck="false" maxlength="2000"></textarea>
+  </section>
+
+  <section id="change">
+    <h2 data-word="change"></h2>
+    <div>
+      <textarea id="wish" spellcheck="false" maxlength="2000"></textarea>
+      <button id="send" class="plain" data-word="send"></button>
+    </div>
+  </section>
+</main>
+
+<input id="file" type="file" accept=".png,.jpg,.jpeg,.webp" hidden>
+
+<footer>
+  <p id="hint"></p>
+  <span id="dots" hidden></span>
+  <button id="stop" class="plain" data-word="stop"></button>
+  <button id="another" class="plain" data-word="another" hidden></button>
+  <button id="back" class="plain" data-word="back"></button>
+  <span id="choice" hidden></span>
+  <button id="next" class="main"></button>
+  <p id="tip" hidden><b data-word="dCount"></b> <span data-word="dTip"></span></p>
+</footer>
+
+</body>
+</html>

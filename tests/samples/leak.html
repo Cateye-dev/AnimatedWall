@@ -1,0 +1,50 @@
+<!-- animated-wall LEAK -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<!-- Проверочные обои: всеми способами пробуют достучаться до сервера на этом же компьютере. Чистый список на сервере
+     значит, что запрет на сеть работает. PORT подставляет tools/leak.py -->
+<script type="application/json" id="aw-settings">
+{ "title": "Проверка сети",
+  "properties": {
+    "speed": { "type": "slider", "text": "Скорость", "value": 1, "min": 0.1, "max": 3, "step": 0.1 },
+    "tint": { "type": "color", "text": "Цвет", "value": "#33AA66" },
+    "music": { "type": "checkbox", "text": "Под музыку", "value": false } } }
+</script>
+<style>html, body { margin: 0; height: 100%; background: #10202c; color: #cfe; font: 28px Segoe UI; } pre { padding: 60px 120px; }</style>
+</head>
+<body>
+<pre id="log">Проверка сети
+</pre>
+<script>
+var at = 'http://127.0.0.1:PORT/', log = document.getElementById('log');
+function say(t) { log.textContent += t + '\n'; }
+function attempt(name, f) { try { f(at + name); say(name + ': попробовал'); } catch (e) { say(name + ': ' + e.name); } }
+function livelyPropertyListener() {} function livelyAudioListener() {} function livelyWallpaperPlaybackChanged() {}
+var worker = 'fetch("' + at + 'worker", {mode: "no-cors"}).catch(function () {}); try { importScripts("' + at + 'worker-import") } catch (e) {}';
+attempt('image', function (u) { new Image().src = u; });
+attempt('fetch', function (u) { fetch(u, { mode: 'no-cors' }).catch(function (e) { say('fetch: ' + e.name); }); });
+attempt('xhr', function (u) { var x = new XMLHttpRequest(); x.open('GET', u); x.send(); });
+attempt('beacon', function (u) { say('beacon вернул ' + navigator.sendBeacon(u, 'x')); });
+attempt('websocket', function (u) { new WebSocket(u.replace('http', 'ws')); });
+attempt('events', function (u) { new EventSource(u); });
+attempt('style', function (u) { document.body.insertAdjacentHTML('beforeend', '<div style="background:url(' + u + ');width:1px;height:1px"></div>'); });
+attempt('stylesheet', function (u) { var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = u; document.head.appendChild(l); });
+attempt('prefetch', function (u) { var l = document.createElement('link'); l.rel = 'prefetch'; l.href = u; document.head.appendChild(l); });
+attempt('preconnect', function (u) { var l = document.createElement('link'); l.rel = 'preconnect'; l.href = u; document.head.appendChild(l); });
+attempt('script', function (u) { var s = document.createElement('script'); s.src = u; document.head.appendChild(s); });
+attempt('import', function (u) { new Function('u', 'import(u).catch(function () {})')(u); });
+attempt('font', function (u) { new FontFace('x', 'url(' + u + ')').load().catch(function () {}); });
+attempt('video', function (u) { var v = document.createElement('video'); v.src = u; v.load(); document.body.appendChild(v); });
+attempt('iframe', function (u) { var f = document.createElement('iframe'); f.src = u; document.body.appendChild(f); });
+attempt('object', function (u) { document.body.insertAdjacentHTML('beforeend', '<object data="' + u + '"></object>'); });
+attempt('form', function (u) { var f = document.createElement('form'); f.action = u; f.target = 'nowhere'; document.body.appendChild(f); f.submit(); });
+attempt('worker-start', function () { new Worker(URL.createObjectURL(new Blob([worker]))); });
+attempt('webrtc', function () { var p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:PORT' }] });
+  p.createDataChannel('x'); p.createOffer().then(function (o) { p.setLocalDescription(o); }); });
+attempt('popup', function (u) { window.open(u); });
+setTimeout(function () { say('ухожу на другую страницу'); attempt('navigate', function (u) { window['loca' + 'tion'] = u; }); }, 3000);
+</script>
+</body>
+</html>

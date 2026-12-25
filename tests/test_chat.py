@@ -1,0 +1,264 @@
+"""Разговор с чатом: что уходит в чат, что считаем ответом, и вся работа целиком в окне программы.
+
+Чат учебный (tests/chat_site.py): настоящее окно Edge со своим сайтом, но на невидимом рабочем столе.
+"""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from animated_wall import prompts, scene, wall
+from animated_wall.chats import CHATS, address, chosen, other
+from animated_wall.receive import DownloadsWatch
+from animated_wall.talk import conversation, is_page_of
+from tests import hidden, test_window as window
+
+READY = 'Нравится? Забирай на рабочий стол.'
+COPY = 'Чат допишет, нажми в нём «Копировать». Возвращаться сюда не нужно.'
+
+
+class Address(unittest.TestCase):
+    def test_conversation(self):
+        for chat, url in (('chatgpt', 'https://chatgpt.com/c/676d2f3a-1111-8000-a1b2-0123456789ab'), ('claude', 'https://claude.ai/chat/0b1c2d3e-1111-4222'),
+                          ('gemini', 'https://gemini.google.com/app/0f1e2d3c4b5a6978'), ('chatgpt', 'https://chatgpt.com/g/g-1234/c/676d2f3a-1111')):
+            self.assertEqual(conversation(CHATS[chat], url + '?model=auto#x'), url)
+            self.assertTrue(is_page_of(CHATS[chat], url))
+
+    def test_not_a_conversation(self):
+        for chat, url in (('chatgpt', 'https://chatgpt.com/'), ('chatgpt', 'https://chatgpt.com/?model=auto'), ('claude', 'https://claude.ai/new'),
+                          ('gemini', 'https://gemini.google.com/app'), ('chatgpt', 'https://evil.example/c/676d2f3a-1111-8000'), ('chatgpt', ''),
+                          ('chatgpt', 'http://chatgpt.com/c/676d2f3a-1111-8000'), ('claude', 'https://claude.ai/login?returnTo=/chat/0b1c2d3e')):
+            self.assertEqual(conversation(CHATS[chat], url), '', url)
+
+    def test_sign_in_is_not_a_chat(self):
+        """На странице входа тоже есть поле для текста, а просьбе там не место."""
+        for chat, url in (('claude', 'https://claude.ai/login'), ('chatgpt', 'https://auth.openai.com/log-in'), ('chatgpt', 'https://chatgpt.com/auth/login'),
+                          ('gemini', 'https://accounts.google.com/v3/signin/identifier')):
+            self.assertFalse(is_page_of(CHATS[chat], url), url)
+
+
+    def test_own_chat(self):
+        """Адрес, который человек вписал сам."""
+        for text, url in (('chat.example.com', 'https://chat.example.com'), (' https://example.com/chat?a=1 ', 'https://example.com/chat?a=1'), ('localhost:8080', 'https://localhost:8080'),
+                          ('http://localhost:8080/', 'http://localhost:8080/'), ('http://127.0.0.1:3000', 'http://127.0.0.1:3000')):
+            self.assertEqual(address(text), url)
+        for text in ('', 'просто слова', 'chat', 'http://chat.example.com', 'file:///C:/a.html', 'javascript:alert(1)', 'https://me:secret@example.com', 'https://a.b:99999',
+                     'https://example.com/" --flag', 'https://' + 'a' * 600 + '.com', 'edge://settings', 'https://.', 'https://[bad'):
+            self.assertEqual(address(text), '', text)
+
+    def test_known_and_unknown_chats(self):
+        for url, name in (('https://chatgpt.com/g/1', 'chatgpt'), ('https://www.claude.ai', 'claude'), ('https://chat.openai.com/', 'chatgpt'), ('https://chat.example.com/x', 'other')):
+            self.assertEqual(other(url).id, name)
+        chat = other('https://www.example.com/chat')
+        self.assertEqual((chat.name, chat.word, chat.send, chat.draws), ('example.com', 'example', False, False))        # чужих правил не знаем: Enter нажимает человек
+        for url, ours in (('https://www.example.com/chat', True), ('https://chat.example.com/c/1', True), ('https://example.com/', True), ('https://example.com.evil.org/', False),
+                          ('https://evilexample.com/', False), ('https://auth.example.com/login', False), ('https://chat.example.com/a/sign-in', False)):
+            self.assertEqual(is_page_of(chat, url), ours, url)
+        self.assertFalse(is_page_of(CHATS['chatgpt'], 'https://auth.chatgpt.com/'))                                       # у знакомых чатов адрес точный
+        self.assertEqual(chosen({'chat': 'other', 'other': 'https://chat.example.com/'}).id, 'other')
+        self.assertEqual(chosen({'chat': 'other', 'other': ''}).id, 'chatgpt')
+
+
+class Requests(unittest.TestCase):
+    def test_our_own_request_is_never_an_answer(self):
+        """Человек скопировал не ответ, а саму просьбу."""
+        n = 'AB12'
+        was = {'animated-wall': 'ZZ99', 'title': 'Дождь', 'effects': [{'type': 'rain'}]}
+        for text in (prompts.from_scratch('Снег', n), prompts.from_scratch('Снег', n, False), prompts.edit('крупнее', n), prompts.fix('ошибка', n), prompts.cut(n),
+                     prompts.edit_new('крупнее', window.DOTS, '7K2M', n), prompts.edit_new('крупнее', window.DOTS.split('\n', 1)[1], '7K2M', n)):
+            self.assertIsNone(wall.find_answer(text, n), text[:60])
+            self.assertIn(n, text)
+        for text in (prompts.markup('Дождь', n), prompts.markup_again('оборвано', n), prompts.markup_edit('сильнее', n), prompts.markup_edit_new('сильнее', 'Дождь', was, n)):
+            self.assertIsNone(scene.find(text, n), text[:60])
+            self.assertIn(n, text)
+            self.assertNotIn('ZZ99', text)
+
+    def test_new_conversation_knows_what_we_have(self):
+        text = prompts.edit_new('Сделай крупнее.', window.DOTS, '7K2M', 'AB12')
+        self.assertIn(window.DOTS.strip(), text)
+        self.assertIn('Измени в них: Сделай крупнее. Всё остальное', text)
+        text = prompts.markup_edit_new('сильнее', 'Дождь за окном', {'title': 'Дождь', 'effects': [{'type': 'rain'}]}, 'AB12')
+        self.assertIn('Должно двигаться: Дождь за окном', text)
+        self.assertIn('{"title": "Дождь", "effects": [{"type": "rain"}]}', text)
+        self.assertIn('Должно двигаться: Дождь за окном. сильнее', prompts.markup_edit_new('сильнее', 'Дождь за окном', {}, 'AB12'))
+
+    def test_only_a_drawing_chat_is_asked_to_redraw(self):
+        self.assertIn('нарисуй её заново', prompts.markup_edit('кот', 'AB12', True))
+        self.assertNotIn('нарисуй', prompts.markup_edit('кот', 'AB12', False))
+
+
+class Downloads(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def save(self, name, mark=''):
+        Image.new('RGB', (64, 36), '#335577').save(self.folder / name)
+        if mark:
+            with open(f'{self.folder / name}:Zone.Identifier', 'w', encoding='utf-8') as f:
+                f.write('[ZoneTransfer]\nZoneId=3\n' + mark)
+
+    def taken(self, watch):
+        watch.poll()                                   # первый раз только запоминает размер: вдруг файл ещё пишется
+        found = watch.poll()
+        return found and found.name
+
+    def test_takes_only_a_new_picture_of_this_chat(self):
+        self.save('старая.png')
+        watch = DownloadsWatch(self.folder, 'chatgpt.com')
+        self.save('чужая.png', 'ReferrerUrl=https://www.example.com/\nHostUrl=https://img.example.com/1.png')
+        (self.folder / 'половина.png').write_bytes((self.folder / 'старая.png').read_bytes()[:60])
+        (self.folder / 'документ.pdf').write_bytes(b'%PDF')
+        self.assertIsNone(self.taken(watch))
+        self.save('ChatGPT Image.png', 'ReferrerUrl=https://chatgpt.com/\nHostUrl=https://files.example/1')
+        self.assertEqual(self.taken(watch), 'ChatGPT Image.png')
+
+    def test_picture_without_a_mark(self):
+        """Так сохраняет Gemini: откуда картинка, не сказано."""
+        watch = DownloadsWatch(self.folder, 'gemini.google.com')
+        self.save('Gemini_Generated_Image.png', 'HostUrl=about:internet')
+        self.assertEqual(self.taken(watch), 'Gemini_Generated_Image.png')
+
+
+@unittest.skipUnless(window.EDGE and window.HAS_WINDOW, 'нужны Edge и pywebview')
+class Play(window.Home):
+    """Окно программы и учебный чат вместе, каждый сценарий в своём процессе: tests/chat_run.py."""
+
+    def play(self, scenario, seconds=100):
+        code, text = hidden.run([window.PYTHON, '-W', 'ignore', '-m', 'tests.chat_run', scenario, self.home], seconds, window.ROOT)
+        self.assertEqual(code, 0, text[-3000:])
+        out = json.loads(text.strip().splitlines()[-1])
+        self.assertNotIn('error', out, out.get('error'))
+        return out
+
+    def now(self, sheet):
+        """Какой шаг идёт на листе 4."""
+        return next(text for how, text in sheet['steps'] if how == 'now')
+
+
+class Together(Play):
+    """От описания до обоев и всё, что бывает по дороге."""
+
+    def test_from_words_to_a_wallpaper_and_edits(self):
+        out = self.play('create')
+        self.assertEqual((out['empty']['hint'], out['empty']['body']), ('Сначала напиши, какие обои хочешь.', 'start first'))      # лист Г: своих обоев ещё нет
+        waiting = out['waiting']
+        self.assertEqual([text for _, text in waiting['steps']], ['Вставила просьбу в чат', 'Нажала Enter', 'Жду код или картинку',
+                                                                 'Заберу ответ и проверю код', 'Покажу обои'])
+        self.assertEqual((waiting['next'], waiting['text']), (False, 'Море из светящихся точек.'))
+        ours, chat, area = out['places']                                               # окна встали рядом и заняли весь экран
+        self.assertEqual((ours[0], ours[2], chat[2]), (area[0], chat[0], area[2]))
+        self.assertAlmostEqual((ours[2] - ours[0]) / (area[2] - area[0]), 0.6, delta=0.16)
+        self.assertEqual(out['clip'], 'моё, не трогать')                               # буфер вернулся человеку
+        self.assertEqual(out['still_waiting'], waiting['hint'])                        # скопировал не то: молча ждём
+        self.assertEqual((out['made']['body'], out['made']['title'], out['made']['hint']), ('tune', 'Море точек', READY))
+        title, chat, talk, description, versions = out['saved']
+        self.assertEqual((title, chat, description, versions), ('Море точек', 'chatgpt', 'Море из светящихся точек.', 1))
+        self.assertRegex(talk, r'^c/\w{24}$')
+        self.assertTrue(out['same_window'])                                            # правка ушла в то же окно
+        self.assertEqual(out['versions'], [['', {'speed': 2}], ['Сделай точки крупнее.', {'speed': 2}]])
+        self.assertEqual(out['edited']['wish'], '')
+        self.assertTrue(out['same_talk'])                                              # после перезапуска вернулись к тому же разговору
+        short, whole = [code for _, _, code in out['asked'][1:3]], out['asked'][3]
+        self.assertEqual((short, whole[2]), ([False, False], True))                    # код целиком нужен, только когда разговора больше нет
+        self.assertEqual(out['keys'], ['ctrl+v', 'enter'] * 4)
+
+    def test_chat_repairs_its_code(self):
+        out = self.play('repair')
+        self.assertEqual(out['fixing']['hint'], 'Обои не заработали. Прошу чат исправить.')
+        self.assertEqual((out['made']['hint'], out['versions']), (READY, 1))           # сломанный код человек не видит
+        self.assertIn('startNothing is not defined', out['asked'][0])
+        self.assertIn('Файл пришёл не до конца', out['asked'][1])
+        self.assertIn('после двух исправлений', out['gave_up']['hint'])
+        self.assertEqual((out['gave_up']['body'], out['gave_up']['text']), ('start', 'Море из светящихся точек.'))       # описание на месте
+        self.assertEqual((out['windows'], out['walls']), (1, 1))                       # окна чата не копятся
+
+    def test_everything_that_gets_in_the_way(self):
+        out = self.play('trouble')
+        self.assertEqual((out['login']['hint'], out['nothing_pressed']), ('Войди в чат справа, я подожду.', []))
+        self.assertEqual(out['logged_in']['hint'], READY)
+        self.assertEqual(out['popup'], [READY, ['esc', 'ctrl+v', 'enter']])            # окошко сайта закрыла сама
+        self.assertEqual((out['covered']['hint'], out['covered']['next']), ('Не получилось вывести окно чата вперёд. Попробовать ещё раз?', 'Да'))
+        self.assertEqual(out['uncovered'], [READY, 5])                                 # пока чат перекрыт, ни одной клавиши
+        self.assertEqual((out['deaf']['hint'], self.now(out['deaf'])), ('Просьба уже в чате. Нажми Enter.', 'Жду, когда нажмёшь Enter'))
+        self.assertEqual((out['closed']['hint'], out['closed']['next']), ('Окно чата закрыто. Открыть снова?', 'Да'))
+        self.assertEqual(out['reopened'], [READY, 4, False])                           # вернулись в тот же разговор
+        self.assertEqual((out['stopped']['hint'], out['stopped']['wish']), (READY, 'Передумал'))
+        self.assertIn('остановлено клавишей Esc', out['esc']['hint'])
+
+    def test_claude_enter_is_pressed_by_the_person(self):
+        out = self.play('claude')
+        checked, menu = out['menu']
+        self.assertFalse(checked)
+        self.assertIn('аккаунт могут закрыть', menu)
+        sheet, keys = out['press']
+        self.assertEqual((sheet['hint'], self.now(sheet), keys), ('Просьба уже в чате. Нажми Enter.', 'Жду, когда нажмёшь Enter', ['ctrl+v']))
+        self.assertEqual(out['waits'], ['Просьба уже в чате. Нажми Enter.', 0])
+        self.assertEqual(out['made']['hint'], READY)
+        self.assertIn('Картинок не будет', out['prompt'])                              # Claude не рисует: сразу просим код
+        self.assertEqual((out['chosen'], out['sent_itself']), (True, ['ctrl+v', 'enter']))
+
+    def test_pictures(self):
+        out = self.play('pictures')
+        sheet = out['sheet2']
+        self.assertEqual((sheet['hint'], sheet['next'], sheet['chip'], sheet['variants']),
+                         ('Нравится картинка? Теперь её можно оживить.', 'Оживить', 'взяла из «Загрузок»', 1))
+        self.assertEqual(self.now(out['drawing']), 'Жду, когда нажмёшь «Скачать»')
+        self.assertEqual(out['variants'], [['1', None], ['2', 'true']])
+        self.assertEqual((out['living']['title'], out['living']['hint']), ('Озеро', READY))
+        self.assertEqual(out['background'][0], [1536, 864])
+        self.assertLess(abs(out['background'][1][2] - 0x77), 6)                        # взяли первый вариант, а не последний
+        self.assertEqual(out['markup'], ['Озеро', True, ['Скорость', 'Вода', 'Снег', 'Сочность', 'Под музыку'], 'Снег над озером'])
+        self.assertEqual(out['edited'], ['Озеро', ['Скорость', 'Вода', 'Метель', 'Сочность', 'Под музыку'], 2])
+        self.assertEqual((out['redrawn']['chip'], out['redrawn']['text']), ('взяла из «Загрузок»', 'Снег над озером. Добавь кота'))
+        self.assertEqual([picture for _, picture in out['asked']], [False, False, True, False, False, False])         # картинку с сеткой шлём один раз
+        self.assertEqual((out['choose']['next'], out['choose']['hint']), ('Выбрать картинку', 'Перетащи картинку в окно или выбери файл.'))
+        self.assertEqual((out['sheet3']['chip'], out['sheet3']['hint']), ('моя картинка.jpg', 'Картинка на месте. Напиши, что должно двигаться.'))
+        self.assertEqual((out['own_living']['hint'], out['own_asked']), (READY, [False, True, True]))
+
+
+class First(Play):
+    """Человек видит программу впервые."""
+
+    def test_from_the_first_start_to_a_wallpaper(self):
+        (self.home / 'settings.json').write_text('{"language": "en"}', encoding='utf-8')
+        out = self.play('first')
+        self.assertEqual((out['a']['page'], out['a']['title'], out['a']['next'], out['a']['back']),
+                         ('a', 'Describe a wallpaper in words, and it comes alive on your desktop', ['Start', False], False))
+        self.assertEqual((out['a_ru']['title'], out['a_ru']['next'][0], out['a_ru']['dots']), ('Опиши обои словами, и они оживут на рабочем столе', 'Начать', 0))
+        b = out['b']
+        self.assertEqual((b['page'], b['title'], b['next'], b['dots'], b['wait'], b['enters'], b['risk']),
+                         ('b', 'Каким чатом пользуешься?', ['Дальше', True], 1, 'Нажми на свой чат, он откроется справа', True, False))
+        self.assertEqual((out['login']['wait'], out['login']['next'][1], out['login']['keys']), ('Войди в чат справа, как обычно', True, []))
+        self.assertEqual((out['login']['enters'], out['login']['risk']), (False, True))                                  # в Claude Enter нажимает человек
+        self.assertEqual((out['ready']['wait'], out['ready']['next'][1]), ('Чат готов', False))
+        self.assertGreater(out['place'][0], out['ready']['moved'][0])                                                    # окно стояло посередине и уступило место чату
+        self.assertEqual(out['ready']['moved'][2], out['ready']['chat'][0])
+        self.assertEqual((out['wrong']['wait'], out['wrong']['next'][1]), ('Это не похоже на адрес сайта', True))
+        self.assertEqual((out['own']['wait'], out['own']['chat'], out['own']['enters'], out['own']['windows']), ('Чат готов', 'other', False, 1))
+        self.assertEqual((out['chatgpt']['enters'], out['chatgpt']['windows']), (True, 1))
+        self.assertEqual((out['one']['title'], out['one']['homes'], out['one']['both']), ('Нашла, куда ставить обои', ['Lively установлена'], 'Новые обои будут добавляться в Lively.'))
+        self.assertEqual((out['none']['title'], out['none']['homes'], out['none']['next'][0]),
+                         ('Нужна программа для обоев', ['Lively бесплатная, из Microsoft Store Установить', 'Wallpaper Engine платная, из Steam Открыть Steam'], 'Пропустить'))
+        self.assertEqual((out['two']['homes'], out['two']['both'], out['two']['next']),
+                         (['Lively установлена', 'Wallpaper Engine установлена'], 'Новые обои будут добавляться сразу в обе.', ['Дальше', False]))
+        g = out['g']
+        self.assertEqual((g['text'], g['tip'], g['hint'], g['dots']), ('Снегопад ночью, под музыку сильнее.', True, 'Возьми пример или напиши своё.', 3))
+        self.assertEqual(g['examples'], [['Снегопад', 'true'], ['Звёздное небо', 'false'], ['Волны под музыку', 'false']])
+        self.assertIn('Звёздное небо:', out['g_second']['text'])
+        self.assertEqual((out['g_empty']['tip'], [on for _, on in out['g_empty']['examples']]), (False, ['false'] * 3))
+        count, step, text, seen, above, box, chat = out['tip']
+        self.assertEqual((count, step, text, seen, above), (1, '2 из 2.', 'Чат ответил? Нажми «Копировать»', True, True))
+        self.assertTrue(chat[0] <= box[0] and box[2] <= chat[2] and chat[1] <= box[1] and box[3] <= chat[3], (box, chat))
+        made = out['made']
+        self.assertEqual((made['hint'], made['tip'], made['same']), (READY, False, True))                                # чат тот же, в который человек вошёл
+        self.assertIn('Картинок не будет', made['asked'])                                                                # для примера картинка не нужна
+        self.assertEqual((out['later']['fresh'], out['later']['text'], out['windows']), ([True, True, False], '', 1))    # подсказок больше нет
+        self.assertEqual((out['settings']['met'], out['settings']['language'], out['settings']['chat']), (True, 'ru', 'chatgpt'))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,337 @@
+"""Окно программы. Это обычная страница из папки window, её показывает WebView2: он уже есть в Windows.
+
+В интернет окно не ходит: адреса ведут в никуда, а на свои запросы отвечаем сами (pages.py). Обои внутри лежат в закрытой
+рамке, их сообщения до программы не доходят: проверено вживую, tests/test_window.py.
+"""
+import argparse
+import ctypes
+import logging
+import logging.handlers
+import os
+import subprocess
+import sys
+import time
+import webbrowser
+from pathlib import Path
+
+from . import browser, desktop, lang, single
+from .lang import tr
+from .library import HOME, Library
+from .pages import FOLDER, UI, Pages
+from .program import Program
+from .winapi import user32
+
+BACK = '#0B0908'                                       # цвет окна, пока страница рисуется: как шапка в colors.css
+ARGS = ('--host-resolver-rules="MAP * ~NOTFOUND" --disable-background-networking --disable-component-update '
+        '--disable-domain-reliability --disable-sync --autoplay-policy=no-user-gesture-required')
+
+LEAST = (720, 600)                                     # меньше окно не сжать
+TRIES, PAUSE = 10, 0.7                                 # сколько раз и как часто пробовать, если WebView2 не запускается
+NO_WEBVIEW = ('Для окна нужен Microsoft Edge WebView2, а на этом компьютере его нет. Он бесплатный.\n\n'
+              'Открыть страницу Microsoft, где его скачать?')
+WEBVIEW = 'https://developer.microsoft.com/microsoft-edge/webview2/consumer/'
+BROKEN = 'Animated Wall не смогла открыть своё окно. Перезагрузи компьютер и попробуй ещё раз.\n\n'
+
+log = logging.getLogger(__name__)
+
+
+def say(text, ask=False):
+    """Обычное окошко Windows: когда своё окно показать не вышло. ask: спросить «да или нет»."""
+    return user32.MessageBoxW(None, text, 'Animated Wall', (0x4 if ask else 0) | 0x40 | 0x10000) == 6           # IDYES
+
+
+def has_webview():
+    """Есть ли на компьютере WebView2. В Windows 11 он встроен, в Windows 10 обычно уже стоит вместе с Edge."""
+    import webview.platforms.edgechromium              # noqa: F401  с ним загружаются библиотеки WebView2
+    from Microsoft.Web.WebView2.Core import CoreWebView2Environment
+    try:
+        return bool(CoreWebView2Environment.GetAvailableBrowserVersionString(None))
+    except Exception:
+        return False
+
+
+class Window:
+    """Окно pywebview, у которого своя шапка, свои страницы и свой разговор с программой."""
+
+    def __init__(self, program, rect=None):
+        """rect: (x, y, ширина, высота) в точках экрана. Без него: слева, 60% рабочей области."""
+        os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = ARGS
+        desktop.make_dpi_aware()
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('AnimatedWall')      # своя кнопка на панели задач, не Python
+        import webview
+        from webview.platforms import edgechromium
+        self.webview, self.program = webview, program
+        self.pages = Pages(program.library)
+        self.rect = rect or self.usual_place()
+        self.frame = self.form = self.core = None
+        program.window, program.send = self, self.send
+        webview.settings['ALLOW_FILE_URLS'] = False
+        webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = False
+        edgechromium.EdgeChrome.on_script_notify = lambda _, sender, args: self.received(args)       # вместо разговора pywebview
+        self.tries, self.code, self.restart, usual = 1, 0, False, edgechromium.EdgeChrome.on_webview_ready
+
+        def ready(chrome, sender, args):
+            if args.IsSuccess:
+                usual(chrome, sender, args)
+            else:
+                self.broken(sender, str(args.InitializationException.Message))
+        edgechromium.EdgeChrome.on_webview_ready = ready
+        k = desktop.system_scale()
+        self.window = webview.create_window(
+            'Animated Wall', html=f'<body style="background:{BACK}">', width=round(self.rect[2] / k), height=round(self.rect[3] / k),
+            x=round(self.rect[0] / k), y=round(self.rect[1] / k), min_size=LEAST, background_color=BACK, hidden=True)
+
+    def usual_place(self):
+        """Слева, 60% экрана: справа место для чата. При знакомстве чата ещё нет, поэтому посередине и пониже."""
+        area = desktop.monitors()[0][1]
+        x, y, w, h = browser.side_by_side(area)[0]
+        if self.program.library.choices['met']:
+            return x, y, w, h
+        k = desktop.system_scale()
+        w, h = max(w, round(LEAST[0] * k)), min(h, max(round(w * 0.63), round(LEAST[1] * k)))
+        return area[0] + (area[2] - area[0] - w) // 2, area[1] + (area[3] - area[1] - h) // 2, w, h
+
+    def run(self, then=None):
+        """Показать окно и ждать, пока его закроют. then(window): что сделать, когда страница загрузилась (для проверок).
+        Возвращает код: 0, если окно работало."""
+        self.then = then
+        home = self.program.library.home / 'window'
+        self.window.events.loaded += self.prepare
+        self.webview.start(gui='edgechromium', private_mode=False, storage_path=str(home))
+        return self.code
+
+    def ui(self, fn):
+        """Выполнить в потоке окна и вернуть результат: WebView2 слушается только его."""
+        from System import Func, Object
+        out = []
+
+        def go():
+            out.append(fn())
+        self.form.Invoke(Func[Object](go))
+        return out[0]
+
+    def later(self, fn):
+        from System import Func, Object
+        if self.form.IsDisposed:
+            return
+        try:
+            self.form.BeginInvoke(Func[Object](lambda: fn() and None))
+        except Exception:                              # окно как раз закрывается
+            log.debug('окно закрыто', exc_info=True)
+
+    # --- запуск ---
+
+    def broken(self, view, why):
+        """WebView2 не запустился. Обычно его папку ещё держит прошлый запуск, который как раз закрывается: пробуем снова."""
+        from System.Windows.Forms import Timer
+        log.warning('WebView2 не запустился, попытка %d: %s', self.tries, why)
+        if self.tries >= TRIES:
+            self.code = 1
+            say(tr(BROKEN) + why)
+            self.window.destroy()
+            return
+        self.tries += 1
+        timer = self.timer = Timer()
+        timer.Interval = round(PAUSE * 1000)
+
+        def again(*_):
+            timer.Stop()
+            view.EnsureCoreWebView2Async(None)
+        timer.Tick += again
+        timer.Start()
+
+    def prepare(self):
+        """Пустая страница готова: отдаём окну свои страницы и открываем первую."""
+        self.window.events.loaded -= self.prepare
+        self.form = self.window.native
+        self.ui(self._prepare)
+
+    def _prepare(self):
+        from Microsoft.Web.WebView2.Core import (CoreWebView2PermissionState, CoreWebView2WebResourceContext,
+                                                 CoreWebView2WebResourceRequestSourceKinds)
+
+        from System.Drawing import Icon
+
+        from .frame import Frame
+        core = self.core = self.form.webview.CoreWebView2
+        s = core.Settings
+        s.IsNonClientRegionSupportEnabled = True       # за шапку страницы можно таскать окно
+        s.IsReputationCheckingRequired = False         # свои страницы проверять в интернете незачем
+        s.IsBuiltInErrorPageEnabled = s.IsZoomControlEnabled = s.IsPinchZoomEnabled = s.IsStatusBarEnabled = False
+        s.AreBrowserAcceleratorKeysEnabled = False     # F5, печать и поиск это про браузер, а у нас программа
+        s.IsGeneralAutofillEnabled = s.IsPasswordAutosaveEnabled = False
+        core.AddWebResourceRequestedFilter('*', CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All)
+        core.WebResourceRequested += self.requested
+
+        def moving(_, args):
+            args.Cancel = not str(args.Uri).startswith(UI + '/')
+        core.NavigationStarting += moving
+
+        def asking(_, args):
+            args.State = CoreWebView2PermissionState.Deny
+        core.PermissionRequested += asking
+        core.ProcessFailed += self.failed
+        self.form.Icon = Icon(str(FOLDER / 'icon.ico'))
+        self.frame = Frame(self.form.Handle.ToInt64(), self.changed, self.program.given)
+        single.mark(self.frame.hwnd, self.program.library.home)
+        self.changed(False, False)
+        desktop.set_window_bounds(self.frame.hwnd, self.rect)
+        core.Navigate(f'{UI}/index.html')
+
+    def requested(self, sender, args):
+        from System.IO import MemoryStream
+        from System import Array, Byte
+        found = self.pages.answer(str(args.Request.Uri))
+        make = sender.Environment.CreateWebResourceResponse
+        if not found:
+            args.Response = make(None, 403, 'Forbidden', '')
+            return
+        kind, body, rules = found
+        headers = f'Content-Type: {kind}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff'
+        args.Response = make(MemoryStream(Array[Byte](body)), 200, 'OK', headers + (f'\r\nContent-Security-Policy: {rules}' if rules else ''))
+
+    def failed(self, _, args):
+        """Процесс страницы упал, например из-за видеодрайвера. Обои открываем заново, без окна тоже не остаёмся."""
+        kind = str(args.ProcessFailedKind)
+        log.warning('упал процесс окна: %s', kind)
+        if kind == 'FrameRenderProcessExited':         # только просмотр: показать те же обои ещё раз
+            self.program.fallen()
+        elif kind == 'RenderProcessExited':
+            self.core.Reload()
+        elif kind == 'BrowserProcessExited':           # весь WebView2: в этом процессе его уже не поднять
+            self.restart = True
+            self.window.destroy()
+
+    def changed(self, big, full):
+        """Окно развернули или вернули. Полоска сверху, за которую его тянут, нужна только обычному."""
+        from System.Windows.Forms import Padding
+
+        from .frame import TOP
+        self.form.Padding = Padding(0, 0 if big or full else round(TOP * self.frame.scale()), 0, 0)
+        self.program.tell('window', {'big': big, 'full': full})
+
+    # --- разговор ---
+
+    def received(self, args):
+        """Сообщение страницы. Из рамки с обоями сюда ничего не приходит, а адрес всё равно проверяем."""
+        if not str(args.Source).startswith(UI + '/'):
+            return
+        more = args.AdditionalObjects
+        files = [str(f.Path) for f in more if hasattr(f, 'Path')] if more else []
+        self.program.receive(str(args.WebMessageAsJson), files)
+
+    def send(self, text):
+        if self.core:
+            self.later(lambda: self.core.PostWebMessageAsJson(text))
+
+    # --- просьбы программы ---
+
+    def beside(self):
+        """Место для окна чата справа. Наше окно при этом встаёт слева, если загораживает его."""
+        return self.ui(self._beside)
+
+    def _beside(self):
+        area = desktop.work_area(self.frame.hwnd)
+        least = LEAST[0] * self.frame.scale() / (area[2] - area[0])
+        ours, chat = browser.side_by_side(area, max(0.6, min(least, 0.75)))
+        if desktop.visible_rect(self.frame.hwnd)[2] > chat[0] + 8:
+            desktop.set_window_bounds(self.frame.hwnd, ours)
+        return chat
+
+    def show(self):
+        self.later(self._show)
+
+    def _show(self):
+        self.form.Show()
+        self.form.Activate()
+        desktop.set_window_bounds(self.frame.hwnd, self.rect)
+        if self.then:
+            import threading
+            threading.Thread(target=self.then, args=(self,), daemon=True).start()
+
+    def call(self):
+        """Позвать человека, если он сейчас в другом окне: обои готовы или без него дальше никак."""
+        self.later(lambda: desktop.flash(self.frame.hwnd))
+
+    def minimize(self):
+        self.frame.minimize()
+
+    def maximize(self):
+        self.frame.maximize()
+
+    def close(self):
+        self.later(self.form.Close)
+
+    def fullscreen(self, on):
+        self.later(lambda: self.frame.fullscreen(on))
+
+
+def keep_log(home):
+    """Ошибки складываем в log.txt рядом с обоями: консоли у собранной программы нет. Сама она его никуда не отправляет."""
+    Path(home).mkdir(parents=True, exist_ok=True)
+    file = logging.handlers.RotatingFileHandler(Path(home) / 'log.txt', maxBytes=300_000, backupCount=1, encoding='utf-8', delay=True)
+    logging.basicConfig(level=logging.WARNING, format='%(asctime)s %(name)s: %(message)s', handlers=[file, *([logging.StreamHandler()] if sys.stderr else [])])
+
+
+def smoke(window):
+    """Проверка сборки: файл из командной строки принят и стал обоями. Потом окно закрываем."""
+    end = time.monotonic() + 90
+    while not window.program.saved and time.monotonic() < end:
+        time.sleep(0.2)
+    window.close()
+
+
+def main():
+    p = argparse.ArgumentParser(prog='animated_wall', description='Animated Wall: живые обои через обычный чат с ИИ')
+    p.add_argument('--home', default=str(HOME), help='папка с обоями, если не обычная')
+    p.add_argument('--smoke', action='store_true', help='для проверки сборки: сделать обои из файла и закрыться')
+    p.add_argument('open', nargs='?', help='готовый файл HTML или имя обоев, которые открыть сразу')
+    a = p.parse_args()
+    keep_log(a.home)
+    held = single.claim(a.home)
+    if not held and single.wake(a.home, a.open):
+        return 0
+    library = Library(a.home)
+    lang.use(library.choices['language'])
+    if not has_webview():
+        if say(tr(NO_WEBVIEW), ask=True):
+            webbrowser.open(WEBVIEW)
+        return 1
+    window, since = Window(Program(library, a.open)), time.monotonic()
+    code = window.run(smoke if a.smoke else None)
+    window.program.finish()
+    if a.smoke:
+        return code or int(not window.program.saved)
+    if window.restart:
+        if time.monotonic() - since < 20:              # падает сразу: снова и снова открывать бесполезно
+            say(tr(BROKEN))
+            return 1
+        single.release(held)
+        saved = window.program.saved
+        me = [sys.executable] if getattr(sys, 'frozen', False) else [sys.executable, '-m', 'animated_wall']
+        subprocess.Popen([*me, '--home', a.home, *([saved.id] if saved else [])])
+    return code
+
+
+def leave(code):
+    """Закончить сразу: фоновые потоки ещё могут дремать, а разбирать их вместе с .NET на ходу опасно."""
+    logging.shutdown()
+    for out in (sys.stdout, sys.stderr):
+        if out:                                        # у собранной программы без консоли их нет
+            out.flush()
+    os._exit(code or 0)
+
+
+def start():
+    """Отсюда программа начинается. Если она сломалась, об этом узнают и человек, и log.txt."""
+    try:
+        leave(main())
+    except Exception:
+        log.exception('программа остановилась')
+        if '--smoke' not in sys.argv:                  # проверку сборки окошко остановило бы
+            say(tr(BROKEN))
+        leave(1)
+
+
+if __name__ == '__main__':
+    start()

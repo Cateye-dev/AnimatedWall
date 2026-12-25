@@ -1,0 +1,451 @@
+"""Окно программы: обои на диске, свои страницы, просьбы страницы и само окно в работе.
+
+Настоящее окно открывается на невидимом рабочем столе (tests/hidden.py), на экране ничего не появляется.
+"""
+import json
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import unittest.mock
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter
+
+from animated_wall import browser, making, scene, wall
+from animated_wall.job import Job, Stopped, Trouble
+from animated_wall.library import CHOICES, Library, Version, fit
+from animated_wall.pages import UI, WALL, Pages
+from animated_wall.program import Program
+from tests import hidden
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLES = ROOT / 'tests' / 'samples'
+EDGE = browser.find(browser.BROWSERS['edge'])
+OWN = ROOT / '.venv' / 'Scripts' / 'python.exe'
+PYTHON = str(OWN) if OWN.exists() else sys.executable
+HAS_WINDOW = subprocess.run([PYTHON, '-c', 'import webview'], capture_output=True).returncode == 0
+DOTS = (SAMPLES / 'dots.html').read_text(encoding='utf-8')
+COVER = Image.linear_gradient('L').resize((960, 540)).convert('RGB')
+BEEN = '{"met": true, "language": "ru"}'               # человек здесь уже был. Знакомство проверяет tests/test_chat.py, First
+
+
+def slider(name='speed', value=1, low=0, high=3):
+    return wall.Setting(name, 'slider', name, value, low, high, 0.1)
+
+
+def clean(folder, seconds=15):
+    """Удалить папку проверки. Браузер и антивирус отпускают файлы не сразу, поэтому пробуем несколько раз."""
+    end = time.monotonic() + seconds
+    while folder.exists() and time.monotonic() < end:
+        shutil.rmtree(folder, ignore_errors=True)
+        time.sleep(0.1)
+
+
+class Home(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix='aw-test-'))
+        self.addCleanup(clean, self.home)
+        (self.home / 'settings.json').write_text(BEEN, encoding='utf-8')
+        self.library = Library(self.home)
+
+    def dots(self):
+        saved = self.library.new('Море точек', '7K2M')
+        saved.add(DOTS, wall.read_settings(DOTS).items, COVER)
+        return saved
+
+
+class Shelf(Home):
+    def test_every_change_is_on_disk(self):
+        saved = self.dots()
+        self.assertEqual(saved.put('speed', 2.5), 2.5)
+        self.assertEqual(saved.put('height', 1000), 140)                               # не больше, чем разрешают сами обои
+        self.assertEqual(saved.put('dotColor', '#f0a'), '#FF00AA')
+        self.assertIs(saved.put('music', False), False)
+        again = Library(self.home).open(saved.id)
+        self.assertEqual(again.version().values, {'speed': 2.5, 'height': 140, 'dotColor': '#FF00AA', 'music': False})
+        self.assertEqual([s.value for s in again.wall().settings], [2.5, 140, '#FF00AA', '#07121F', False])
+        again.put('speed', 1)                                                          # вернули как было: хранить нечего
+        self.assertNotIn('speed', again.version().values)
+
+    def test_wrong_values_are_refused(self):
+        saved = self.dots()
+        for name, value in (('speed', 'быстро'), ('speed', None), ('dotColor', 'красный'), ('music', 1), ('nothing', 1)):
+            with self.assertRaises((ValueError, KeyError), msg=(name, value)):
+                saved.put(name, value)
+        self.assertEqual(saved.version().values, {})
+
+    def test_changed_settings_stay_after_an_edit(self):
+        saved = self.dots()
+        saved.put('speed', 2.5)
+        saved.put('height', 130)
+        old = saved.version().settings
+        new = [slider('speed', 1, 0.1, 2), *old[1:2], wall.Setting('dotColor', 'checkbox', 'точки', True)]
+        saved.put('dotColor', '#FF0000')
+        saved.add(DOTS, new, COVER, asked='помедленнее')
+        self.assertEqual(saved.version().values, {'speed': 2, 'height': 130})          # цвет стал галочкой: старое не подходит
+        saved.pick(1)
+        self.assertEqual((saved.current, saved.version().values['speed']), (1, 2.5))
+        saved.add(DOTS, new, COVER)
+        self.assertEqual([v.n for v in saved.versions], [1, 2, 3])                     # правка от старой версии ничего не стирает
+
+    def test_the_same_file_twice_is_two_wallpapers(self):
+        a, b = self.dots(), self.dots()
+        self.assertNotEqual(a.id, b.id)
+        self.assertEqual(len(self.library.recent()), 2)
+
+    def test_only_own_folders_open(self):
+        saved = self.dots()
+        (self.home / 'wall.json').write_text('{}', encoding='utf-8')
+        for name in ('..', '.', '', f'../walls/{saved.id}', str(saved.folder), 'C:', 'nothing', f'{saved.id}/versions'):
+            with self.assertRaises(KeyError, msg=name):
+                self.library.open(name)
+
+    def test_broken_files_do_not_stop_the_program(self):
+        good = self.dots()
+        for i, text in enumerate(('', '[]', '{}', '{"versions": [{"n": 1}], "current": 7}', '{"versions": 5}')):
+            place = self.library.walls / f'broken{i}'
+            place.mkdir()
+            (place / 'wall.json').write_text(text, encoding='utf-8')
+        self.assertEqual([s.id for s in self.library.recent()], [good.id])
+        for text in ('', '[]', '{"chat": 5, "claude_sends": "yes", "evil": 1}'):
+            (self.home / 'settings.json').write_text(text, encoding='utf-8')
+            self.assertEqual(Library(self.home).choices, CHOICES)
+
+    def test_file_of_a_newer_program_opens(self):
+        v = Version.read({'n': 1, 'future': 1, 'settings': [{'name': 'a', 'type': 'checkbox', 'text': 'a', 'value': True, 'new': 2}]})
+        self.assertEqual((v.n, v.settings[0].name), (1, 'a'))
+
+    def test_fit(self):
+        self.assertEqual([fit(slider(), x) for x in (-5, 1.25, 99)], [0, 1.25, 3])
+
+
+class Served(Home):
+    def setUp(self):
+        super().setUp()
+        self.saved, self.pages = self.dots(), Pages(self.library)
+
+    def test_window_page_runs_only_its_own_scripts(self):
+        kind, body, rules = self.pages.answer(UI + '/index.html')
+        self.assertIn("script-src 'self'", rules)
+        self.assertNotIn('<script>', body.decode())
+        self.assertNotIn(' onclick=', body.decode())
+
+    def test_wallpapers_live_in_their_cage(self):
+        address = f'{WALL.format(4)}/{self.saved.id}/1/index.html'
+        kind, body, rules = self.pages.answer(address)
+        self.assertEqual(rules, 'sandbox allow-scripts')
+        self.assertIn(b'Content-Security-Policy', body)
+        self.saved.version().own = True
+        self.saved.save()
+        self.assertEqual(self.pages.answer(address)[2], '')                            # в своей картинке чужого кода нет
+
+    def test_nothing_else_is_served(self):
+        i = self.saved.id
+        for url in ('https://example.com/', UI, f'{UI}/{i}/1/index.html', f'{UI}/../library.py', f'{UI}/{i}/1/wall.json',
+                    f'{WALL.format(1)}/{i}/9/index.html', f'{WALL.format(1)}/{i}/1/cover.jpg', f'{WALL.format(1)}/../1/index.html',
+                    f'{WALL.format(1)}/{i}/1/background.jpg', 'https://wall-1.example.com/x/1/index.html', 'file:///C:/Windows/win.ini'):
+            self.assertIsNone(self.pages.answer(url), url)
+
+    def test_covers(self):
+        for name in ('cover', 'aura'):
+            self.assertEqual(self.pages.answer(f'{UI}/{self.saved.id}/1/{name}.jpg')[1][:2], b'\xff\xd8')
+
+
+class Asked(Home):
+    """Просьбы страницы."""
+
+    def setUp(self):
+        super().setUp()
+        self.saved, self.answers, self.news = self.dots(), {}, []
+        self.program = Program(self.library, self.saved.id)
+        self.program.send, self.program.window = self.got, unittest.mock.Mock()
+
+    def got(self, text):
+        data = json.loads(text)
+        if 'news' in data:
+            self.news.append(data)
+        else:
+            self.answers[data['id']] = data
+
+    def ask(self, name, *args, files=()):
+        n = len(self.answers) + 1
+        self.program.receive(json.dumps({'id': n, 'name': name, 'args': args}), files)
+        self.until(lambda: n in self.answers)
+        return self.answers[n]
+
+    def until(self, ready, seconds=5):
+        end = time.monotonic() + seconds
+        while not ready():
+            self.assertLess(time.monotonic(), end, 'не дождались')
+            time.sleep(0.005)
+
+    def test_page_can_ask_only_what_is_meant_for_it(self):
+        with self.assertLogs('animated_wall.program', 'ERROR'):
+            for name in ('view', 'recent', '_work', 'tell', 'library', '__init__', 'work', 'jobs', 'nothing', 'fallen', 'given', 'finish'):
+                self.assertIn('error', self.ask(name), name)
+            self.program.receive('не JSON')
+            self.program.receive('[]')
+            self.assertIn('error', self.ask('put', 'speed', 'быстро'))
+        self.assertEqual(self.ask('put', 'speed', 9)['value'], 3)                       # после всего этого программа жива
+
+    def test_sheet(self):
+        now = self.ask('begin')['value']
+        self.assertEqual([c['id'] for c in now['chats']], ['chatgpt', 'gemini', 'claude'])
+        self.assertEqual((now['wall']['title'], now['chat']), ('Море точек', 'chatgpt'))
+        self.assertEqual([s['name'] for s in now['wall']['settings']], ['speed', 'height', 'dotColor', 'sky', 'music'])
+        a, b = (self.ask('pick', 1)['value']['wall']['page'] for _ in 'ab')
+        self.assertNotEqual(a.split('/')[2], b.split('/')[2])                          # у каждого показа свой адрес
+        self.assertIsNone(self.ask('leave')['value']['wall'])
+        self.assertIsNone(self.ask('put', 'speed', 2)['value'])
+        self.ask('choose', 'chat', 'gemini')
+        self.ask('choose', 'chat', 'вирус')
+        self.ask('choose', 'claude_sends', 'да')
+        self.ask('choose', 'home', 'C:/')
+        self.ask('choose', 'chat', 'other')                                            # адрес своего чата ещё не вписан
+        self.ask('choose', 'language', 'xx')
+        self.assertEqual(Library(self.home).choices, CHOICES | {'chat': 'gemini', 'language': 'ru', 'met': True})
+        self.assertIsNone(self.ask('site', 'просто слова')['value'])
+        self.assertEqual(self.ask('site', 'chat.example.com')['value']['chat'], 'other')
+        self.assertEqual(Library(self.home).choices, CHOICES | {'chat': 'other', 'other': 'https://chat.example.com', 'language': 'ru', 'met': True})
+        self.assertEqual(self.ask('site', 'https://claude.ai')['value']['chat'], 'claude')             # это знакомый чат: у него свои правила
+        self.assertEqual(self.ask('choose', 'chat', 'other')['value']['chat'], 'other')
+        self.ask('choose', 'claude_sends', True)
+        self.assertIs(Library(self.home).choices['claude_sends'], True)
+
+    def test_one_job_at_a_time_and_stop(self):
+        started, runs = threading.Event(), []
+
+        def long(job):
+            runs.append(job)
+            started.set()
+            while not job.stopped:
+                time.sleep(0.005)
+            raise Stopped
+        self.program.work(long)
+        self.program.work(long)
+        started.wait(5)
+        self.ask('stop')
+        self.until(lambda: self.news and self.news[-1]['news'] == 'sheet')
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(self.news[-1]['value']['trouble'], '')
+        self.assertEqual(self.news[-1]['value']['wall']['id'], self.saved.id)          # прежние обои остались открыты
+
+    def test_trouble_is_told(self):
+        def bad(job):
+            raise Trouble('файл больше 1 МБ')
+
+        def broken(job):
+            raise OSError('диск')
+        self.program.work(bad)
+        self.until(lambda: len(self.news) == 1)
+        self.assertEqual(self.news[-1]['value']['trouble'], 'файл больше 1 МБ')
+        with self.assertLogs('animated_wall.program', 'ERROR'):
+            self.program.work(broken)
+            self.until(lambda: len(self.news) == 2)
+        self.assertIn('диск', self.news[-1]['value']['trouble'])
+
+    def test_fallen_preview_opens_again_only_once(self):
+        self.ask('pick', 1)
+        self.program.fallen()
+        self.assertEqual(len(self.news), 1)
+        self.program.fallen()                                                          # упали и во второй раз: дальше снимок
+        self.ask('pick', 1)
+        self.program.fallen()
+        self.assertEqual([n['news'] for n in self.news], ['sheet', 'fell', 'sheet'])
+
+
+@unittest.skipUnless(EDGE, 'нужен Edge')
+class ReadyFile(Home):
+    def open(self, path):
+        return making.Maker(self.library, None).file(Job(), path)
+
+    def test_with_a_picture(self):
+        saved = self.open(SAMPLES / 'lake' / 'index.html')
+        self.assertEqual((saved.title, saved.number, len(saved.version().settings)), ('Снег над озером', '9TRX', 5))
+        self.assertTrue(saved.background and (saved.place(1) / 'cover.jpg').exists())
+        self.assertRegex(saved.version().glow, r'^#[0-9A-F]{6}$')
+
+    def test_dangerous_or_wrong(self):
+        big = self.home / 'big.html'
+        big.write_bytes(b'<html>' + b' ' * (making.MAX_FILE + 1))
+        half = self.home / 'half.html'
+        half.write_text(DOTS[:1500], encoding='utf-8')
+        for path in (SAMPLES / 'leak.html', big, half):
+            with self.assertRaises(Trouble, msg=path.name):
+                self.open(path)
+        self.assertEqual(self.library.recent(), [])
+
+
+@unittest.skipUnless(EDGE and HAS_WINDOW, 'нужны Edge и pywebview')
+class RealWindow(unittest.TestCase):
+    """Настоящее окно на невидимом рабочем столе. Каждый сценарий в своём процессе: tests/window_run.py."""
+
+    def setUp(self):
+        """У каждого сценария своя копия папки: они добавляют обои и меняют настройки."""
+        self.home = Path(tempfile.mkdtemp(prefix='aw-test-'))
+        self.addCleanup(clean, self.home)
+        shutil.copytree(self.sample, self.home, dirs_exist_ok=True)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sample = Path(tempfile.mkdtemp(prefix='aw-test-'))
+        cls.addClassCleanup(clean, cls.sample)
+        (cls.sample / 'settings.json').write_text(BEEN, encoding='utf-8')
+        library = Library(cls.sample)
+        random.seed(5)
+        picture = Image.composite(Image.new('RGB', (1366, 768), (190, 150, 90)), Image.new('RGB', (1366, 768), (30, 50, 110)),
+                                  Image.linear_gradient('L').resize((1366, 768)))
+        draw = ImageDraw.Draw(picture)
+        for _ in range(900):                           # пятна: на гладкой картинке движения не видно
+            x, y, r = random.randrange(1366), random.randrange(768), random.randrange(3, 14)
+            draw.ellipse((x - r, y - r, x + r, y + r), fill=tuple(random.randrange(40, 230) for _ in 'rgb'))
+        background = cls.sample / 'picture.jpg'
+        picture.filter(ImageFilter.GaussianBlur(1)).save(background, quality=95)
+        effects = scene.clean({'effects': [
+            {'type': 'water', 'name': 'Вода', 'area': [[0, 60], [100, 60], [100, 100], [0, 100]]},
+            {'type': 'snow', 'name': 'Снег', 'area': [[0, 0], [100, 0], [100, 60], [0, 60]]}]})[1]
+        page = scene.page('Проба', *scene.bake(EDGE, effects, background))
+        own = library.new('Проба', 'PRBA', background)
+        own.add(page, wall.read_settings(page).items, picture, own=True)
+        dots = library.new('Море точек', '7K2M')
+        for asked in ('', 'медленнее'):
+            dots.add(DOTS, wall.read_settings(DOTS).items, COVER, asked=asked)
+
+    def run_window(self, scenario, seconds=55):
+        code, text = hidden.run([PYTHON, '-W', 'ignore', '-m', 'tests.window_run', scenario, self.home], seconds, ROOT)
+        lines = text.strip().splitlines()
+        self.assertEqual(code, 0, text[-3000:])
+        out = json.loads(lines[-1])
+        self.assertNotIn('error', out, out.get('error'))
+        return out
+
+    def test_usual_work(self):
+        out = self.run_window('usual')
+        self.assertEqual(out['start'][1:], ['Создать', 2])                             # на первом листе видны обе прежние работы
+        self.assertIn('start', out['start'][0])
+        for title in ('Море точек', 'Проба'):
+            self.assertGreater(out[title]['moves'], 0.002, title)
+            self.assertLess(out[title]['still'], 0.0005, title)
+            self.assertGreater(out[title]['on_pause'], 0.002, title)                   # ползунок виден в деле и на паузе
+        self.assertEqual(out['values'], {'speed': 2.5, 'height': 140, 'dotColor': '#FF00AA', 'music': False})
+        self.assertEqual(out['clean'], ['1000', '140'])                                # в поле встаёт то, что правда записано
+        self.assertEqual(out['picked'][1:], [1, '1'])                                  # у первой версии свои значения
+        times, sizes, size, low, high, after = out['sound']                            # обои слышат музыку: 128 чисел от 0 до 1
+        self.assertEqual((sizes, size, after), (1, 128, 0))
+        self.assertGreater(times, 15)
+        self.assertGreaterEqual(low, 0)
+        self.assertTrue(0.4 < high <= 1, high)
+        self.assertIn('код обращается в интернет', out['dangerous'][0])
+        self.assertEqual(out['dangerous'][1], 'Море точек')
+        self.assertEqual(out['strangers'], [])
+        frame = out['frame']
+        self.assertEqual(frame['edges'], [12, 13, 11])                                 # за верх, угол и правый край окно тянется
+        self.assertEqual(frame['big'], [True, [True, True]])
+        self.assertEqual(frame['full'], [True, True, True])
+        self.assertEqual((frame['back'], frame['back_from_full']), (frame['start'], frame['start']))
+        self.assertEqual(frame['small'], [True, 'hidden'])                             # свёрнутое окно ничего не рисует
+
+    def test_second_start_opens_the_file_in_the_first_window(self):
+        out = self.run_window('twice')
+        self.assertEqual((out['second'], out['small'], out['title'], out['versions']), (0, False, 'Море точек', 1))
+        self.assertLess(out['took'], 5)
+
+    def test_waits_for_the_previous_window_to_close(self):
+        out = self.run_window('busy')['second']
+        self.assertEqual(out.get('title'), 'Animated Wall', out)
+        self.assertGreater(out['tries'], 1)
+
+    def test_fallen_processes(self):
+        out = self.run_window('fallen')
+        self.assertEqual(out['once'], [True, 'Нравится? Забирай на рабочий стол.', False])         # обои открылись заново
+        self.assertEqual((out['twice'][0], out['twice'][2]), (False, False))                       # теперь вместо них снимок
+        self.assertIn('упали два раза', out['twice'][1])
+        self.assertEqual(out['next'], [True, 'Нравится? Забирай на рабочий стол.'])
+        self.assertIs(out['restart'], True)
+
+    def test_closed_in_the_middle_of_a_check(self):
+        out = self.run_window('closing')
+        self.assertTrue(out['checking'])
+        self.assertFalse(Path(out['folder']).exists(), 'временная папка невидимого браузера осталась')
+
+    def test_no_webview(self):
+        """WebView2 на компьютере нет: говорим об этом, а не молчим."""
+        code = ('import os, sys; os.environ["WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"] = sys.argv[2]\nfrom animated_wall import app\n'
+                'app.say = lambda text, ask=False: print(text)\nsys.argv[1:] = ["--home", sys.argv[1]]\nsys.exit(app.main())')
+        out = subprocess.run([PYTHON, '-X', 'utf8', '-W', 'ignore', '-c', code, str(self.home / 'nothing'), str(self.home)], cwd=ROOT,
+                             capture_output=True, text=True, encoding='utf-8', timeout=30)
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn('нужен Microsoft Edge WebView2', out.stdout)
+
+    def test_every_setting_changes_the_picture(self):
+        out = self.run_window('settings')
+        for title, seen in out.items():
+            noise = seen.pop('noise')
+            self.assertLess(noise, 0.0005, title)
+            for name, changed in seen.items():
+                self.assertGreater(changed, max(0.001, noise * 3), f'{title}: {name}')
+
+    def test_workshop(self):
+        out = self.run_window('post')
+        filled = out['filled']
+        self.assertEqual((filled['title'], filled['story'], filled['genre'], filled['age']), ('Море точек', 'Сделано с ИИ в Animated Wall.', 'Abstract', 'Для всех'))
+        self.assertEqual((filled['next'], filled['hint'], filled['back']), (['Открыть Wallpaper Engine', False], 'Всё заполнено. Последние нажатия в Wallpaper Engine.', True))
+        self.assertEqual([s.split('\n')[0] for s in filled['steps']],
+                         ['Открой в редакторе проект «Море точек»', 'Меню «Workshop», пункт «Share Wallpaper on Workshop»', 'Выбери обложку и нажми «Publish»'])
+        self.assertEqual((filled['cover'], out['empty']['next'][1], out['empty']['hint']), (960, True, 'Впиши название.'))
+        self.assertEqual(out['project'], {'title': 'Тихие точки', 'description': 'Просто точки.', 'tags': ['Relaxing'], 'contentrating': 'Everyone'})
+        self.assertIn('«Тихие точки»', out['changed']['steps'][0])
+        self.assertEqual((out['copied'], out['opened'], out['files']), ([str(Path('walls', 'animated-wall-more-tochek-7k2m', 'cover.jpg'))], [True], ['index.html', 'project.json']))
+        self.assertEqual(out['back'], ['Тихие точки', 'Экспортировать в обе'])
+
+    def test_language(self):
+        out = self.run_window('speaks')
+        self.assertEqual([out[k]['next'] for k in ('start', 'start_en', 'tune', 'tune_en', 'export')], ['Создать', 'Create', 'Экспорт', 'Export', 'Экспортировать в обе'])
+        self.assertEqual([out[k]['head'] for k in ('start', 'start_en')], ['Настройки', 'Settings'])
+        self.assertEqual((out['start_en']['lang'], out['start_en']['chat']), ('en', 'Chat: ChatGPT'))
+        self.assertEqual([(out[k]['speed'], out[k]['title']) for k in ('tune', 'tune_en')], [('2,5', 'Море точек'), ('2.5', 'Море точек')])        # обои открыты те же
+        self.assertIn('установлена', out['export']['places'])
+        self.assertEqual(out['told'], ['ru', 'ru'])
+
+    def test_export(self):
+        out = self.run_window('share')
+        both = out['both']
+        self.assertEqual((both['hint'], both['next'], both['checked'], both['workshop']), ('Обои добавятся в обе программы.', 'Экспортировать в обе', [True, True], True))
+        self.assertEqual(both['rows'], ['Lively установлена', 'Wallpaper Engine сейчас запущена обои включатся здесь'])
+        self.assertEqual((out['done']['hint'], out['done']['next']), ('Готово, обои на рабочем столе.', 'Посмотреть'))
+        self.assertEqual(len(out['told']), 1)                                          # включили только в одной программе
+        self.assertRegex(out['told'][0], r'^engine openWallpaper -file ".*animated-wall-more-tochek-7k2m\\project\.json"$')
+        names = {f.split('/', 1)[0] + '/' + f.rsplit('/', 1)[1] for f in out['files']}
+        self.assertEqual(names, {'lively/index.html', 'lively/LivelyInfo.json', 'lively/LivelyProperties.json', 'lively/thumbnail.jpg', 'lively/preview.jpg',
+                                 'engine/index.html', 'engine/project.json'})
+        self.assertEqual(out['speed'], [2.5, 2.5])                                     # с теми значениями, которые выбрал человек
+        self.assertTrue(out['looked'])
+        self.assertEqual(out['back'], [False, 'Экспорт', 'Нравится? Забирай на рабочий стол.', True])
+        self.assertEqual((out['asks']['hint'], out['asks']['choice'], out['asks']['next']), ('Где включить обои на рабочем столе?', ['Lively', 'Wallpaper Engine'], False))
+        self.assertEqual(out['again']['hint'], 'Готово, обои на рабочем столе.')
+        self.assertEqual(out['told_again'], ['lively setwp --file C:\\Lively\\wallpapers\\animated-wall-more-tochek-7k2m',
+                                             'lively setprop --property lively_default_settings_reload=true'])         # обновили: прежние значения сброшены
+        self.assertEqual(out['remembered'], 'lively')
+        self.assertEqual(out['moved']['rows'], ['Lively сейчас запущена включить здесь', 'Wallpaper Engine сейчас запущена обои включатся здесь'])
+        self.assertEqual((out['one']['hint'], out['one']['next']), ('Обои добавятся в Lively.', 'Экспортировать в Lively'))
+        self.assertEqual((out['none']['hint'], out['none']['next']), ('Отметь, куда добавить обои.', False))
+        self.assertEqual((out['fails']['hint'], out['fails']['next']), ('Обои добавлены. Открой программу и выбери их в библиотеке.', 'Экспортировать'))
+        self.assertEqual((out['nothing']['hint'], out['nothing']['next'], out['nothing']['workshop']), ('Установишь, и я увижу её сама.', False, False))
+        self.assertIn('Установить', out['nothing']['rows'][1])
+        self.assertEqual(out['found']['next'], 'Экспортировать в Lively')
+
+    def test_evil_and_hung_code(self):
+        out = self.run_window('attack')
+        self.assertEqual(out['seen'], [])                                              # до сервера на этом же компьютере не дошло ничего
+        self.assertEqual((out['asked'], out['window']), ([], '/index.html'))
+        self.assertEqual((out['reached']['title'], out['reached']['away']), ('SecurityError', 'SecurityError'))
+        self.assertLess(out['after_hang'], 8)
+
+
+if __name__ == '__main__':
+    unittest.main()

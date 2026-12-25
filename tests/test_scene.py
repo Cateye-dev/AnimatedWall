@@ -1,0 +1,333 @@
+"""Разметка картинки от чата: что берём, что отбрасываем и как подгоняем под настоящие края."""
+import base64
+import io
+import json
+import random
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
+
+from animated_wall import browser, cdp, check, live, prompts, scene, wall
+
+EDGE = browser.find(browser.BROWSERS['edge'])
+spread = live.spread
+
+
+def marked(number='7K2M', **more):
+    e = {'type': 'water', 'name': 'Море', 'area': [[0, 60], [100, 60], [100, 100], [0, 100]]} | more
+    return json.dumps({'animated-wall': number, 'title': 'Берег', 'effects': [e]}, ensure_ascii=False)
+
+
+class Answer(unittest.TestCase):
+    def test_own_request_is_not_an_answer(self):
+        self.assertIsNone(scene.find(prompts.markup('волны', '7K2M'), '7K2M'))
+        self.assertIsNone(scene.find(prompts.markup_again('нет воды', '7K2M'), '7K2M'))
+
+    def test_found_among_other_text(self):
+        self.assertEqual(scene.find('Вот разметка:\n```json\n' + marked() + '\n```', '7K2M')['title'], 'Берег')
+        self.assertIsNone(scene.find(marked('AAAA'), '7K2M'))
+
+    def test_small_mistakes_are_forgiven(self):
+        text = marked().replace('"effects": [', '// места\n"effects": [').replace(']]}]', ']],}, ]')
+        self.assertEqual(len(scene.find(text, '7K2M')['effects']), 1)
+        self.assertEqual(scene.find(marked()[:60], '7K2M'), {})                        # наше, но оборвано
+
+    def test_percents_become_shares(self):
+        e = scene.clean(json.loads(marked(type='light', at=[12, 64.5], size=1.8, color='#ffc98a')))[1][0]
+        self.assertEqual((e['at'], e['size'], e['color']), ([0.12, 0.645], 0.018, '#FFC98A'))
+
+    def test_only_known_things_pass(self):
+        data = json.loads(marked(evil='<script>', dir=[0, 0], color='красный', waves=7, kind='bomb'))
+        data['effects'] += [{'type': 'explosion', 'area': [[1, 1], [2, 2], [3, 1]]}, {'type': 'fire'}, 'мусор']
+        title, effects, notes = scene.clean(data)
+        self.assertEqual(len(effects), 1)
+        self.assertEqual(set(effects[0]), {'type', 'name', 'area', 'waves'})
+        self.assertEqual(effects[0]['waves'], 1)
+        self.assertEqual(len(notes), 2)
+
+    def test_not_more_than_eight(self):
+        data = json.loads(marked())
+        data['effects'] *= 12
+        self.assertEqual(len(scene.clean(data)[1]), scene.MAX_EFFECTS)
+
+    def test_nothing_impossible(self):
+        area = [[50, 10], [90, 10], [90, 50], [50, 50]]
+        room = [{'type': 'rain', 'glass': True, 'area': area}, {'type': 'glow', 'area': area}, {'type': 'sway', 'area': area}]
+        rain, lights, blanket = scene.clean({'effects': room})[1]
+        self.assertEqual(lights['type'], 'twinkle')                                  # под дождём пылинки не летают, это огни города
+        self.assertEqual(blanket['strength'], 0.3)                                   # в комнате нет ветра
+        dust, branch = scene.clean({'effects': room[1:]})[1]
+        self.assertEqual((dust['type'], branch.get('strength', 1)), ('glow', 1))
+
+    def test_nothing_to_move(self):
+        for data in ({}, None, {'effects': 'вода'}, {'effects': []}):
+            self.assertEqual(scene.clean(data)[1], [])
+
+
+class Page(unittest.TestCase):
+    def test_names_cannot_break_the_page(self):
+        bad = '</script><script>fetch("//x")</script>'
+        effects = scene.clean(json.loads(marked(name=bad)))[1]
+        html = scene.page(bad, effects, 'data:,')
+        self.assertEqual(html.count('<script>'), 1)
+        r, s = check.check_text(wall.Answer(html, own=True))
+        self.assertTrue(r.ok, r.block)
+        self.assertEqual([x.name for x in s.items], ['speed', 'fx1', 'juice', 'music'])
+
+    def test_outline_stays_out_of_the_page(self):
+        self.assertNotIn('"area"', scene.page('Берег', scene.clean(json.loads(marked()))[1], 'data:,'))
+
+    def test_grid_keeps_proportions(self):
+        with tempfile.TemporaryDirectory() as d:
+            Image.new('RGB', (1000, 500), 'navy').save(Path(d, 'a.png'))
+            with Image.open(scene.grid(Path(d, 'a.png'), Path(d, 'b.png'))) as img:
+                self.assertEqual(img.size, (1536, 768))
+
+
+# ---- картинки с известным ответом: рисуем сами, поэтому точно знаем, где что ----
+
+W, H = 960, 540
+
+
+def rough(img, amount, seed):
+    """Живая неровность, как на настоящей картинке."""
+    random.seed(seed)
+    small = Image.new('L', (W // 6, H // 6))
+    small.putdata([random.randrange(256) for _ in range(small.width * small.height)])
+    grain = small.resize((W, H), Image.BICUBIC).filter(ImageFilter.GaussianBlur(2))
+    return Image.composite(img, Image.blend(img, Image.new('RGB', (W, H), 'black'), amount), grain)
+
+
+def layer(img, colour, amount, seed, draw):
+    """Дорисовать предмет. Возвращает (картинка, где он на ней)."""
+    where = Image.new('L', (W, H))
+    draw(ImageDraw.Draw(where))
+    return Image.composite(rough(Image.new('RGB', (W, H), colour), amount, seed), img, where), where
+
+
+def points(*xy):
+    return [(x * W, y * H) for x, y in xy]
+
+
+def share(mask, where):
+    """Какая доля места закрыта маской, от 0 до 1."""
+    whole = sum(where.histogram()[128:]) or 1
+    both = Image.composite(mask, Image.new('L', mask.size), where)
+    return sum(both.histogram()[128:]) / whole
+
+
+@unittest.skipUnless(EDGE, 'нужен Edge')
+class Masks(unittest.TestCase):
+    """Чат обвёл мимо на несколько процентов, как и бывает. Маски должны лечь по настоящим краям."""
+
+    def bake(self, img, effects):
+        with tempfile.TemporaryDirectory() as d:
+            img.save(Path(d, 'background.jpg'), quality=95)
+            better, strip = scene.bake(EDGE, effects, Path(d, 'background.jpg'))
+        tiles = Image.open(io.BytesIO(base64.b64decode(strip.split(',')[1]))).getchannel('R')      # красный: где двигать, зелёный: насколько сильно
+        h = tiles.height // len(effects)
+        return better, [tiles.crop((0, h * i, tiles.width, h * (i + 1))).resize((W, H)) for i in range(len(effects))]
+
+    def test_sea_cliff_and_moon(self):
+        sky = Image.linear_gradient('L').resize((W, H))
+        img = Image.composite(Image.new('RGB', (W, H), (110, 140, 185)), Image.new('RGB', (W, H), (25, 45, 95)), sky)
+        img, moon = layer(img, (240, 240, 225), 0.1, 1, lambda d: d.ellipse(
+            (0.25 * W - 0.05 * H, 0.15 * H, 0.25 * W + 0.05 * H, 0.25 * H), fill=255))
+        img, sea = layer(img, (18, 80, 92), 0.4, 2, lambda d: d.rectangle((0, 0.6 * H, W, H), fill=255))
+        img, cliff = layer(img, (120, 92, 60), 0.5, 3, lambda d: d.polygon(
+            points((0.7, 0.42), (1, 0.36), (1, 1), (0.6, 1), (0.64, 0.7)), fill=255))
+        sea.paste(0, mask=cliff)
+        water = {'type': 'water', 'name': 'Море', 'area': [[[0, 0.56], [0.72, 0.56], [0.68, 0.72], [0.65, 1], [0, 1]]]}
+        light = {'type': 'light', 'name': 'Луна', 'kind': 'moon', 'at': [0.235, 0.215], 'size': 0.042}
+        (water, light), (m, _) = self.bake(img, [water, light])
+        self.assertGreater(share(m, sea), 0.93)
+        self.assertLess(share(m, cliff), 0.03)
+        self.assertAlmostEqual(water['box'][1], 0.6, delta=0.01)
+        self.assertAlmostEqual(light['at'][0], 0.25, delta=0.006)
+        self.assertAlmostEqual(light['at'][1], 0.2, delta=0.01)
+        self.assertAlmostEqual(light['size'], 0.05, delta=0.006)
+
+    def test_rain_outside_and_fire_inside(self):
+        img = rough(Image.new('RGB', (W, H), (52, 40, 32)), 0.4, 4)
+        img, _ = layer(img, (74, 48, 32), 0.3, 5, lambda d: d.rectangle((0.18 * W, 0.12 * H, 0.47 * W, 0.66 * H), fill=255))
+        panes = [(0.2 + 0.13 * i, 0.15 + 0.25 * j) for i in range(2) for j in range(2)]
+        img, glass = layer(img, (44, 66, 118), 0.4, 6, lambda d: [
+            d.rectangle((x * W, y * H, (x + 0.12) * W, (y + 0.23) * H), fill=255) for x, y in panes])
+        img, chair = layer(img, (150, 130, 104), 0.35, 7, lambda d: d.rounded_rectangle(
+            (0.33 * W, 0.5 * H, 0.6 * W, 0.92 * H), 30, fill=255))
+        glass.paste(0, mask=chair)
+        img, bricks = layer(img, (128, 70, 38), 0.4, 8, lambda d: d.rectangle((0.72 * W, 0.5 * H, 0.95 * W, 0.86 * H), fill=255))
+        img, coals = layer(img, (255, 170, 60), 0.2, 9, lambda d: d.ellipse(
+            (0.8 * W, 0.74 * H, 0.88 * W, 0.82 * H), fill=255))
+        bricks.paste(0, mask=coals.filter(ImageFilter.MaxFilter(25)))
+        rain = {'type': 'rain', 'name': 'Дождь', 'glass': True,
+                'area': [[[0.185, 0.13], [0.46, 0.13], [0.46, 0.65], [0.185, 0.65]]]}            # про кресло чат забыл
+        fire = {'type': 'fire', 'name': 'Огонь', 'area': [[[0.76, 0.6], [0.92, 0.6], [0.92, 0.84], [0.76, 0.84]]]}
+        _, (r, f) = self.bake(img, [rain, fire])
+        self.assertGreater(share(r, glass), 0.8)
+        self.assertLess(share(r, chair), 0.005)
+        self.assertGreater(share(f, coals), 0.8)
+        self.assertLess(share(f, bricks), 0.005)
+
+    def test_window_sill_is_dry_and_street_lamp_is_wet(self):
+        """Обводка окна залезла на раму и подоконник. Фонарь на улице у самой рамы мокрый, кружка перед окном сухая."""
+        img = rough(Image.new('RGB', (W, H), (58, 40, 28)), 0.4, 11)
+        img, street = layer(img, (40, 58, 96), 0.45, 12, lambda d: d.rectangle((0.2 * W, 0.1 * H, 0.8 * W, 0.6 * H), fill=255))
+        img, frame = layer(img, (26, 24, 30), 0.3, 13, lambda d: d.rectangle((0.2 * W, 0.6 * H, 0.8 * W, 0.63 * H), fill=255))
+        img, sill = layer(img, (74, 80, 104), 0.3, 14, lambda d: d.rectangle((0.2 * W, 0.63 * H, 0.8 * W, 0.67 * H), fill=255))
+        img, lamp = layer(img, (255, 205, 120), 0.1, 15, lambda d: d.ellipse(
+            (0.205 * W, 0.16 * H, 0.205 * W + 0.1 * H, 0.26 * H), fill=255))
+        img, mug = layer(img, (196, 150, 120), 0.2, 16, lambda d: d.rounded_rectangle(
+            (0.55 * W, 0.45 * H, 0.65 * W, 0.8 * H), 12, fill=255))
+        for m in (street, frame, sill):
+            m.paste(0, mask=mug)
+        rain = {'type': 'rain', 'name': 'Дождь', 'glass': True, 'area': [[[0.19, 0.1], [0.8, 0.1], [0.8, 0.64], [0.19, 0.64]]]}
+        _, (r,) = self.bake(img, [rain])
+        self.assertGreater(share(r, street), 0.85)
+        self.assertGreater(share(r, lamp), 0.8)
+        for dry in (frame, sill, mug):
+            self.assertLess(share(r, dry), 0.02)
+
+
+    def test_sky_goes_on_behind_the_rock(self):
+        """Облака плывут, и из-за скалы выходит кусок неба, которого на картинке не было. Он должен быть таким же небом: ни камня, ни гладкого пятна."""
+        puffs = Image.new('L', (W, H), 0)
+        for size, power in ((18, 1.0), (40, 0.6)):
+            puffs = ImageChops.add(puffs, Image.effect_noise((W // size, H // size), 90).resize((W, H), Image.BICUBIC).point(lambda v: max(0, v - 120) * power))
+        img = Image.composite(Image.new('RGB', (W, H), (235, 238, 240)), Image.new('RGB', (W, H), (60, 120, 200)), puffs)
+        img, rock = layer(img, (120, 84, 50), 0.4, 21, lambda d: d.polygon(points((0.5, 0.3), (0.64, 0.42), (0.7, 1), (0.36, 1), (0.42, 0.4)), fill=255))
+        clouds = {'type': 'clouds', 'name': 'Облака', 'area': [[[0, 0], [1, 0], [1, 0.9], [0, 0.9]]]}
+        (better,), (m,) = self.bake(img, [clouds])
+        self.assertLess(share(m, rock), 0.05)
+        sky = Image.open(io.BytesIO(base64.b64decode(better['sky'].split(',')[1]))).convert('RGB')
+        x0, y0, x1, y1 = better['cut']
+        whole = Image.new('RGB', (W, H))
+        whole.paste(sky.resize((round((x1 - x0) * W), round((y1 - y0) * H))), (round(x0 * W), round(y0 * H)))
+        box = tuple(int(v) for v in (0.44 * W, 0.45 * H, 0.62 * W, 0.8 * H))
+        behind, real = ImageStat.Stat(whole.crop(box)), ImageStat.Stat(img.crop((0, int(0.1 * H), int(0.35 * W), int(0.85 * H))))
+        for a, b in zip(behind.mean, real.mean):
+            self.assertAlmostEqual(a, b, delta=30)
+        self.assertGreater(behind.stddev[0], 0.5 * real.stddev[0])
+
+
+@unittest.skipUnless(EDGE, 'нужен Edge')
+class WeakCard(unittest.TestCase):
+    """Слабую видеокарту изображаем так: время кадра, которое она сообщает движку, умножаем."""
+    SLOW = '''(() => { const P = WebGL2RenderingContext.prototype, ask = P.getQueryParameter, make = P.texStorage2D, draw = P.drawArrays;
+      window.__small = null; window.__draws = 0; window.__asked = 0;
+      P.getQueryParameter = function (q, n) { const v = ask.call(this, q, n); if (n !== this.QUERY_RESULT) return v; __asked++; return MS * 1e6 * (__small ? __small[0] * __small[1] / innerWidth / innerHeight : 1); };
+      P.texStorage2D = function (t, l, f, w, h) { __small = [w, h]; return make.apply(this, arguments); };
+      P.drawArrays = function () { __draws++; return draw.apply(this, arguments); }; })();'''
+
+    @classmethod
+    def setUpClass(cls):
+        img = rough(Image.new('RGB', (W, H), (40, 80, 120)), 0.5, 31)
+        with tempfile.TemporaryDirectory() as d:
+            img.save(Path(d, 'background.jpg'), quality=95)
+            effects = scene.clean({'effects': [{'type': 'water', 'area': [[0, 50], [100, 50], [100, 100], [0, 100]]}, {'type': 'snow', 'area': [[0, 0], [100, 0], [100, 100], [0, 100]]}]})[1]
+            html = scene.page('Проба', *scene.bake(EDGE, effects, Path(d, 'background.jpg')))
+            cls.files = {'/index.html': ('text/html; charset=utf-8', html.encode()), '/background.jpg': ('image/jpeg', Path(d, 'background.jpg').read_bytes())}
+
+    def open(self, browser, ms, seconds):
+        p = cdp.Page(browser, self.files, 960, 540)
+        p.before_load(self.SLOW.replace('MS', str(ms)))
+        self.assertTrue(p.open())
+        p.pump(seconds)
+        if not p.js('__asked'):
+            self.skipTest('браузер не сообщает, сколько рисовала видеокарта')
+        return p
+
+    def test_it_makes_the_moving_part_smaller(self):
+        with cdp.Browser(EDGE) as b:
+            p = self.open(b, 30, 4)                          # кадр 30 мс: на полном размере такая карта занята на 90% и при 30 кадрах
+            small = p.js('__small')
+            self.assertTrue(small and small[0] < 0.8 * 960, small)
+            n = p.js('__draws')
+            p.pump(1)
+            self.assertGreater(p.js('__draws'), n)           # но всё ещё движется
+            self.assertEqual(p.errors, [])
+
+    def test_hopeless_card_shows_a_still_picture(self):
+        with cdp.Browser(EDGE) as b:
+            p = self.open(b, 900, 5)
+            n = p.js('__draws')
+            p.pump(1.5)
+            self.assertEqual(p.js('__draws'), n)
+            self.assertGreater(spread(p.picture()), 2)
+            self.assertEqual(p.errors, [])
+
+    def test_no_card_shows_a_still_picture_at_once(self):
+        """Видеокарты нет, а браузер не говорит, сколько рисовал: один кадр, и процессор свободен. Ползунки его меняют."""
+        with cdp.Browser(EDGE) as b:
+            p = cdp.Page(b, self.files, 960, 540)
+            p.before_load(self.SLOW.replace('MS', '1') + """(() => { const P = WebGL2RenderingContext.prototype, get = P.getParameter, ext = P.getExtension, card = 0x9246;
+              P.getParameter = function (n) { return n === card ? 'ANGLE (Microsoft, Microsoft Basic Render Driver)' : get.call(this, n); };
+              P.getExtension = function (n) { return n.startsWith('EXT_disjoint') ? null : ext.call(this, n); }; })();""")
+            self.assertTrue(p.open())
+            p.pump(1.5)
+            n, first = p.js('__draws'), p.picture()
+            p.pump(1)
+            self.assertEqual((p.js('__draws'), n), (n, n))
+            self.assertLess(n, 4)
+            self.assertGreater(spread(first), 2)
+            self.assertEqual(p.js("document.getElementById('c').style.visibility"), '')
+            p.js("livelyPropertyListener('juice', 1); undefined")
+            p.pump(0.3)
+            self.assertGreater(live.difference(first, p.picture()), 0.01)
+            self.assertEqual(p.errors, [])
+
+    def test_lost_card_comes_back(self):
+        """Драйвер перезапустился или ноутбук проснулся: браузер отбирает видеокарту, потом возвращает."""
+        with cdp.Browser(EDGE) as b:
+            p = self.open(b, 1, 1.5)
+            p.js("window.__card = document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context'); __card.loseContext(); undefined")
+            p.pump(0.7)
+            self.assertGreater(spread(p.picture()), 2)       # видна сама картинка, а не чёрный экран
+            p.js('__card.restoreContext(); undefined')
+            p.pump(2)
+            n = p.js('__draws')
+            p.pump(1)
+            self.assertGreater(p.js('__draws'), n + 20)
+            self.assertEqual(p.errors, [])
+
+
+@unittest.skipUnless(EDGE, 'нужен Edge')
+class Engine(unittest.TestCase):
+    """Каждое движение из списка собирается, рисует и двигается, и каждый ползунок что-то меняет."""
+
+    def run_all(self, effects):
+        random.seed(3)
+        img = rough(Image.composite(Image.new('RGB', (W, H), (190, 150, 90)), Image.new('RGB', (W, H), (30, 50, 110)),
+                                    Image.linear_gradient('L').resize((W, H))), 0.5, 10)
+        d = ImageDraw.Draw(img)
+        for _ in range(400):                              # «звёзды»: мерцать должно то, что уже есть на картинке
+            x, y = random.randrange(W), random.randrange(H)
+            d.rectangle((x, y, x + 1, y + 1), fill=(255, 250, 235))
+        with tempfile.TemporaryDirectory() as folder:
+            background = Path(folder, 'background.jpg')
+            img.save(background, quality=95)
+            data = {'effects': [{'type': kind, 'area': [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]} | more
+                                for kind, (x0, y0, x1, y1), more in effects]}
+            html = scene.page('Всё сразу', *scene.bake(EDGE, scene.clean(data)[1], background))
+            r, s = check.check_text(wall.Answer(html, own=True))
+            live.check_live(EDGE, html, s, r, background, own=True)
+        self.assertEqual(r.block, [])
+        self.assertEqual(r.facts['dead'], [])
+        self.assertTrue(all(r.facts[k] for k in ('alive', 'moves', 'pause', 'fits', 'exact', 'music')), r.facts)
+
+    def test_water_and_sky(self):
+        self.run_all([('water', (0, 55, 100, 100), {}), ('clouds', (0, 0, 50, 45), {}), ('stars', (50, 0, 100, 45), {}),
+                      ('fog', (0, 40, 100, 70), {}), ('rays', (20, 0, 60, 60), {'from': [20, 0]}), ('snow', (0, 0, 100, 100), {}),
+                      ('light', (70, 10, 80, 20), {'kind': 'sun', 'at': [75, 15], 'size': 6}), ('glow', (0, 0, 100, 100), {'kind': 'dust'})])
+
+    def test_storm_and_home(self):
+        self.run_all([('water', (0, 55, 100, 100), {'waves': 1}), ('rain', (5, 5, 45, 45), {'glass': True}),
+                      ('smoke', (60, 20, 70, 45), {'at': [65, 45], 'size': 20}), ('sway', (50, 0, 100, 45), {}),
+                      ('twinkle', (0, 0, 50, 55), {}), ('fire', (55, 60, 75, 85), {}),
+                      ('light', (80, 20, 84, 30), {'kind': 'candle', 'at': [82, 25], 'size': 5})])
+
+
+if __name__ == '__main__':
+    unittest.main()
