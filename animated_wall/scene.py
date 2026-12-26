@@ -259,7 +259,8 @@ def in_page(value):
 
 
 def short(v):
-    return [short(x) for x in v] if isinstance(v, list) else round(v, 4) if isinstance(v, float) else v
+    return ([short(x) for x in v] if isinstance(v, list) else {k: short(x) for k, x in v.items()} if isinstance(v, dict) else
+            round(v, 4) if isinstance(v, float) else v)
 
 
 def bake(exe, effects, background, watch=lambda browser: None):

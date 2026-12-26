@@ -9,7 +9,7 @@
   'use strict';
   var GROUPS = {                                             // номера видов в списке ADE20K, с нуля
     sky: [2], sea: [26], river: [60, 113], lake: [21, 128, 109], glass: [8], hearth: [49], lamp: [36, 82, 85, 87, 134],
-    home: [1, 25, 48, 79, 84], pane: [8, 18], still: [16, 34, 46, 13, 9, 29, 4, 17, 66, 72, 12], plants: [4, 9, 17, 29, 66, 68, 72],
+    home: [1, 25, 48, 79, 84], pane: [8, 18], figure: [12], still: [16, 34, 46, 13, 9, 29, 4, 17, 66, 72, 12], plants: [4, 9, 17, 29, 66, 68, 72],
     street: [1, 2, 4, 6, 9, 11, 13, 16, 21, 25, 26, 29, 32, 34, 46, 48, 52, 60, 61, 68, 72, 84, 87, 91, 94, 113, 128],
     inside: [3, 5, 7, 10, 14, 15, 18, 19, 23, 24, 28, 30, 33, 35, 36, 37, 39, 45, 47, 49, 50, 53, 62, 63, 64, 65, 70, 71, 73, 74, 75],
     room: [0, 3, 5, 7, 10, 15, 18, 19, 22, 23, 24, 27, 28, 30, 33, 35, 36, 39, 44, 45, 47, 49, 57, 62, 64, 70, 71, 73, 85, 97, 110, 131, 134] };
@@ -383,6 +383,13 @@
     if (bright < 95 && all('plants') > 0.06) { out.push({ type: 'glow', kind: 'fireflies', name: 'Светлячки', area: band(Math.min(line, 0.7) + 0.03, 0.97) }); }
     return { room: false, list: out };
   }
+
+  // ---- люди: где фигура, видно и этой модели, остальное найдёт people.js ----
+  window.awWho = async function (image, urls) {
+    var session = await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), a;
+    H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H; a = await look(session, image, false); var b = await look(session, image, true); await session.release();
+    return await awPeople(image, grow(a.figure.map(function (v, i) { return (v + b.figure[i]) / 2; }), a.w, a.h), urls);
+  };
 
   // ---- разметка целиком ----
   // effects: то же, что ответ чата. off: место похоже, но уверенности нет, поэтому оно стоит. spares: что можно добавить.
