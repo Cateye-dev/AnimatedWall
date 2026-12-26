@@ -7,10 +7,11 @@
   var W = 640, H = 360, N, A, FINE, KNOWN;
 
   // ---- простые действия над полем чисел ----
-  function mean(src, r) {                                    // среднее по квадрату: бегущая сумма по строкам и столбцам
+  function mean(src, r, down) {                              // среднее по прямоугольнику: бегущая сумма по строкам и столбцам
     var tmp = new Float32Array(N), out = new Float32Array(N), x, y, sum, n;
     for (y = 0; y < H; y++) { sum = 0; n = 0;
       for (x = -r; x < W; x++) { if (x + r < W) { sum += src[y * W + x + r]; n++; } if (x - r > 0) { sum -= src[y * W + x - r - 1]; n--; } if (x >= 0) { tmp[y * W + x] = sum / n; } } }
+    r = down === undefined ? r : down;
     for (x = 0; x < W; x++) { sum = 0; n = 0;
       for (y = -r; y < H; y++) { if (y + r < H) { sum += tmp[(y + r) * W + x]; n++; } if (y - r > 0) { sum -= tmp[(y - r - 1) * W + x]; n--; } if (y >= 0) { out[y * W + x] = sum / n; } } }
     return out;
@@ -293,6 +294,22 @@
     while (way.length) { i = way.pop(); turn.forEach(function (d) { [i + d, i + 2 * d].forEach(function (j) { if (!m[j] && line[j] > 0.09 && wide[j] > 0.002) { m[j] = 1; way.push(j); } }); }); }
     return each(mean(mean(spots(mean(m, 1), function (list) { return list.length > 60; }), 2), 2), 0.02, 0.2);      // звёзды рядом не в счёт. И свет вплотную к молнии: иначе остался бы её след
   }
+  // Нарисованная молния залила светом и небо рядом, а между вспышками его быть не должно. Сравниваем с небом на той же высоте, но подальше: во сколько раз темнее оно в красном, зелёном и синем
+  function dusk(m, air, px) {
+    var near = mean(mean(m, 22), 22), zone = each(near, 0.004, 0.05), close = map(m, air, function (a, b) { return a > 0.02 ? 0 : b; }), out = map(near, air, function (a, b) { return a < 0.004 ? b : 0; });
+    function level(ch, w, r, down) { var a = mean(mean(w.map(function (v, i) { return v * px[4 * i + ch]; }), r, down), r, down), b = mean(mean(w, r, down), r, down); return map(a, b, function (a, b) { return b > 0.002 ? a / b + 2 : -1; }); }
+    var k = [1, 2].map(function (ch) {
+      var here = level(ch, close, 5, 5), there = level(ch, out, 70, 5);
+      return mean(here.map(function (v, i) { return v < 0 || there[i] < 0 ? 1 : 1 - zone[i] * air[i] * (1 - Math.min(1, Math.max(0.2, there[i] / v))); }), 2);
+    });
+    return [map(k[0], k[1], function (g, b) { return Math.min(1, g * g / b); }), k[0], k[1]];      // красный хранить негде, движок считает его так же
+  }
+  function darker(image, dark) {                             // картинка, на которой этого света нет
+    var w = image.naturalWidth, h = image.naturalHeight, small = document.createElement('canvas'), big = document.createElement('canvas'), g = small.getContext('2d'), d, i;
+    small.width = W; small.height = H; d = g.createImageData(W, H); for (i = 0; i < 4 * N; i++) { d.data[i] = i % 4 > 2 ? 255 : 255 * dark[i % 4][i >> 2] + 0.5; } g.putImageData(d, 0, 0);
+    big.width = big.naturalWidth = w; big.height = big.naturalHeight = h; g = big.getContext('2d'); g.drawImage(image, 0, 0); g.globalCompositeOperation = 'multiply'; g.imageSmoothingQuality = 'high'; g.drawImage(small, 0, 0, w, h);
+    return big;
+  }
   function skyline(m, grain) {                               // у скал, крыш и деревьев облака доходят до самого края. Где за краем такое же гладкое небо, облако или дымка, они сходят на нет понемногу
     var r = 14, all = mean(m, r), far = new Float32Array(N), slow = depth(m, 2, 14), rough = mean(m.map(function (v, i) { return grain[i] * (1 - v); }), r);
     FINE.forEach(function (f) { var a = mean(map(f, m, mul), r), b = mean(f, r), i, d; for (i = 0; i < N; i++) { if (all[i] > 0.02 && all[i] < 0.98) { d = a[i] / all[i] - (b[i] - a[i]) / (1 - all[i]); far[i] += d * d; } } });
@@ -468,7 +485,7 @@
   // Готово: картинка с масками, одна под другой, и рамки областей в долях. Красный: где движется, зелёный: насколько сильно
   window.awFindMasks = function (image, effects) {
     A = image.naturalWidth / image.naturalHeight; H = Math.round(W / A); N = W * H;
-    var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, guide, taken, disc, masks = [], pane = null, flash = null, beam = null;
+    var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, guide, taken, disc, masks = [], pane = null, flash = null, beam = null, dark = null;
     cv.width = W; cv.height = H; g.drawImage(image, 0, 0, W, H);
     var px = g.getImageData(0, 0, W, H).data, lab = colours(px), t = tree(lab, pieces(lab, 30, 14, 700));
     var c = palette(lab); guide = new Float32Array(N); taken = new Float32Array(N); disc = new Float32Array(N);
@@ -496,17 +513,20 @@
       var whole = m;                                         // где небо, если бы луна и фонарь не светили
       if (e.type === 'clouds' || e.type === 'stars') { m = map(m, taken, function (a, b) { return a * (1 - b); }); }      // луна и луч стоят, облака проходят мимо них
       if (e.type === 'stars' && flash) { m = map(m, flash, function (a, b) { return a * (1 - b); }); }      // молния не звезда: она не мерцает
+      if (flash && (e.type === 'clouds' || e.type === 'stars')) { var night = dusk(flash, map(whole, taken, function (a, b) { return a * (1 - b); }), px); dark = dark ? dark.map(function (v, ch) { return map(v, night[ch], Math.min); }) : night; }
       if (pane && e.area) { for (i = 0; i < N; i++) { all += m[i]; seen += m[i] * pane[i]; } if (seen > 0.5 * all) { m = map(m, pane, mul); } }      // это тоже за окном: на раму и мебель не заходит
       if (e.type === 'clouds') {
         var free = beam ? map(m, beam, function (a, b) { return a * (1 - b); }) : m;      // небо без луча и молнии: его и несёт ветер
         if (flash) { var by = mean(m, 6), cut = each(mean(flash, 4), 0.02, 0.2); free = map(free, cut, function (a, b) { return a * (1 - b); }); m = m.map(function (v, i) { return Math.max(v, flash[i] * smooth(0.2, 0.5, by[i])); }); }      // тучи идут и там, где была молния
-        e.power = skyline(whole, c.grain); var poly = plain(px, free, c, edges(m)), under = blend(free), near = effects.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun') && l.at; });
-        lights[n] = Object.assign({ calm: poly }, window.awFillSky(image, edges(m), poly, near, free, e.power, [0, 1, 2].map(function (ch) { return under(px, ch); }), W, H));
+        var sober = dark ? px.map(function (v, i) { return i % 4 > 2 ? v : v * dark[i % 4][i >> 2]; }) : px;
+        e.power = skyline(whole, c.grain); var poly = plain(sober, free, c, edges(m)), under = blend(free), near = effects.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun') && l.at; });
+        lights[n] = Object.assign({ calm: poly }, window.awFillSky(dark ? darker(image, dark) : image, edges(m), poly, near, free, e.power, [0, 1, 2].map(function (ch) { return under(sober, ch); }), W, H));
       }
       masks[n] = m;
     });
+    effects.forEach(function (e) { if (e.type === 'lightning') { e.power = dark ? dark[1] : new Float32Array(N).fill(1); e.tint = dark ? dark[2] : e.power; } });      // у молнии зелёный и синий: насколько темнее рядом с ней между вспышками
     cv.height = H * effects.length;
-    masks.forEach(function (m, n) { var d = g.createImageData(W, H); for (i = 0; i < N; i++) { d.data[4 * i] = d.data[4 * i + 2] = Math.round(255 * m[i]); d.data[4 * i + 1] = effects[n].power ? Math.round(255 * effects[n].power[i]) : d.data[4 * i]; d.data[4 * i + 3] = 255; } g.putImageData(d, 0, H * n); });
+    masks.forEach(function (m, n) { var d = g.createImageData(W, H); for (i = 0; i < N; i++) { d.data[4 * i] = d.data[4 * i + 2] = Math.round(255 * m[i]); d.data[4 * i + 1] = effects[n].power ? Math.round(255 * effects[n].power[i]) : d.data[4 * i]; if (effects[n].tint) { d.data[4 * i + 2] = Math.round(255 * effects[n].tint[i]); } d.data[4 * i + 3] = 255; } g.putImageData(d, 0, H * n); });
     return { masks: cv.toDataURL('image/png'), boxes: masks.map(function (m, n) { return effects[n].area ? edges(m) : null; }), lights: lights };
   };
 })();

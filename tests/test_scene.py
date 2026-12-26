@@ -235,10 +235,12 @@ class Masks(unittest.TestCase):
 
 
     def test_lightning_stays_where_it_is(self):
-        """Молния стоит на месте, тучи идут сквозь неё. Чат обвёл её примерно и концы не захватил."""
+        """Молния стоит на месте, тучи идут сквозь неё и ни её, ни её света не уносят. Чат обвёл её примерно и концы не захватил."""
         clouds = Image.effect_noise((W // 40, H // 40), 60).resize((W, H), Image.BICUBIC).point(lambda v: max(0, v - 90) * 2)
         img = Image.composite(Image.new('RGB', (W, H), (74, 92, 132)), Image.new('RGB', (W, H), (18, 26, 48)), clouds)
         where = flash((W, H), 4, (0.6, 0.06), (0.52, 0.55))
+        glow = where.filter(ImageFilter.GaussianBlur(18)).point(lambda v: min(255, 7 * v))
+        img = ImageChops.add(img, Image.composite(Image.new('RGB', (W, H), (90, 100, 110)), Image.new('RGB', (W, H)), glow))
         img = Image.composite(Image.new('RGB', (W, H), (232, 238, 255)), img, where)
         img, _ = layer(img, (16, 40, 52), 0.4, 22, lambda d: d.rectangle((0, 0.75 * H, W, H), fill=255))
         sky = {'type': 'clouds', 'name': 'Тучи', 'area': [[[0, 0], [1, 0], [1, 0.75], [0, 0.75]]]}
@@ -249,6 +251,11 @@ class Masks(unittest.TestCase):
         self.assertGreater(share(m, where), 0.9)                                       # тучи проходят и здесь
         carried = Image.open(io.BytesIO(base64.b64decode(sky['sky'].split(',')[1]))).convert('L')      # а с собой её не несут
         self.assertLess(carried.getextrema()[1], 170)
+        x0, y0, x1, y1 = sky['cut']
+        whole = Image.new('L', (W, H))
+        whole.paste(carried.resize((round((x1 - x0) * W), round((y1 - y0) * H))), (round(x0 * W), round(y0 * H)))
+        ring = ImageChops.subtract(where.filter(ImageFilter.MaxFilter(31)), where.filter(ImageFilter.MaxFilter(13))).point(lambda v: 255 * (v > 128))
+        self.assertLess(ImageStat.Stat(whole, ring).mean[0], 1.2 * ImageStat.Stat(whole.crop((0, 0, int(0.4 * W), int(0.6 * H)))).mean[0])
 
 
 @unittest.skipUnless(EDGE, 'нужен Edge')

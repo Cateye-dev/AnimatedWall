@@ -102,8 +102,8 @@
       return 'vec2 q = p * vec2(1.7, 4.4); float g = fbm(q + vec2(-T * .06, sin(T * .09) * .2)); g = fbm(q * 1.4 + g * 1.6 + vec2(T * .045, 0.));' +
         'float a = m * clamp(k * smoothstep(.34, .72, g) * .6, 0., .85); c = mix(c, wide(uv) * 1.3 + .04, a); live = max(live, a);';
     },
-    lightning: function (e) {                                // между вспышками молнии с картинки не видно
-      return 'float a = m * min(k, 1.); c = mix(c, fill(uv, ' + f(e.fill) + '), a); live = max(live, a);';
+    lightning: function (e) {                                // между вспышками молнии с картинки не видно, и её света на небе тоже
+      return 'float a = m * min(k, 1.); c = mix(c, fill(uv, ' + f(e.fill) + '), a) * mix(vec3(1.), fill(uv, ' + f(e.dusk) + '), min(k, 1.)); live = max(live, a);';
     },
     rays: function (e) {                                     // солнце сквозь облака или листву: мягкие полосы света, они только добавляют свет. Узкий луч уже нарисован, в нём плывёт влажный воздух
       if (e.fan) {
@@ -201,7 +201,7 @@
   var LATE = {                                               // поверх всего: свет не закрывают ни облака, ни дождь
     lightning: function (e) {                                // тучи рядом светлеют, и молния стоит там, где нарисована. Каждый третий раз сверкает где-то за тучами, без неё
       var x = (e.b[0] + e.b[2]) / 2, y = (e.b[1] + e.b[3]) / 2;
-      return 'float g = abs(G[' + e.i + ']); if (g > .003) { vec2 r = (uv - vec2(G[' + e.i + '] < 0. ? ' + f((x + 0.45) % 1) + ' : ' + f(x) + ', ' + f(y) + ')) * vec2(A, 1.); c += (c * 1.2 + wide(uv) * .3) * (1. - min(c, 1.)) * vec3(.85, .93, 1.1) * g * min(k, 1.5) * exp(-dot(r, r) * 4.);' +
+      return 'float g = abs(G[' + e.i + ']); if (g > .003) { if (G[' + e.i + '] > 0.) { c *= mix(vec3(1.), 1. / max(fill(uv, ' + f(e.dusk) + '), .2), min(g * 1.5, 1.) * min(k, 1.)); } vec2 r = (uv - vec2(G[' + e.i + '] < 0. ? ' + f((x + 0.45) % 1) + ' : ' + f(x) + ', ' + f(y) + ')) * vec2(A, 1.); c += (c * 1.2 + wide(uv) * .3) * (1. - min(c, 1.)) * vec3(.85, .93, 1.1) * g * min(k, 1.5) * exp(-dot(r, r) * 4.);' +
         'if (G[' + e.i + '] > 0.) { c += max(pic(uv) - fill(uv, ' + f(e.fill) + '), 0.) * m * min(g * 2., 1.4) * k; } }';
     }
   };
@@ -327,6 +327,10 @@
       if (e.type === 'water' || e.type === 'clouds') { e.fill = layers.push(spread(px, a)) - 1; power(e.fill); }
       if (e.type === 'clouds') { e.near = FX.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun'); }); e.glow = layers.push(blurred(layers[e.fill], 12)) - 1; clouds(e, e.picture, layers); }
       if (e.type === 'lightning' || e.type === 'sway') { e.fill = layers.push(spread(px, a.map(function (x) { return 1 - x; }))) - 1; power(e.fill); }
+      if (e.type === 'lightning') {                          // во сколько раз темнее небо рядом с ней между вспышками
+        var dark = new Uint8Array(4 * MW * MH); for (i = 0; i < a.length; i++) { var y = d[4 * i + 1], z = Math.max(1, d[4 * i + 2]); dark[4 * i] = Math.min(255, y * y / z); dark[4 * i + 1] = y; dark[4 * i + 2] = z; dark[4 * i + 3] = 255; }
+        e.dusk = layers.push(dark) - 1;
+      }
     });
     FX.forEach(function (e, n) {                             // перед стеклом или за ним: смотрим, где лежит маска, а у лампы и чашки место
       FX.forEach(function (r, j) {

@@ -137,32 +137,57 @@
     out.mask = wide; return out;
   }
 
-  // Молния: тонкая ломаная линия на тёмном небе, намного светлее всего вокруг с обеих сторон. У облака такого резкого края нет,
-  // след самолёта, метеор и провод гладкие, а у салюта линий много и они рядом. Она тонкая, поэтому смотрим вдвое мельче обычного.
-  // Возвращает место с запасом в 5 точек или null
+  // Молния: непрерывная ломаная линия на тёмном небе, намного светлее всего неба рядом. Ведём по ней путь строка за строкой и
+  // судим по нему: у цепочки звёзд он дырявый и из точек, у следа самолёта, метеора и провода гладкий, буквы лежат строкой, а
+  // просвет между проводами и край облака не светлее неба рядом. Слабую далёкую молнию берём только ночью и только холодную.
+  // Она тонкая, поэтому смотрим вдвое мельче обычного. Возвращает место с запасом в 5 точек или null
   function bolts(image, sky) {
-    var w = 2 * W, h = 2 * H, cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), px, i, k, x, y, lum = new Float32Array(w * h), line = new Float32Array(N), at = new Int32Array(N), all = [], good, D = [[1, 0], [0, 1], [1, 1], [1, -1]];
+    var w = 2 * W, h = 2 * H, cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), px, i, k, x, y, lum = new Float32Array(w * h), sum = new Float64Array((w + 1) * (h + 1)), line = new Float32Array(N), at = new Int32Array(N), all = [], good, count = 0, light = 0, D = [[1, 0], [0, 1], [1, 1], [1, -1]];
     cv.width = w; cv.height = h; g.imageSmoothingQuality = 'high'; g.drawImage(image, 0, 0, w, h); px = g.getImageData(0, 0, w, h).data;
-    for (i = 0; i < w * h; i++) { lum[i] = 0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]; }
-    for (y = 0; y < h; y++) { for (x = 0; x < w; x++) {      // line: насколько точка светлее обоих соседей, at: где она такая на большой картинке
+    function top(i) { return Math.max(px[4 * i], px[4 * i + 1], px[4 * i + 2]); }
+    for (y = 0; y < h; y++) { var row = 0; for (x = 0; x < w; x++) { i = y * w + x; row += lum[i] = 0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]; sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + row; } }
+    function rise(i, a, b) { var x = i % w, y = i / w | 0; return x - a < 0 || x + a >= w || y - Math.abs(b) < 0 || y + Math.abs(b) >= h ? -1 : lum[i] - Math.max(lum[i + b * w + a], lum[i - b * w - a]); }      // насколько точка светлее обоих соседей
+    for (y = 0; y < h; y++) { for (x = 0; x < w; x++) {      // line: самый большой подъём, at: где он на большой картинке
       var c = (y >> 1) * W + (x >> 1); if (!sky.mask[c]) { continue; }
-      for (i = y * w + x, k = 0; k < 8; k++) { var r = k < 4 ? 3 : 5, a = D[k & 3][0] * r, b = D[k & 3][1] * r;
-        if (x - a >= 0 && x + a < w && y - Math.abs(b) >= 0 && y + Math.abs(b) < h) { var v = lum[i] - Math.max(lum[i + b * w + a], lum[i - b * w - a]); if (v > line[c]) { line[c] = v; at[c] = i; } } }
+      i = y * w + x; count++; light += top(i); for (k = 0; k < 8; k++) { var r = k < 4 ? 3 : 5, v = rise(i, D[k & 3][0] * r, D[k & 3][1] * r); if (v > line[c]) { line[c] = v; at[c] = i; } }
     } }
     for (i = 0; i < N; i++) { if (line[i] > 26) { all.push(i); } }
-    good = pieces(wider(all, 1)).filter(function (s) {
-      var core = s.list.filter(function (j) { return line[j] > 26; }), n = core.length, up = s.y1 - s.y0 > s.x1 - s.x0, best = {}, bend = [], red = 0, held = 0;
-      s.long = Math.hypot(s.x1 - s.x0, s.y1 - s.y0); s.n = n; if (s.long < 20) { return false; }
-      function part(v, share) { return v.sort(function (a, b) { return a - b; })[v.length * share | 0] || 0; }
-      function spot(row) { var j = at[best[row]]; return (up ? j % w : j / w | 0) / 2; }
-      core.forEach(function (j) {
-        var row = up ? j / W | 0 : j % W; if (!(line[best[row]] > line[j])) { best[row] = j; }
-        red += px[4 * at[j]] - px[4 * at[j] + 2]; held += [-3, 3, -3 * W, 3 * W].some(function (d) { return j + d >= 0 && j + d < N && !sky.mask[j + d]; }) ? 1 : 0;
-      });
-      Object.keys(best).map(Number).forEach(function (q) { if (best[q - 6] && best[q + 6]) { bend.push(Math.abs(spot(q - 6) - 2 * spot(q) + spot(q + 6)) / 6); } });      // насколько линия ломаная: у гладкой меньше 0,1
-      return part(bend, 0.5) > 0.2 && red < 15 * n && held < 0.2 * n && part(core.map(function (j) { return line[j]; }), 0.75) > 52 && part(core.map(function (j) { return lum[at[j]] - line[j]; }), 0.5) < 125;
+    function part(v, share) { return v.sort(function (a, b) { return a - b; })[Math.min(v.length - 1, v.length * share | 0)] || 0; }
+    function around(i) { var x = i % w, y = i / w | 0, x0 = Math.max(0, x - 14), x1 = Math.min(w, x + 15), y0 = Math.max(0, y - 14), y1 = Math.min(h, y + 15); return (sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1] - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0]) / (x1 - x0) / (y1 - y0); }
+    function path(s, up) {                                   // самый светлый путь вдоль куска, за шаг не дальше 3 точек вбок
+      var a = up ? s.y0 : s.x0, b = up ? s.x0 : s.y0, n = (up ? s.y1 : s.x1) - a + 1, m = (up ? s.x1 : s.y1) - b + 1, best = new Float32Array(n * m), from = new Int16Array(n * m), p, q, t, end = 0, way = [];
+      function cell(p, q) { return up ? (a + p) * W + b + q : (b + q) * W + a + p; }
+      for (p = 0; p < n; p++) { for (q = 0; q < m; q++) {
+        var now = Math.min(line[cell(p, q)], 90), most = p ? -1e9 : 0, f = q; if (p) { for (t = Math.max(0, q - 3); t <= Math.min(m - 1, q + 3); t++) { var z = best[(p - 1) * m + t] - 2 * Math.abs(t - q); if (z > most) { most = z; f = t; } } }
+        best[p * m + q] = most + (now > 26 ? now : -12); from[p * m + q] = f; } }
+      for (q = 0; q < m; q++) { if (best[(n - 1) * m + q] > best[(n - 1) * m + end]) { end = q; } }
+      for (p = n - 1; p >= 0; p--) { way[p] = cell(p, end); end = from[p * m + end]; } return way;
+    }
+    function edge(j) { return [-3, 3, -3 * W, 3 * W].some(function (d) { return j + d >= 0 && j + d < N && !sky.mask[j + d]; }); }
+    var spots = pieces(wider(all, 1)), signs = spots.filter(function (s) {      // яркие куски посреди неба, из таких состоит надпись
+      var on = s.list.filter(function (j) { return line[j] > 26; }); return Math.hypot(s.x1 - s.x0, s.y1 - s.y0) > 10 && part(on.map(function (j) { return line[j]; }), 0.75) > 80 && on.filter(edge).length < 0.3 * on.length;
     });
-    return good.length < 9 && good.some(function (s) { return s.long > 0.08 * W && s.n < 0.06 * s.long * s.long; }) ? wider([].concat.apply([], good.map(function (s) { return s.list; })), 5) : null;
+    function letter(s) {                                     // рядом сбоку, на той же высоте, стоит кусок того же роста: это буква в слове. Букв выше четверти экрана не бывает
+      var h = s.y1 - s.y0; return h < 0.25 * H && signs.some(function (t) {
+        var tall = t.y1 - t.y0, aside = Math.max(s.x0 - t.x1, t.x0 - s.x1); return t !== s && tall > 0.4 * h && tall < 2.5 * h && Math.min(s.y1, t.y1) - Math.max(s.y0, t.y0) > 0.4 * Math.min(h, tall) && aside < 1.5 * h && aside > -0.4 * Math.min(s.x1 - s.x0, t.x1 - t.x0);
+      });
+    }
+    good = spots.filter(function (s) {
+      var a = s.x1 - s.x0, b = s.y1 - s.y0, up = b > a; if (Math.hypot(a, b) < 45 || b < 0.45 * a) { return false; }
+      var way = path(s, up), on = way.filter(function (j) { return line[j] > 26; }), n = on.length, bend = [], dots = 0, held = 0, red = 0; if (n < 0.86 * way.length) { return false; }
+      function spot(p) { var j = way[p]; return line[j] > 26 ? (up ? at[j] % w : at[j] / w | 0) / 2 : NaN; }
+      for (var p = 6; p < way.length - 6; p++) { var e = Math.abs(spot(p - 6) - 2 * spot(p) + spot(p + 6)) / 6; if (e >= 0) { bend.push(e); } }      // насколько путь ломаный: у гладкого меньше 0,1, у букв бывает больше 1,7
+      on.forEach(function (j) {
+        var v = D.map(function (d) { return rise(at[j], 4 * d[0], 4 * d[1]); }); if (Math.min.apply(null, v) > 0.45 * Math.max.apply(null, v)) { dots++; }      // темнее со всех сторон: это точка, а не линия
+        held += edge(j) ? 1 : 0; red += px[4 * at[j]] - px[4 * at[j] + 2];
+      });
+      var power = part(on.map(function (j) { return line[j]; }), 0.5), over = part(on.map(function (j) { return lum[at[j]] - around(at[j]); }), 0.5), mid = part(bend, 0.5), most = part(bend, 0.9);
+      var back = part(on.map(function (j) { var x = at[j] % w, y = at[j] / w | 0; return part([[-7, 0], [7, 0], [0, -7], [0, 7]].filter(function (d) { return x + d[0] >= 0 && x + d[0] < w && y + d[1] >= 0 && y + d[1] < h; }).map(function (d) { return top(at[j] + d[1] * w + d[0]); }), 0.4); }), 0.5);      // по самому яркому цвету: синее дневное небо не тёмное
+      var glow = on.map(function (j) { return lum[at[j]]; }), flat = part(glow, 0.9) - part(glow, 0.1) < 30;      // молния вдоль себя то ярче, то бледнее, а надпись вся одного цвета
+      if (mid < 0.12 || mid > 0.9 || held > 0.35 * n || flat || letter(s)) { return false; }
+      return power >= 90 ? over >= 90 && b >= 0.7 * a && dots < 0.35 * n && most < 1.7 && back < 160 : light < 120 * count && power >= 50 && over >= 48 && dots < 0.5 * n && most < 1.9 && back < 130 && red < 5 * n;
+    });
+    return good.length ? wider([].concat.apply([], good.map(function (s) { return s.list; })), 5) : null;
   }
   function wider(list, r) {                                  // место вокруг этих точек
     var o = new Uint8Array(N); list.forEach(function (j) { for (var u = -r; u <= r; u++) { for (var v = -r; v <= r; v++) { var x = j % W + u, y = (j / W | 0) + v; if (x >= 0 && y >= 0 && x < W && y < H) { o[y * W + x] = 1; } } } }); return o;
