@@ -195,6 +195,9 @@ class Source:
     pace = Pace((60, 60))
     each = 24                                          # картинок на странице
 
+    def __init__(self):
+        self.json = functools.lru_cache(50)(self.json)      # о том же самом второй раз не спрашиваем
+
     def suits(self, ask):
         """Есть ли там что искать по этой просьбе."""
         return True
@@ -228,12 +231,13 @@ class Source:
 class Commons(Source):
     """Wikimedia Commons: снимки, которые отобрали сами авторы Википедии. Без слов это их собрание обоев."""
     id, name = 'commons', 'Wikimedia Commons'
-    pace = Pace((30, 60))
+    pace = Pace((30, 60))                              # вместе с Википедией
     API = 'https://commons.wikimedia.org/w/api.php?'
     BEST = 'incategory:"Featured pictures on Wikimedia Commons|Quality images|Commons featured widescreen desktop backgrounds"'
     SHOTS = (500, 3840)                                # ширина уменьшенных копий: Викимедиа отдаёт только круглые размеры
 
     def __init__(self):
+        super().__init__()
         self.next = {}                                 # откуда продолжать собрание обоев
 
     def page(self, ask, n):
@@ -265,6 +269,16 @@ class Commons(Source):
         licence = plain(meta.get('LicenseShortName')) or 'Wikimedia Commons'
         return Found(self.name, page['title'], plain(name), plain(meta.get('Artist'), 60), licence, meta.get('LicenseUrl', '') or info['descriptionurl'], info['descriptionurl'],
                      info.get('thumburl') or info['url'], full, info['width'], info['height'], True, plain(meta.get('Categories', '').replace('|', ' '), 400))
+
+
+def wikipedia(url):
+    """Что ответила Википедия. Молчит: обойдёмся без неё."""
+    try:
+        Commons.pace.turn()
+        return json.loads(fetch(url))
+    except (Silence, ValueError) as e:
+        log.warning('Википедия молчит: %s', e)
+        return {}
 
 
 class Openverse(Source):
@@ -349,14 +363,10 @@ class Met(Museum):
     each = 12
     API = 'https://collectionapi.metmuseum.org/public/collection/v1/'
 
-    def __init__(self):
-        self.known = {}                                # слова: номера картин
-
     def page(self, ask, n):
         words, deep = self.words(ask, n)
-        if words not in self.known:
-            self.known[words] = self.json(self.API + 'search?' + urlencode({'departmentId': 11, 'hasImages': 'true', 'q': words})).get('objectIDs') or []
-        ids = self.known[words][deep * self.each:(deep + 1) * self.each]
+        ids = self.json(self.API + 'search?' + urlencode({'departmentId': 11, 'hasImages': 'true', 'q': words})).get('objectIDs') or []
+        left = len(ids) - (deep + 1) * self.each
 
         def one(number):
             try:
@@ -364,7 +374,7 @@ class Met(Museum):
             except Silence:                            # эту картину убрали
                 return {'isPublicDomain': False}
         with ThreadPoolExecutor(4) as pool:
-            return self.all(pool.map(one, ids)), len(self.known[words]) > (deep + 1) * self.each
+            return self.all(pool.map(one, ids[deep * self.each:(deep + 1) * self.each])), left > 0
 
     def read(self, x):
         if not x['isPublicDomain'] or not x['primaryImage'] or not x['primaryImageSmall']:
@@ -400,6 +410,7 @@ class Pixabay(Source):
     pace = Pace((100, 60))
 
     def __init__(self, key):
+        super().__init__()
         self.key = key
 
     def suits(self, ask):
@@ -441,10 +452,7 @@ class Gallery:
             self.seen, self.busy = set(), False
 
         def run():
-            try:
-                words = foreign.english(what, fetch)
-            except Silence:                            # перевести не вышло: ищем как есть
-                words = what
+            words = foreign.english(what, wikipedia)
             with self.lock:
                 if turn != self.turn:
                     return

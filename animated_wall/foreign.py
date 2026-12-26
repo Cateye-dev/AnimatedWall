@@ -3,7 +3,6 @@
 Обычные для обоев слова знаем сами, по корням. Незнакомое спрашиваем у русской Википедии: у её статьи есть ссылка на такую
 же английскую.
 """
-import json
 import re
 from urllib.parse import urlencode
 
@@ -41,8 +40,8 @@ WORDS = [(re.compile(roots), english) for roots, english in (
     ('живопис|холст', 'painting'), ('импрессион', 'impressionism'), ('акварел', 'watercolor'), ('айвазов', 'aivazovsky'), ('левитан', 'levitan'), ('шишкин', 'shishkin'), ('моне$', 'monet'), ('ван$|гог', 'van gogh'), ('рождеств', 'christmas'), ('елочн|елка', 'christmas tree'))]
 
 
-def english(text, fetch):
-    """Эти же слова по-английски. fetch(адрес): байты из интернета, их возьмём только ради незнакомого слова."""
+def english(text, ask):
+    """Эти же слова по-английски. ask(адрес): ответ Википедии, спросим её только о незнакомом слове."""
     text = ' '.join(text.split())
     if not RUSSIAN.search(text):
         return text
@@ -59,17 +58,17 @@ def english(text, fetch):
             strange.append(m)
     for m in strange:                                  # прилагательное без своей статьи только собьёт поиск, но если других слов нет, спросим и о нём
         if not DESCRIBES.search(m[0]) or not out:
-            out.append((m.start(), wiki(m[0], fetch)))
-    return ' '.join(dict.fromkeys(' '.join(meaning for _, meaning in sorted(out) if meaning).split()))
+            out.append((m.start(), wiki(m[0], ask)))
+    return ' '.join(dict.fromkeys(' '.join(meaning for _, meaning in sorted(out) if meaning).split())) or ' '.join(m[0] for m in strange)      # никто их не знает: ищем как есть
 
 
 def known(word):
     return next((meaning for roots, meaning in WORDS if roots.match(word)), '')
 
 
-def wiki(word, fetch):
+def wiki(word, ask):
     """Как это слово зовут в английской Википедии. Не нашлось: пусто."""
-    answer = json.loads(fetch(WIKI + urlencode({'action': 'query', 'format': 'json', 'formatversion': 2, 'generator': 'search', 'gsrsearch': word, 'gsrlimit': 1,
-                                                'prop': 'langlinks', 'lllang': 'en'})))
+    answer = ask(WIKI + urlencode({'action': 'query', 'format': 'json', 'formatversion': 2, 'generator': 'search', 'gsrsearch': word, 'gsrlimit': 1,
+                                   'prop': 'langlinks', 'lllang': 'en'}))
     links = [link for page in answer.get('query', {}).get('pages', []) for link in page.get('langlinks', [])]
     return re.sub(r'\s*\(.*', '', links[0].get('title', '')).lower() if links else ''

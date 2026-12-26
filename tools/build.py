@@ -82,7 +82,8 @@ def installer():
 
 
 def check(exe):
-    """Собранная программа открывает окно, принимает готовые обои и картинки, находит на них море и персонажа и кладёт обои в свою папку."""
+    """Собранная программа открывает окно, принимает готовые обои и картинки, находит на них море и персонажа, слышит просьбу и кладёт
+    обои в свою папку."""
     from tests import hidden
     for sample, alive in (('dots.html', ''), ('lake/background.jpg', 'water'), ('girl/background.jpg', 'blink')):
         home = Path(tempfile.mkdtemp(prefix='aw-build-'))
@@ -106,7 +107,7 @@ def main():
     print(f'программа: {folder.relative_to(ROOT)}, {size / 1e6:.0f} МБ')
     if a.check:
         check(folder / f'{NAME}.exe')
-        print('проверено: окно открылось, готовые обои приняты, картинка ожила, персонаж моргает')
+        print('проверено: окно открылось, готовые обои приняты, картинка ожила, персонаж моргает, просьбу слышно')
     setup = installer()
     print(f'установщик: {setup.relative_to(ROOT)}, {setup.stat().st_size / 1e6:.0f} МБ' if setup else 'установщик не собран: нет Inno Setup')
 

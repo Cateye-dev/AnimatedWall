@@ -14,7 +14,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import desktop, lang, single
+from . import desktop, gallery, hear, lang, single
 from .lang import tr
 from .library import HOME, Library
 from .pages import FOLDER, UI, Pages
@@ -290,10 +290,17 @@ def keep_log(home):
 
 
 def smoke(window):
-    """Проверка сборки: файл из командной строки принят и стал обоями. Потом окно закрываем."""
+    """Проверка сборки: файл из командной строки принят и стал обоями, просьбу модель слышит, а для похода в интернет всё на месте.
+    Чего-то не хватает: это будет в log.txt. Потом окно закрываем."""
     end = time.monotonic() + 90
     while not window.program.saved and time.monotonic() < end:
         time.sleep(0.2)
+    try:
+        gallery.opener()
+        with hear.Ear() as ear:
+            ear('романтика')
+    except Exception:
+        log.exception('в сборке чего-то не хватает')
     window.close()
 
 

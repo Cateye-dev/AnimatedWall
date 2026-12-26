@@ -91,7 +91,7 @@ class Case(unittest.TestCase):
             if value.get('done'):
                 ready.set()
         self.net = net or Net()
-        with mock.patch.object(gallery, 'fetch', self.net), mock.patch.object(gallery, 'FIRST', 0.2):
+        with mock.patch.object(gallery, 'fetch', self.net), mock.patch.object(gallery, 'FIRST', 0.2), mock.patch.object(gallery.Commons, 'pace', Pace((100, 1))):
             found = Gallery(tell, lambda: key)
             found.find(**ask)
             for n in range(rounds):
@@ -121,6 +121,20 @@ class Search(Case):
         self.assertNotIn('gcmcontinue', first)
         self.assertEqual(second['gcmcontinue'], 'file|next')
         self.assertEqual(len(cards), 1)                                                # та же картинка второй раз не нужна
+
+    def test_same_question_is_asked_once(self):
+        """Человек нажал тему, передумал и вернулся: собрания об этом не спрашивают ещё раз."""
+        ready, net = threading.Event(), Net()
+        with mock.patch.object(gallery, 'fetch', net), mock.patch.object(gallery.Commons, 'pace', Pace((2, 60))):
+            found = Gallery(lambda name, value: value.get('done') and ready.set())
+            for topic in ('art', 'space', 'art', 'space', 'art'):
+                found.find(topic=topic)
+                self.assertTrue(ready.wait(10))
+                ready.clear()
+            found.pool.shutdown()
+        asked = [u for u in net.asked if not u.endswith(('.jpg', '/thumb/'))]
+        self.assertEqual(len(asked), len(set(asked)))
+        self.assertEqual(len(net.query('commons.wikimedia.org')), 2)
 
     def test_words_are_translated_and_only_free_pictures_come(self):
         _, cards, _ = self.search(what='озеро в тумане')
@@ -239,12 +253,19 @@ class Words(unittest.TestCase):
     def test_unknown_word_comes_from_wikipedia(self):
         asked = []
 
-        def fetch(url):
+        def ask(url):
             asked.append(parse_qs(urlsplit(url).query)['gsrsearch'][0])
-            return json.dumps({'query': {'pages': [{'langlinks': [{'lang': 'en', 'title': 'Neuschwanstein Castle (Bavaria)'}]}]}}).encode()
-        self.assertEqual(foreign.english('Нойшванштайн зимой', fetch), 'neuschwanstein castle winter')
+            return {'query': {'pages': [{'langlinks': [{'lang': 'en', 'title': 'Neuschwanstein Castle (Bavaria)'}]}]}}
+        self.assertEqual(foreign.english('Нойшванштайн зимой', ask), 'neuschwanstein castle winter')
         self.assertEqual(asked, ['нойшванштайн'])
-        self.assertEqual(foreign.english('Нойшванштайн', lambda url: b'{}'), '')
+        self.assertEqual(foreign.english('Нойшванштайн зимой', lambda url: {}), 'winter')
+        self.assertEqual(foreign.english('Нойшванштайн', lambda url: {}), 'нойшванштайн')      # не знает никто: ищем как есть
+
+    def test_silent_wikipedia_is_no_trouble(self):
+        """Доступ закрыли или пришла страница вместо ответа: ищем по остальным словам."""
+        for answer in ({'side_effect': Silence('ru.wikipedia.org: 403')}, {'return_value': b'<html>sorry</html>'}):
+            with mock.patch.object(gallery, 'fetch', **answer), self.assertLogs(gallery.log, 'WARNING'):
+                self.assertEqual(foreign.english('Нойшванштайн зимой', gallery.wikipedia), 'winter')
 
 
 if __name__ == '__main__':

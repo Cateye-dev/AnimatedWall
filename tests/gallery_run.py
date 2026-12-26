@@ -19,7 +19,7 @@ from animated_wall.gallery import Ask
 
 ASKS = {'commons': [Ask(), Ask('mountain lake'), Ask(topic='winter', alive=('water',))], 'openverse': [Ask('waterfall'), Ask(topic='space'), Ask('forest', free=False)],
         'cleveland': [Ask(topic='art')], 'met': [Ask(topic='art')], 'chicago': [Ask(topic='art'), Ask('sea', 'art')], 'wallhaven': [Ask(free=False), Ask(topic='anime', free=False)]}
-WORDS = ['горное озеро', 'ночной город', 'маяк', 'старая мельница у реки', 'фьорд', 'северное сияние']
+WORDS = ['горное озеро', 'ночной город', 'маяк', 'старая мельница у реки', 'фьорд', 'северное сияние']      # мельницу и фьорд знает только Википедия
 
 
 def ask(source, what):
@@ -87,11 +87,10 @@ def main(folder, *words):
             print(f'  {source.id}: {e!r}')
     print('Перевод')
     for word in words or WORDS:
-        try:
-            print(f'  {word} → {foreign.english(word, gallery.fetch)}')
-        except gallery.Silence as e:
+        found = foreign.english(word, gallery.wikipedia)
+        print(f'  {word} → {found}')
+        if foreign.RUSSIAN.search(found):
             broken.append('Википедия')
-            print(f'  {word}: {e!r}')
     print('Поиск целиком')
     for word in ['', *(words or WORDS[:3])]:
         whole(word, folder)
