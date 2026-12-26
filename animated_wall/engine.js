@@ -179,7 +179,7 @@
     rays: function (e) {                                     // солнце сквозь облака или листву: мягкие полосы света, они только добавляют свет. Узкий луч уже нарисован, в нём плывёт влажный воздух
       if (e.fan) {
         return away(e.from) + 'float l = length(r); vec2 o = r / max(l, .001); float s = smoothstep(.22, .9, n1(o * 9. + T * vec2(.035, .06)) * .7 + n1(o * 23. + T * vec2(-.06, .09) + 9.) * .3);' +
-          's *= .7 + .6 * fbm(p * 4. + o * T * .1); vec3 lc = wide(' + v2(e.from[0], e.from[1]) + ') + .12; lc /= max(lc.r, max(lc.g, lc.b)); c += lc * (1. - c) * m * k * s * exp(-l * 1.1) * (.42 + beat * .3) * (.45 + lum(wide(uv)));';
+          's *= .7 + .6 * fbm(o * 4. + vec2(.8, .6) * (l * 4. - T * .1)); vec3 lc = wide(' + v2(e.from[0], e.from[1]) + ') + .12; lc /= max(lc.r, max(lc.g, lc.b)); c += lc * (1. - c) * m * k * s * exp(-l * 1.1) * (.42 + beat * .3) * (.45 + lum(wide(uv)));';
       }
       var x = (e.b[0] + e.b[2]) / 2 - e.from[0], y = (e.b[1] + e.b[3]) / 2 - e.from[1];      // угол от середины луча: где круг замыкается, виден шов, пусть он будет с другой стороны
       return away(e.from) + 'vec2 o = normalize(' + v2(x * A || 1, y) + '); float l = length(r), an = atan(o.x * r.y - o.y * r.x, dot(o, r)), g = fbm(vec2(l * 6. - T * .3, an * 9.)) * .7 + fbm(vec2(l * 15. - T * .45, an * 21. + T * .1)) * .3;' +
