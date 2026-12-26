@@ -54,7 +54,7 @@ class Window:
     """Окно pywebview, у которого своя шапка, свои страницы и свой разговор с программой."""
 
     def __init__(self, program, rect=None):
-        """rect: (x, y, ширина, высота) в точках экрана. Без него: слева, 60% рабочей области."""
+        """rect: (x, y, ширина, высота) в точках экрана. Без него: где окно закрыли, а в первый раз слева, 60% рабочей области."""
         os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = ARGS
         desktop.make_dpi_aware()
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('AnimatedWall')      # своя кнопка на панели задач, не Python
@@ -62,7 +62,8 @@ class Window:
         from webview.platforms import edgechromium
         self.webview, self.program = webview, program
         self.pages = Pages(program.library)
-        self.rect = rect or self.usual_place()
+        self.kept, self.first = None if rect else self.kept_place(), None      # каким окно закрыли в прошлый раз и каким открылось сейчас
+        self.rect = rect or self.kept and (*self.kept[:2], self.kept[2] - self.kept[0], self.kept[3] - self.kept[1]) or self.usual_place()
         self.frame = self.form = self.core = self.pair = None
         program.window, program.send = self, self.send
         webview.settings['ALLOW_FILE_URLS'] = False
@@ -91,12 +92,27 @@ class Window:
         w, h = max(w, round(LEAST[0] * k)), min(h, max(round(w * 0.63), round(LEAST[1] * k)))
         return area[0] + (area[2] - area[0] - w) // 2, area[1] + (area[3] - area[1] - h) // 2, w, h
 
+    def kept_place(self):
+        choices = self.program.library.choices
+        place = choices['window']
+        good = len(place) == 5 and all(type(v) is int for v in place) and place[2] > place[0] and place[3] > place[1]
+        return place if good and choices['met'] else None
+
+    def remember(self):
+        """Окно закрывают. Если человек его двигал или разворачивал, в следующий раз оно таким же и откроется."""
+        if self.first:
+            place = self.frame.place()
+            place[4] = int(place[4] or self.pair.wide)
+            if place != self.first:
+                self.program.library.choose(window=place)
+
     def run(self, then=None):
         """Показать окно и ждать, пока его закроют. then(window): что сделать, когда страница загрузилась (для проверок).
         Возвращает код: 0, если окно работало."""
         self.then = then
         home = self.program.library.home / 'window'
         self.window.events.loaded += self.prepare
+        self.window.events.closing += self.remember
         self.webview.start(gui='edgechromium', private_mode=False, storage_path=str(home))
         return self.code
 
@@ -241,9 +257,13 @@ class Window:
         self.later(self._show)
 
     def _show(self):
+        if self.kept:
+            self.frame.put(self.kept)
         self.form.Show()
         self.form.Activate()
-        desktop.set_window_bounds(self.frame.hwnd, self.rect)
+        if not self.kept:
+            desktop.set_window_bounds(self.frame.hwnd, self.rect)
+        self.first = self.frame.place()
         if self.then:
             import threading
             threading.Thread(target=self.then, args=(self,), daemon=True).start()

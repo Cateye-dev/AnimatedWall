@@ -675,9 +675,22 @@ def offline(h):
 def together(h):
     """Окно программы и окно чата как одно: двигаются, тянутся, сворачиваются, разворачиваются и закрываются вместе."""
     begin(h, lambda text, picture: [code(text)])
+    ours, pair = h.window.frame.hwnd, h.window.pair
+    asked = 'document.body.classList.contains("work") && $("hint").textContent.includes("Копировать")'
+    zoomed = lambda: bool(user32.IsZoomed(ours))
+    h.js('$("maximize").click()')
+    time.sleep(0.5)
+    filled = [zoomed()]
     write(h, 'what', WISH, 'next')
-    h.wait('document.body.classList.contains("work") && $("hint").textContent.includes("Копировать")', 25)
-    ours, chat, pair = h.window.frame.hwnd, h.program.maker.talk.hwnd, h.window.pair
+    h.wait(asked, 25)
+    filled.append(zoomed())
+    desktop.close_window(h.program.maker.talk.hwnd)    # чат ушёл: программа снова во весь экран
+    h.wait('!$("next").disabled && $("hint").textContent.includes("закрыто")', 10)
+    time.sleep(0.3)
+    filled.append(zoomed())
+    h.js('$("next").click()')                          # «Открыть снова?»
+    h.wait(asked, 25)
+    chat = h.program.maker.talk.hwnd
     send = user32.SendMessageW
 
     def rects():
@@ -712,7 +725,7 @@ def together(h):
 
     def big():
         return h.js('return document.body.classList.contains("big")')
-    out = {'area': desktop.work_area(ours), 'start': calm(), 'big': [big()]}
+    out = {'area': desktop.work_area(ours), 'start': calm(), 'big': [big()], 'filled_alone': filled}
     h.js('$("maximize").click()')                      # пара уже на весь экран: кнопка возвращает её в обычный вид
     out['small'] = calm()
     out['big'].append(big())
@@ -769,7 +782,7 @@ def together(h):
     end = time.monotonic() + 5
     while pair.together() and time.monotonic() < end:
         time.sleep(0.05)
-    out['alone'] = [pair.together(), pair.chat, desktop.window_alive(ours)]
+    out['alone'] = [pair.together(), pair.chat, desktop.window_alive(ours), zoomed()]
     h.wait('!$("next").disabled && $("hint").textContent.includes("закрыто")', 10)
     h.js('$("next").click()')                          # «Открыть снова?»: новое окно встаёт на то же место
     end = time.monotonic() + 20

@@ -197,6 +197,7 @@ class Together(Play):
         """Окна программы и чата: одна высота, общий стык, двигаются, сворачиваются и разворачиваются вместе."""
         out = self.play('together')
         left, top, right, bottom = out['area']
+        self.assertEqual(out['filled_alone'], [True, False, True])                     # без чата программа снова во весь экран
         for name in ('start', 'small', 'moved', 'joint', 'chat_moved', 'chat_sized', 'chat_keys', 'filled', 'returned', 'right', 'again'):
             ours, chat = out[name]
             self.assertEqual((ours[1], ours[3], ours[2]), (chat[1], chat[3], chat[0]), name)          # верх, низ и стык общие
@@ -223,7 +224,7 @@ class Together(Play):
         self.assertEqual(out['order'], [True, True])                                   # второе окно всегда сразу за первым
         self.assertEqual((out['returned'], out['windows_filled']), (out['before'], [out['filled'], False]))
         self.assertEqual(out['right'][1][2], right)                                    # чат не остался за краем экрана
-        self.assertEqual((out['alone'], out['gone']), ([False, None, True], True))
+        self.assertEqual((out['alone'], out['gone']), ([False, None, True, False], True))                  # окна переставил человек: своё место не меняем
         self.assertEqual(out['again'], out['right'])                                   # чат открыли снова: на том же месте
 
     def test_chat_repairs_its_code(self):

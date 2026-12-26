@@ -134,13 +134,29 @@ class Frame:
     def maximize(self):
         user32.PostMessageW(self.hwnd, 0x0112, 0xF120 if user32.IsZoomed(self.hwnd) else 0xF030, 0)       # RESTORE или MAXIMIZE
 
+    def _placement(self):
+        p = WINDOWPLACEMENT(ctypes.sizeof(WINDOWPLACEMENT))
+        user32.GetWindowPlacement(self.hwnd, ctypes.byref(p))
+        return p
+
+    def place(self):
+        """Где окно стоит, если его не разворачивать, и развёрнуто ли оно: [левый, верхний, правый, нижний край, 0 или 1]."""
+        p = self._was if self.full else self._placement()
+        r = p.rcNormal
+        return [r.left, r.top, r.right, r.bottom, int(p.showCmd == 3 or p.showCmd == 2 and bool(p.flags & 2))]        # свернули развёрнутым
+
+    def put(self, place):
+        """Показать окно таким, каким его назвала place(). Экран с тех пор сменился: Windows сама не даст окну остаться за краем."""
+        away = W.POINT(-1, -1)
+        user32.SetWindowPlacement(self.hwnd, ctypes.byref(WINDOWPLACEMENT(
+            ctypes.sizeof(WINDOWPLACEMENT), 0, 3 if place[4] else 1, away, away, W.RECT(*place[:4]))))
+
     def fullscreen(self, on):
         """На весь монитор, поверх панели задач, и обратно точно туда, где окно было."""
         if on == self.full:
             return
         if on:
-            self._was = WINDOWPLACEMENT(ctypes.sizeof(WINDOWPLACEMENT))
-            user32.GetWindowPlacement(self.hwnd, ctypes.byref(self._was))
+            self._was = self._placement()
             self._style = user32.GetWindowLongPtrW(self.hwnd, -16)             # GWL_STYLE
             info = MONITORINFO(ctypes.sizeof(MONITORINFO))
             user32.GetMonitorInfoW(user32.MonitorFromWindow(self.hwnd, 2), ctypes.byref(info))

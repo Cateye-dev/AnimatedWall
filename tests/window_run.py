@@ -516,6 +516,24 @@ def busy(h):
     return {'second': second}
 
 
+def kept(h):
+    """Окно открывается таким, каким его закрыли. Сценарий идёт три раза подряд с одной папкой."""
+    frame, hwnd = h.window.frame, h.window.frame.hwnd
+    out = {'big': [bool(user32.IsZoomed(hwnd)), h.js('return document.body.classList.contains("big")')], 'rect': frame._rect(),
+           'saved': h.program.library.choices['window']}
+    if out['big'][0]:                                  # второй раз: было развёрнуто, возвращаем обычный вид
+        h.js('$("maximize").click()')
+        time.sleep(0.7)
+        out['rect'] = frame._rect()
+    elif not out['saved']:                             # первый: ставим по-своему и разворачиваем
+        desktop.place(hwnd, (70, 50, 1010, 760))
+        time.sleep(0.3)
+        out['moved'] = frame._rect()
+        h.js('$("maximize").click()')
+        time.sleep(0.7)
+    return out
+
+
 def alive(h):
     return {'tries': h.window.tries, 'title': h.js('return document.title')}
 

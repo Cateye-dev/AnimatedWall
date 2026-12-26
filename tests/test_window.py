@@ -396,6 +396,12 @@ class RealWindow(unittest.TestCase):
         self.assertEqual((out['second'], out['small'], out['title'], out['versions']), (0, False, 'Море точек', 1))
         self.assertLess(out['took'], 5)
 
+    def test_opens_the_way_it_was_left(self):
+        first, second, third = (self.run_window('kept', 25) for _ in range(3))
+        self.assertEqual((first['big'], first['saved']), ([False, False], []))
+        self.assertEqual((second['big'], second['rect']), ([True, True], first['moved']))                  # развёрнуто, а место обычного вида прежнее
+        self.assertEqual((third['big'], third['rect']), ([False, False], first['moved']))
+
     def test_waits_for_the_previous_window_to_close(self):
         out = self.run_window('busy')['second']
         self.assertEqual(out.get('title'), 'Animated Wall', out)
