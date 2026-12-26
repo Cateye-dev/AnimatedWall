@@ -66,7 +66,8 @@ class Profile(unittest.TestCase):
 
     def test_quiet_one_gives_way(self):
         """Пока человек листает готовые картинки, модель смотрит на них, только когда процессор никому не нужен."""
-        for quiet, priority in ((False, 0x20), (True, 0x4000)):                        # обычный и ниже обычного
+        usual = ctypes.windll.kernel32.GetPriorityClass(ctypes.c_void_p(-1))           # как у самих проверок: на GitHub они идут ниже обычного
+        for quiet, priority in ((False, usual), (True, 0x4000)):
             with cdp.Browser(EXE, quiet=quiet) as b:
                 self.assertEqual(ctypes.windll.kernel32.GetPriorityClass(int(b.proc._handle)), priority)
 
