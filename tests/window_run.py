@@ -132,7 +132,11 @@ def usual(h):
         h.js('const i = document.querySelectorAll(".knob [type=range]")[1]; i.value = i.max; i.dispatchEvent(new Event("input"))')
         time.sleep(0.8)
         out[title] = {'moves': moves, 'still': still, 'on_pause': live.difference(a, h.picture())}
-        h.js('$("pause").click()')
+        h.js('wide(true)')                             # новый размер стирает холст, а обои на паузе
+        time.sleep(0.8)
+        full = h.picture()
+        out[title]['wide_on_pause'] = live.difference(full, Image.new('RGB', full.size))
+        h.js('wide(false); $("pause").click()')
     h.open('Море точек')
     saved = h.program.saved
     h.js('''const [speed, height, dot] = document.querySelectorAll('.knob'), put = (i, v) => { i.value = v; i.dispatchEvent(new Event('input')); };
@@ -204,6 +208,8 @@ def settings(h):
             time.sleep(0.3)
             h.program.saved.put(s.name, s.value)
         return image
+    h.open('Море точек')                               # просмотр один раз меняет размер и стирает холст, а перерисовать некому: часы здесь стоят
+    time.sleep(0.5)
     for title in ('Море точек', 'Проба'):
         base = shot(title)
         out[title] = {'noise': live.difference(base, shot(title), 0)}

@@ -433,6 +433,7 @@ class RealWindow(unittest.TestCase):
             self.assertGreater(out[title]['moves'], 0.002, title)
             self.assertLess(out[title]['still'], 0.0005, title)
             self.assertGreater(out[title]['on_pause'], 0.002, title)                   # ползунок виден в деле и на паузе
+            self.assertGreater(out[title]['wide_on_pause'], 0.9, title)                # и во весь экран обои на месте, а не чёрный лист
         self.assertEqual(out['values'], {'speed': 2.5, 'height': 140, 'dotColor': '#FF00AA', 'music': False})
         self.assertEqual(out['clean'], ['1000', '140'])                                # в поле встаёт то, что правда записано
         self.assertEqual(out['picked'][1:], [1, '1'])                                  # у первой версии свои значения
