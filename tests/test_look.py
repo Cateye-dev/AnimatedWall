@@ -3,10 +3,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
 
 from animated_wall import browser, cdp, check, look, scene, wall, wishes
+from animated_wall.library import Version
 from animated_wall.library import Library
 from tests.test_scene import flash, share
 
@@ -43,6 +45,34 @@ class Wishes(unittest.TestCase):
     def test_no_more_places_than_the_engine_has(self):
         effects, spares, _ = wishes.grant('снег и дождь', [LAMP] * scene.MAX_EFFECTS, SPARES, scene.MAX_EFFECTS)
         self.assertEqual((len(effects), len(spares)), (scene.MAX_EFFECTS, len(SPARES)))
+
+
+class Change(unittest.TestCase):
+    """«Что изменить?» без интернета: готовые обои и простые слова."""
+
+    def change(self, text, snow=1):
+        settings = [wall.Setting('speed', 'slider', 'Скорость', 1, 0.1, 3, 0.1), wall.Setting('fx1', 'slider', 'Снег', 1, 0, 2, 0.05),
+                    wall.Setting('fx2', 'slider', 'Вода', 1, 0, 2, 0.05), wall.Setting('juice', 'slider', 'Сочность', 0.55, 0, 1, 0.05),
+                    wall.Setting('music', 'checkbox', 'Под музыку', True, 0, 1, 0.01)]
+        version = Version(1, own=True, settings=settings, values={'fx1': snow})
+        saved = SimpleNamespace(version=lambda: version, effects=lambda: [{'type': 'snow', 'name': 'Снег'}, {'type': 'water', 'name': 'Вода'}],
+                                spares=lambda: {'effects': [{'type': 'rain', 'name': 'Дождь'}, {'type': 'fog', 'name': 'Туман'}]})
+        steps, more = wishes.change(text, saved)
+        return [step[1:] for step in steps], more
+
+    def test_simple_words(self):
+        for text, steps in (('добавь туман', [('Туман',)]), ('снега побольше и воду помедленнее', [('fx1', 1.4), ('speed', 0.7)]), ('убери снег', [('fx1', 0)]),
+                            ('без воды, быстрее', [('fx2', 0), ('speed', 1.4)]), ('слишком быстро', [('speed', 0.7)]), ('сделай ярче', [('juice', 0.75)]),
+                            ('не так ярко', [('juice', 0.35)]), ('без музыки', [('music', False)]), ('More snow, slower', [('fx1', 1.4), ('speed', 0.7)]),
+                            ('снег сильнее, вода слабее', [('fx1', 1.4), ('fx2', 0.7)]), ('Remove the snow', [('fx1', 0)])):
+            self.assertEqual(self.change(text), (steps, False), text)
+
+    def test_switched_off_comes_back(self):
+        self.assertEqual(self.change('верни снег', snow=0), ([('fx1', 1)], False))
+
+    def test_the_rest_is_for_the_chat(self):
+        for text, steps in (('пусть кот бежит', []), ('снег крупнее', []), ('добавь дождь и грозу', [('Дождь',)]), ('цветочки качаются', []), ('дождя меньше', [])):
+            self.assertEqual(self.change(text), (steps, True), text)
 
 
 class Outline(unittest.TestCase):

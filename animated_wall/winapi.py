@@ -22,6 +22,7 @@ SIZE_T = ctypes.c_size_t
 WNDENUMPROC = WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
 WNDPROC = WINFUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
 MONITORENUMPROC = WINFUNCTYPE(W.BOOL, W.HANDLE, W.HDC, ctypes.POINTER(W.RECT), W.LPARAM)
+WINEVENTPROC = WINFUNCTYPE(None, W.HANDLE, W.DWORD, W.HWND, W.LONG, W.LONG, W.DWORD, W.DWORD)
 
 # библиотека: функция: (что возвращает, типы аргументов)
 SIGNATURES = {
@@ -83,7 +84,12 @@ SIGNATURES = {
         'SetWindowLongPtrW': (LRESULT, [W.HWND, ctypes.c_int, P]),
         'SetWindowPlacement': (W.BOOL, [W.HWND, P]),
         'SetWindowPos': (W.BOOL, [W.HWND, W.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, W.UINT]),
+        'SetWinEventHook': (W.HANDLE, [W.DWORD, W.DWORD, W.HMODULE, WINEVENTPROC, W.DWORD, W.DWORD, W.DWORD]),
         'ShowWindow': (W.BOOL, [W.HWND, ctypes.c_int]),
+        'ShowWindowAsync': (W.BOOL, [W.HWND, ctypes.c_int]),
+        'SetTimer': (ctypes.c_size_t, [W.HWND, ctypes.c_size_t, W.UINT, ctypes.c_void_p]),
+        'KillTimer': (W.BOOL, [W.HWND, ctypes.c_size_t]),
+        'UnhookWinEvent': (W.BOOL, [W.HANDLE]),
         'UpdateLayeredWindow': (W.BOOL, [W.HWND, W.HDC, P, P, W.HDC, P, W.DWORD, P, W.DWORD]),
     },
     'dwmapi': {

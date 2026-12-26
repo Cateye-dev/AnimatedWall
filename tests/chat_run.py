@@ -91,7 +91,8 @@ def write(h, field, text, button):
 
 
 def seen(h):
-    return h.js('return { body: document.body.className, hint: $("hint").textContent, next: $("next").checkVisibility() && $("next").textContent, '
+    # big: окна программы и чата заняли весь экран. Это проверяет together, здесь только листы
+    return h.js('return { body: document.body.className.replace(/\\bbig\\b/, "").trim(), hint: $("hint").textContent, next: $("next").checkVisibility() && $("next").textContent, '
                 'title: $("title").textContent, steps: [...document.querySelectorAll("#steps li")].map(li => [li.className, li.textContent]), '
                 'text: $("what").value, wish: $("wish").value, chip: $("chip").checkVisibility() && $("chip").textContent }')
 
@@ -296,14 +297,14 @@ def pictures(h):
     site, person = begin(h, lambda text, picture: [answers.pop(0)(text)])
     write(h, 'what', 'Снег над озером', 'next')
     person.download(1)
-    out = {'sheet2': done(h) | {'variants': h.js('return document.querySelectorAll("#slots button").length')}}
+    out = {'sheet2': done(h) | {'variants': h.js('return document.querySelectorAll("#slots .pick").length')}}
     h.js('$("another").click()')
     h.wait('$("hint").textContent.includes("Скачать")', 20)
     out['drawing'] = seen(h)
     person.download(2, 'ChatGPT Image (1).png')
     done(h)
-    out['variants'] = h.js('return [...document.querySelectorAll("#slots button")].map(b => [b.textContent, b.getAttribute("aria-current")])')
-    h.js('document.querySelectorAll("#slots button")[0].click()')
+    out['variants'] = h.js('return [...document.querySelectorAll("#slots .pick")].map(b => [b.textContent, b.getAttribute("aria-current")])')
+    h.js('document.querySelectorAll("#slots .pick")[0].click()')
     h.wait('now.drafts.chat.pictures[0].current')
     h.js('$("next").click()')
     person.copy(3)
@@ -330,8 +331,8 @@ def own(h):
     site, person = begin(h, lambda text, picture: [markup(text)])
     mine = h.program.library.home / 'моя картинка.jpg'
     Image.new('RGB', (1600, 900), '#884422').save(mine)
-    h.js('$("picture").click()')
-    out = {'choose': seen(h)}
+    h.js('$("local").click()')
+    out = {'choose': seen(h) | {'chat': h.js('return $("chat").textContent.trim()')}}
     h.drop(mine)
     h.wait('now.wall && preview.wall', 30)
     out['own'] = seen(h) | {'spares': h.js('return now.wall.spares'), 'mark': h.js('return $("mark").checkVisibility() && $("mark").textContent')}
@@ -353,6 +354,20 @@ def own(h):
     person.copy(1)
     out['blind'] = done(h)
     out['blind_asked'] = [WISH in site.asked[-1]['text'], 'Пусть идёт снег' in site.asked[-1]['text'], bool(site.asked[-1]['picture'])]
+
+    making.look.see = lambda *_: 1 / 0                 # из картинки через чат: сама программа на неё и не смотрит
+    h.js('$("again").click()')
+    h.wait('on("start")')
+    out['web'] = seen(h) | {'tab': h.js('return tab'), 'chat': h.js('return $("chat").textContent.trim()')}
+    h.js('$("scratch").click(); $("what").value = "Пусть вода блестит"; $("what").dispatchEvent(new Event("input"))')
+    h.drop(mine)                                       # слова уже были написаны на первой вкладке: они о картинке
+    h.wait('document.body.classList.contains("draft")', 30)
+    out['attached'] = seen(h) | {'tab': h.js('return tab'), 'asked': len(site.asked)}
+    h.js('now.old = true; $("next").click()')
+    h.wait('on("work")', 5)
+    person.new_window()
+    person.copy(1)
+    out['web_made'] = done(h) | {'asked': 'Пусть вода блестит' in site.asked[-1]['text'], 'chat': h.js('return $("chat").textContent.trim()')}
     return out | {'drafts': [p.name for p in (h.program.library.home / 'draft').iterdir()]}
 
 
@@ -368,7 +383,7 @@ def alive(h):
         return [{'text': json.dumps({'animated-wall': number(text), 'title': 'Озеро', 'effects': given[-1]['effects'] + [{'type': 'fog', 'name': 'Дымка', 'area': [[0, 50], [100, 50], [100, 80], [0, 80]]}]}, ensure_ascii=False)}]
     site, person = begin(h, brain)
     rows = 'return [...document.querySelectorAll(".spot")].map(r => [r.querySelector("label").textContent, r.querySelector("[type=checkbox]").checked, r.querySelector("[type=text]").value])'
-    h.js('$("picture").click()')
+    h.js('$("local").click()')
     h.js('$("what").value = "Пусть идёт снег, а кот спит"; $("what").dispatchEvent(new Event("input"))')
     h.drop(lake)
     h.wait('on("work") && $("steps").children.length')
@@ -409,6 +424,8 @@ def alive(h):
                    json.loads((sent / 'LivelyProperties.json').read_text(encoding='utf-8'))['fx1']['value']]
     h.js('$("back").click()')
     h.wait('!on("export") && preview.ready')
+    h.js('$("chat").click(); $("chats").querySelector("button").click()')              # сделали без чата, а поправить просим его
+    h.wait('!menu.local')
     write(h, 'wish', 'Пусть вода мерцает сильнее', 'send')
     person.copy(1)
     out['edited'] = done(h)
@@ -422,16 +439,16 @@ def alive(h):
 
 @told
 def alone(h):
-    """Первый запуск, а чата у человека нет: «Пропустить», своя картинка и обои."""
+    """Первый запуск, а чата у человека нет: «Без интернета», своя картинка и обои."""
     Programs(h.program.library.home)
     site, person = begin(h, lambda text, picture: [])
     h.wait('meet.page')
-    out = {'a': h.js('return [meet.page, $("skip").checkVisibility()]')}
     h.js('$("next").click()')
-    out['b'] = h.js('return [meet.page, $("skip").checkVisibility(), $("next").disabled, $("hint").textContent]')
-    h.js('$("skip").click()')
-    h.wait('!$("next").disabled')
-    out['c'] = h.js('return [meet.page, $("skip").checkVisibility()]')
+    out = {'b': h.js('return [meet.page, $("next").disabled, $("hint").textContent]')}
+    h.js('$("cards").lastElementChild.click()')
+    out['chosen'] = h.js('return [$("next").disabled, $("wait").textContent, $("hint").textContent]')
+    h.js('$("next").click()')
+    h.wait('meet.page === "c" && !$("next").disabled')
     h.js('$("next").click()')
     h.wait('on("start")')
     out['start'] = seen(h) | {'tab': h.js('return tab'), 'dots': h.js('return [...$("dots").children].findIndex(i => i.className === "on")')}
@@ -462,7 +479,7 @@ def model(h):
 
     def site(text):
         """Вписать адрес в список чатов в шапке."""
-        h.js('menu.open(false); $("chat").click(); [...$("chats").querySelectorAll("[role=menuitemradio]")].find(b => [words.other, words.bAddress].includes(b.textContent)).click()')
+        h.js('menu.open(false); $("chat").click(); $("other").click()')
         h.js(f'const f = $("chats").querySelector("input"); f.value = {json.dumps(text)}; f.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter" }}))')
         h.wait('$("chats").hidden || $("chats").querySelector("input").title', 12)
         return h.js('return [$("chat").textContent.trim(), $("chats").hidden || $("chats").querySelector("input").title]')
@@ -490,6 +507,7 @@ def model(h):
 
     h.js('$("again").click()')
     h.wait('on("start")')
+    h.js('$("local").click()')
     h.drop(ROOT / 'tests' / 'samples' / 'lake' / 'background.jpg')
     h.wait('on("work")', 10)
     done(h)
@@ -518,7 +536,7 @@ def first(h):
                     'enters: $("enters").checkVisibility(), risk: $("risk").checkVisibility(), homes: [...$("homes").children].map(x => x.innerText.replace(/\\s+/g, " ").trim()), '
                     'both: $("both").checkVisibility() && $("both").textContent, back: $("back").checkVisibility() }')
     out = {'a': sheet(), 'place': desktop.visible_rect(h.window.frame.hwnd)}
-    h.js('$("tongue").firstElementChild.click(); [...$("tongue").querySelectorAll("[role=menuitemradio]")].find(b => b.textContent === "русский").click()')
+    h.js('$("tongue").firstElementChild.click(); [...$("tongue").querySelectorAll("[role=menuitemradio]")].find(b => b.textContent === "Русский").click()')
     h.wait('menu.language === "ru"')
     out['a_ru'] = sheet()
     h.js('$("next").click()')
@@ -583,6 +601,182 @@ def first(h):
     out['later'] = first() | {'fresh': h.js('return [$("dots").hidden, $("tip").hidden, on("first")]')}
     out['settings'] = {k: v for k, v in h.program.library.choices.items()}
     return out | {'windows': chat_windows()}
+
+
+@told
+def offline(h):
+    """Без интернета и без чата: картинка, просьбы простыми словами, удалить и вернуть. Мышь настоящая."""
+    making.look.see = lambda *_: {'effects': [{'type': 'snow', 'name': 'Снег'}], 'seen': {}, 'ms': {}, 'spares': [
+        {'type': 'rain', 'name': 'Дождь'}, {'type': 'fog', 'name': 'Туман', 'area': [[0, 40], [100, 40], [100, 80], [0, 80]]}]}
+    site, person = begin(h, lambda text, picture: [])
+    look = lambda: h.js('return { body: document.body.className, tab, hint: $("hint").textContent, chat: $("chat").textContent.trim(), wish: $("wish").value, undo: $("undo").checkVisibility(), '
+                        'wipe: $("wipe").checkVisibility(), recent: now.recent.length, versions: now.wall && now.wall.versions.map(v => [v.n, v.title, v.current]), '
+                        'rows: now.wall && Object.fromEntries(now.wall.settings.map(s => [s.text, s.now])) }')
+
+    def press(which, renew=True):
+        h.js('now.old = true' if renew else '')
+        h.click(which)
+        if renew:
+            h.wait('!now.old && !on("work")')
+        return look()
+    h.js('window.opened = 0; $("file").onclick = e => { e.preventDefault(); window.opened++; }')           # само окно выбора файла здесь никто не закроет
+    out = {'opens': []}
+    for tab in ('scratch', 'picture', 'local'):
+        h.click('#' + tab)
+        for place in ('#empty', '#clip'):
+            h.click(place)
+        out['opens'].append(h.js('return [tab, window.opened, $("chat").textContent.trim()]'))
+    lake = ROOT / 'tests' / 'samples' / 'lake' / 'background.jpg'
+    h.js('$("picture").click()')
+    h.drop(lake)
+    h.wait('on("draft")')
+    h.click('#cover')                                  # выбрать другую вместо этой
+    out['draft'] = look() | {'opened': h.js('return window.opened')}
+    out['cleared'] = press('#clear')
+    out['picture_back'] = press('#undo')
+    h.click('#local')                                  # та же картинка, но без чата
+    h.js('$("next").click()')
+    h.wait('now.wall && preview.ready', 30)
+    out['made'] = look()
+
+    def ask(text):
+        h.js(f'$("wish").value = {json.dumps(text)}; now.old = true; $("send").click()')
+        time.sleep(0.8)
+        return look()
+    out['unknown'] = ask('пусть кот бежит')
+    out['slower'] = ask('медленнее, снега поменьше')
+    out['fog'] = ask('добавь туман, пусть кот бежит')
+    h.wait('preview.ready')
+    out['one_less'] = press('#slots .slot:nth-child(3) .cross')
+    out['one_back'] = press('#undo')
+    out['wiped'] = press('#wipe')
+    out['wiped_back'] = press('#undo')
+    press('#wipe')
+    out['folders'] = [p.name for p in (h.program.saved.folder / 'versions').iterdir()]
+    out['last'] = press('#slots .slot:nth-child(1) .cross')
+    out['last_back'] = press('#undo')
+    h.js('$("again").click()')
+    h.wait('on("start")')
+    out['again'] = look()
+    out['wall'] = press('#slots .slot:nth-child(1) .cross')
+    out['wall_back'] = press('#undo')
+    out['all'] = press('#wipe')
+    out['asked'], out['windows'] = len(site.asked), len(browser.app_windows(browser.BROWSERS['edge']))
+    return out
+
+
+@told
+def together(h):
+    """Окно программы и окно чата как одно: двигаются, тянутся, сворачиваются, разворачиваются и закрываются вместе."""
+    begin(h, lambda text, picture: [code(text)])
+    write(h, 'what', WISH, 'next')
+    h.wait('document.body.classList.contains("work") && $("hint").textContent.includes("Копировать")', 25)
+    ours, chat, pair = h.window.frame.hwnd, h.program.maker.talk.hwnd, h.window.pair
+    send = user32.SendMessageW
+
+    def rects():
+        return [list(desktop.visible_rect(w)) for w in (ours, chat)]
+
+    def calm(seconds=6):
+        """Дождаться, пока окна перестанут двигаться."""
+        last, since, end = None, 0, time.monotonic() + seconds
+        while time.monotonic() < end:
+            now = rects() + [[user32.IsIconic(w), user32.IsZoomed(w)] for w in (ours, chat)]
+            if now != last:
+                last, since = now, time.monotonic()
+            elif time.monotonic() - since > 0.7:
+                break
+            time.sleep(0.05)
+        return rects()
+
+    def drag(hwnd, *steps):
+        """Как мышью: взялись, подвинули по шагам, отпустили. Чужому окну начало и конец сообщаем сами."""
+        def mark(on):
+            if hwnd == ours:
+                send(ours, 0x0231 if on else 0x0232, 0, 0)
+            else:
+                h.window.ui(lambda: pair.answer(0x000A if on else 0x000B))
+        mark(True)
+        for step in steps:
+            desktop.place(hwnd, step)
+            time.sleep(0.03)
+        time.sleep(0.4)
+        mark(False)
+        return calm()
+
+    def big():
+        return h.js('return document.body.classList.contains("big")')
+    out = {'area': desktop.work_area(ours), 'start': calm(), 'big': [big()]}
+    h.js('$("maximize").click()')                      # пара уже на весь экран: кнопка возвращает её в обычный вид
+    out['small'] = calm()
+    out['big'].append(big())
+    (l, t, m, b), (_, _, r, _) = out['small']
+    out['moved'] = drag(ours, *[(l + d, t + d // 2, m + d, b + d // 2) for d in (10, 20, 30, 40)])
+    (l, t, m, b), (_, _, r, _) = out['moved']
+    out['joint'] = drag(ours, *[(l, t, m + d, b - d) for d in (-10, -30, -60)])                      # тянут стык и низ
+    (l, t, m, b), (_, _, r, _) = out['joint']
+    out['chat_moved'] = drag(chat, *[(m - d, t - d, r - d, b - d) for d in (10, 20, 30)])
+    (l, t, m, b), (_, _, r, _) = out['chat_moved']
+    out['chat_sized'] = drag(chat, *[(m + d, t, r + d, b + d) for d in (10, 20, 40)])
+    (l, t, m, b), (_, _, r, _) = out['chat_sized']
+    time.sleep(0.6)
+    desktop.place(chat, (m - 30, t, r, b))             # без мыши, например клавишами
+    out['chat_keys'] = calm()
+    out['before'] = calm()
+
+    def down():
+        return [bool(user32.IsIconic(w)) for w in (ours, chat)]
+    h.js('$("minimize").click()')
+    calm()
+    out['folded'] = down()
+    user32.ShowWindow(ours, 9)
+    out['back'] = [calm(), down()]
+    user32.ShowWindow(chat, 7)
+    calm()
+    out['chat_folded'] = down()
+    user32.ShowWindow(chat, 4)
+    out['chat_back'] = [calm(), down()]
+    out['order'] = []
+    for lead, follow in ((chat, ours), (ours, chat)):  # кто бы ни вышел вперёд, второй сразу за ним
+        if lead == chat:
+            h.window.ui(lambda: pair.answer(0x0003))
+        else:
+            send(ours, 0x0006, 1, 0)
+        time.sleep(0.4)
+        after = user32.GetWindow(lead, 2)              # GW_HWNDNEXT. Между окнами бывает только подсказка: она лежит прямо над чатом
+        while after and after not in (ours, chat):
+            after = user32.GetWindow(after, 2)
+        out['order'].append(after == follow)
+    h.js('$("maximize").click()')
+    out['filled'] = calm()
+    out['big'].append(big())
+    h.js('$("maximize").click()')
+    out['returned'] = calm()
+    user32.ShowWindow(ours, 3)                         # Win+↑: разворачивает сама Windows
+    out['windows_filled'] = [calm(), bool(user32.IsZoomed(ours))]
+    (l, t, m, b), (_, _, r, _) = out['returned']
+    h.js('$("maximize").click()')
+    calm()
+    area = out['area']
+    out['right'] = drag(ours, ((area[0] + area[2]) // 2, area[1], area[2], area[3]))                # прижали к правому краю
+    desktop.close_window(chat)
+    end = time.monotonic() + 5
+    while pair.together() and time.monotonic() < end:
+        time.sleep(0.05)
+    out['alone'] = [pair.together(), pair.chat, desktop.window_alive(ours)]
+    h.wait('!$("next").disabled && $("hint").textContent.includes("закрыто")', 10)
+    h.js('$("next").click()')                          # «Открыть снова?»: новое окно встаёт на то же место
+    end = time.monotonic() + 20
+    while not (pair.together() and pair.chat != chat) and time.monotonic() < end:
+        time.sleep(0.05)
+    chat = pair.chat
+    out['again'] = calm()
+    h.program.maker.talk.close()                       # закрыли программу: окно чата уходит вместе с ней
+    end = time.monotonic() + 5
+    while desktop.window_alive(chat) and time.monotonic() < end:
+        time.sleep(0.05)
+    out['gone'] = not desktop.window_alive(chat)
+    return out
 
 
 if __name__ == '__main__':

@@ -5,7 +5,7 @@
 import logging
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import cdp, check, look, prompts, scene, wall, wishes
@@ -33,6 +33,7 @@ class Draft:
     folder: Path
     what: str = ''
     name: str = ''                                     # как назывался файл: подпись на картинке
+    numbers: list = field(default_factory=list)        # какие варианты есть. Номер удалённого никому не достаётся
     count: int = 0
     current: int = 0
     blind: bool = False                                # сама программа эту картинку оживить не смогла, остался чат
@@ -49,6 +50,7 @@ class Draft:
             raise Trouble(tr('эта картинка не открывается. Подойдут PNG, JPG и WebP')) from e
         self.count += 1
         self.current = self.count
+        self.numbers = [*self.numbers, self.count]
 
 
 @dataclass
@@ -62,9 +64,9 @@ class Made:
 
 
 class Maker:
-    def __init__(self, library, place):
-        """place(): поставить окно программы слева и вернуть место для чата справа."""
-        self.library, self.place, self.talk = library, place, None
+    def __init__(self, library, window):
+        """window(): окно программы, рядом с ним открывается чат."""
+        self.library, self.window, self.talk = library, window, None
 
     # --- разговоры ---
 
@@ -89,7 +91,7 @@ class Maker:
         old = self.talk
         if old and old.new and not url and old.chat == self.chat and old.alive():
             return self.ready_for(old)
-        self.talk = talk = self.ready_for(Server(self.chat) if self.chat.model else Talk(self.chat, self.place))
+        self.talk = talk = self.ready_for(Server(self.chat) if self.chat.model else Talk(self.chat, self.window()))
         talk.open(job, url)
         if old:
             old.close()
@@ -132,12 +134,17 @@ class Maker:
         saved.add(answer.html, settings.items, cover)
         return saved
 
-    def picture(self, job, path, what='', placed=lambda draft: None):
-        """Своя картинка: сразу смотрим, что на ней движется, и оживляем. what: что человек успел о ней написать. placed:
-        картинку уже можно показать. Вернёт (Saved, новости для листа) или Draft, если смотреть не вышло: тогда где что
-        двигать, покажет чат."""
+    def attach(self, path, what=''):
+        """Своя картинка для чата: кладём к себе и ждём, пока человек напишет, что на ней должно двигаться."""
         draft = Draft(True, self.sketch('own'), what, Path(path).name)
         draft.add(path)
+        return draft
+
+    def picture(self, job, path, what='', placed=lambda draft: None):
+        """Своя картинка без интернета: сразу смотрим, что на ней движется, и оживляем. what: что человек успел о ней написать. placed:
+        картинку уже можно показать. Вернёт (Saved, новости для листа) или Draft, если смотреть не вышло: тогда где что
+        двигать, покажет чат."""
+        draft = self.attach(path, what)
         placed(draft)
         return self.alive(job, draft, always=True) or draft
 
@@ -217,11 +224,13 @@ class Maker:
         talk.about = draft.folder
         return draft
 
-    def animate(self, job, draft, what):
-        """«Оживить». Сначала сама, а если на картинке ничего не нашлось, чат показывает на её копии с сеткой, где что
-        находится. Двигает в любом случае наш движок."""
+    def animate(self, job, draft, what, way='chat'):
+        """«Оживить». own: только сама, без интернета. web: место каждого движения показывает чат на копии с сеткой. chat (эту
+        картинку он и нарисовал): сначала сама, а если на ней ничего не нашлось, то чат. Двигает всегда наш движок."""
         draft.what = what
-        made = None if draft.blind else self.alive(job, draft)
+        if way == 'own':
+            return self.alive(job, draft, always=True) or draft
+        made = None if draft.blind or way == 'web' else self.alive(job, draft)
         if made:
             talk = self.same(draft.folder)
             if talk:                                   # правка потом уйдёт в разговор, где эту картинку рисовали

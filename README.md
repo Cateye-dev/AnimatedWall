@@ -10,13 +10,13 @@ Wallpaper or Wallpaper Engine. No API keys, no code. Free and open source.
 
 ## How it works
 
-**From your picture.** Drop it into the window. Animated Wall finds the sky, the water, the stars, the fire, the candles, the
-lamps and the moon by itself and shows the picture alive about ten seconds later. Turn off what you do not need, add rain,
-snow, stars or fog with one press. No chat, no account, and the picture never leaves your computer.
+**From a picture, offline.** Drop it into the window. Animated Wall finds the sky, the water, the stars, the fire, the
+candles, the lamps and the moon by itself and shows the picture alive about ten seconds later. Turn off what you do not need,
+add rain, snow, stars or fog with one press. No chat, no account, and the picture never leaves your computer.
 
-**From scratch.**
+**From words, or from a picture with a chat.**
 
-1. You describe the wallpaper.
+1. You describe the wallpaper, or give a picture and write what should move in it.
 2. Animated Wall opens your chat in a normal browser window next to it, puts the request in and sends it. ChatGPT, Gemini
    and Claude are supported, any other chat can be added by its address.
 3. When the chat has answered, you press “Copy” in it, or “Download” if it drew a picture. Animated Wall picks the answer

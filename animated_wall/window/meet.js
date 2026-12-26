@@ -5,7 +5,7 @@
 const meet = {
   page: '',                                            // a, b или c. Пусто: знакомство позади
   fresh: false,                                        // оно было только что: внизу ещё видны точки
-  alone: false,                                        // чат пропустили: начнём со своей картинки, она оживает и без него
+  alone: false,                                        // выбрали «Без интернета»: начнём со своей картинки, чат ей не нужен
   picked: '', is: '', why: '',                         // на какой чат нажали и что с ним: open, login, ready, closed, trouble
   found: null,                                         // программы для обоев
 
@@ -33,26 +33,22 @@ const meet = {
         this.fresh = true;
         document.body.classList.remove('meet', 'page-c');
         $('next').className = 'main';
-        show(this.alone ? { ...state, tab: 'own' } : state);
+        show(state);
+        if (this.alone) { turn('own'); }
       });
     }
   },
   back() { this.open(this.page === 'c' ? 'b' : 'a'); },
-  skip() {                                             // чата нет
-    this.alone = true;
-    ask('stop');
-    this.open('c');
-  },
 
   /* --- лист Б --- */
 
   chats() {
     const own = menu.chats.find(c => c.id === 'other'), list = menu.chats.filter(c => c.id !== 'other');
-    $('cards').replaceChildren(...[...list, own || { id: 'other' }].map(c => {
-      const on = c.id === this.picked, card = make('div', { className: 'card', role: 'radio', tabIndex: 0 }, make('b', { textContent: c.name || words.other }));
+    $('cards').replaceChildren(...[...list, own || { id: 'other', name: words.other }, { id: 'alone', name: words.offline }].map(c => {
+      const on = c.id === this.picked, card = make('div', { className: 'card', role: 'radio', tabIndex: 0 }, make('b', { textContent: c.name }));
       card.setAttribute('aria-checked', on);
       if (c.id === 'other' && on) { card.append(this.address(own)); } else {
-        card.append(make('span', { textContent: c.id === 'other' ? words.bAddress : c.id === 'claude' ? words.bPress : words.bFree }));
+        card.append(make('span', { textContent: { other: words.bAddress, claude: words.bPress, alone: words.bAlone }[c.id] || words.bFree }));
       }
       card.onclick = e => { if (e.target.tagName !== 'INPUT') { this.pick(c.id); } };
       card.onkeydown = e => { if (e.target === card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); this.pick(c.id); } };
@@ -60,7 +56,7 @@ const meet = {
     }));
     $('risk').hidden = this.picked !== 'claude';
     const now = menu.chats.find(c => c.id === this.picked);
-    $('enters').hidden = !!this.picked && !now?.sends; // честно: здесь Enter нажимает человек
+    $('enters').hidden = !!now && !now.sends;          // честно: здесь Enter нажимает человек
   },
   address(own) {
     const wrong = this.is === 'wrong';                 // не подошло: пусть поправит, а не вписывает заново
@@ -87,6 +83,12 @@ const meet = {
   async pick(id) {
     const again = id === this.picked;
     this.picked = id;
+    this.alone = id === 'alone';
+    if (this.alone) {                                  // открывать и ждать нечего
+      ask('stop');
+      this.hear({ is: 'ready' });
+      return;
+    }
     if (id === 'other' && (again || !menu.chats.some(c => c.id === id))) {             // адреса ещё нет или его меняют
       ask('stop');
       this.hear({ is: '' });
@@ -98,7 +100,7 @@ const meet = {
     menu.take(await ask('choose', 'chat', id));
     this.start();
   },
-  start() { this.alone = false; this.hear({ is: 'open' }); ask('enter'); },
+  start() { this.hear({ is: 'open' }); ask('enter'); },
   hear({ is, why = '' }) {                             // новость о чате
     Object.assign(this, { is, why });
     clearTimeout(this.timer);
@@ -107,13 +109,12 @@ const meet = {
     if (this.page === 'b') { this.chats(); this.tell(); }
   },
   tell() {
-    const text = { '': this.picked === 'other' ? words.bPaste : words.bPick, open: words.bOpen, login: words.bLogin, late: words.bLogin, ready: menu.chats.find(c => c.id === this.picked)?.model ? words.bModel : words.bReady, closed: words.bClosed }[this.is] || this.why;
+    const text = { '': this.picked === 'other' ? words.bPaste : words.bPick, open: words.bOpen, login: words.bLogin, late: words.bLogin, ready: this.alone ? words.bNoChat : menu.chats.find(c => c.id === this.picked)?.model ? words.bModel : words.bReady, closed: words.bClosed }[this.is] || this.why;
     $('wait').className = this.is;
     $('wait').replaceChildren(...(this.is ? [icon(this.is === 'ready' ? 'check' : ['closed', 'wrong', 'trouble'].includes(this.is) ? 'cross' : 'dots')] : []), text);
     $('next').disabled = !['ready', 'late'].includes(this.is);
     $('next').className = this.is === 'late' ? 'plain' : 'main';
-    $('skip').hidden = !$('next').disabled;
-    $('hint').textContent = $('skip').hidden ? '' : words.bSkip;
+    $('hint').textContent = $('next').disabled ? words.bSkip : '';
   },
 
   /* --- лист В --- */

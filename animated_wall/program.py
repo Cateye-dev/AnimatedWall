@@ -12,7 +12,7 @@ import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import desktop, export, lang, scene, server, wengine, workshop
+from . import desktop, export, lang, scene, server, wengine, wishes, workshop
 from .chats import CHATS, LOCAL, OTHER, address, other, sends
 from .job import Job, Stopped, Trouble
 from .lang import LANGUAGES, tr
@@ -23,6 +23,7 @@ from .receive import IMAGES
 
 HTML = ('.html', '.htm')
 SHOW_IN = ('lively', 'engine')
+TABS = ('chat', 'web', 'own')
 SHOT = 8 * 1024 * 1024                                 # знаков в снимке из окна: больше не бывает
 
 log = logging.getLogger(__name__)
@@ -41,14 +42,17 @@ class Program:
         self.first = first if first and first.lower().endswith(HTML + IMAGES) else None
         self.saved = self.library.open(first) if first and not self.first else None
         self.job = self.thread = None                  # работа, которая идёт прямо сейчас, и её поток
-        self.maker = Maker(self.library, lambda: self.window.beside())
-        self.drafts, self.tab = {'chat': None, 'own': None}, 'chat'                # картинки без движения и какая из них видна
+        self.maker = Maker(self.library, lambda: self.window)
+        self.drafts = {'chat': None, 'own': None}      # картинки, из которых обои ещё не сделали: от чата и своя
+        self.tab = self.library.choices['tab']         # из чего делаем: chat, web или own, как в library.CHOICES
+        self.back = None                               # вернуть то, что человек только что удалил
         self.shows = 0                                 # сколько раз показывали обои: у каждого показа свой адрес
         self.page = ''                                 # адрес нынешнего показа
         self.fell = -1                                 # какой по счёту показ упал в прошлый раз
-        self.window = None                             # minimize(), maximize(), close(), fullscreen(on), show(), beside(), call()
+        self.window = None                             # minimize(), maximize(), close(), fullscreen(on), show(), beside(), join(hwnd), call()
         self.send = lambda text: None                  # отправить странице текст JSON
         self.jobs = queue.Queue()
+        self.library.empty()
         threading.Thread(target=self._work, daemon=True).start()
 
     # --- разговор со страницей ---
@@ -91,7 +95,7 @@ class Program:
         fx = [s.name for s in now.settings if now.own and re.fullmatch(r'fx\d+', s.name)]
         full = len(fx) >= scene.MAX_EFFECTS
 
-        return {'id': saved.id, 'title': saved.title, 'own': now.own, 'glow': now.glow, 'looked': now.looked, 'raw': now.raw,
+        return {'id': saved.id, 'title': saved.title, 'own': now.own, 'local': now.own and not saved.chat, 'glow': now.glow, 'looked': now.looked, 'raw': now.raw,
                 'spares': [] if full else [e['name'] for e in saved.spares().get('effects', [])],
                 'page': self.page, 'cover': picture(now), 'aura': picture(now, 'aura'),
                 'versions': [{'n': v.n, 'cover': picture(v), 'title': v.asked, 'current': v.n == now.n} for v in saved.versions],
@@ -103,9 +107,8 @@ class Program:
     def sketch(self, tab, draft):
         """Листы 2 и 3: картинка на месте, движения ещё нет."""
         self.shows += 1                                # новый адрес: под прежним браузер показал бы прошлую картинку
-        pictures = [{'n': n, 'cover': f'{UI}/draft/{tab}/{n}.jpg?{self.shows}', 'current': n == draft.current}
-                    for n in range(1, draft.count + 1)]
-        return {'picture': pictures[draft.current - 1]['cover'], 'name': draft.name, 'what': draft.what, 'blind': draft.blind,
+        pictures = [{'n': n, 'cover': f'{UI}/draft/{tab}/{n}.jpg?{self.shows}', 'current': n == draft.current} for n in draft.numbers]
+        return {'picture': next(p['cover'] for p in pictures if p['current']), 'name': draft.name, 'what': draft.what, 'blind': draft.blind,
                 'pictures': pictures}
 
     def recent(self):
@@ -145,7 +148,59 @@ class Program:
     @for_page
     def leave(self):
         """Новые обои. Прежние уже сохранены."""
-        self.saved, self.drafts, self.tab = None, {'chat': None, 'own': None}, 'chat'
+        self.saved, self.drafts = None, {'chat': None, 'own': None}
+        return self.sheet()
+
+    @for_page
+    def turn(self, tab):
+        """Человек выбрал, из чего делать обои. В следующий раз начнём с этого же."""
+        if tab in TABS:
+            self.tab = tab
+            self.library.choose(tab=tab)
+
+    @for_page
+    def erase(self, what, which=None):
+        """Удалить обои (wall), все обои (walls), версию (version), все версии, кроме нынешней (versions), вариант картинки
+        (variant) или саму картинку (picture). Последняя версия уходит вместе с обоями, последний вариант вместе с картинкой.
+        Пока человек не занялся другим, это можно вернуть: undo(). gone: что и чьё удалили."""
+        if self.job:
+            return None
+        saved, tab = self.saved, 'chat' if self.tab == 'chat' else 'own'
+        draft, name = self.drafts[tab], ''
+        if what == 'version' and len(saved.versions) == 1:
+            what, which = 'wall', saved.id
+        if what in ('wall', 'walls'):
+            walls = [self.library.open(which)] if what == 'wall' else self.library.recent(None)
+            back, self.saved = self.library.away([w.folder for w in walls]), None
+            left = [w for w in walls if w.folder.exists()]
+            what, name = 'stuck' if left else what, (left or walls)[0].title if walls else ''
+        elif what in ('version', 'versions'):
+            numbers = [v.n for v in saved.versions if (v.n == which if what == 'version' else v.n != saved.current)]
+            back, name = saved.drop(numbers, self.library.away), which
+        elif what == 'variant' and len(draft.numbers) > 1:
+            numbers, current, name = draft.numbers, draft.current, which
+            draft.numbers = [n for n in numbers if n != which]
+            draft.current = current if current != which else draft.numbers[-1]
+
+            def back():
+                draft.numbers, draft.current = numbers, current
+        else:
+            self.drafts[tab], what = None, 'picture'
+
+            def back():
+                self.drafts[tab] = draft
+
+        def undo():
+            back()
+            self.saved = saved
+        self.back = undo
+        return self.sheet() | {'gone': [what, name]}
+
+    @for_page
+    def undo(self):
+        back, self.back = self.back, None
+        if back and not self.job:
+            back()
         return self.sheet()
 
     @for_page
@@ -281,7 +336,8 @@ class Program:
             self.tell('work', news)
             if news['question']:
                 self.window.call()
-        job = self.job = Job(tell)
+        job, self.back = Job(tell), None
+        self.job = job
 
         def run():
             trouble, done, more = '', False, {'at': at}
@@ -292,9 +348,9 @@ class Program:
                     more |= news
                 if isinstance(made, dict):
                     more |= made
-                elif isinstance(made, Draft):
-                    self.saved, self.tab = None, 'own' if made.own else 'chat'
-                    self.drafts[self.tab] = made
+                elif isinstance(made, Draft):          # своя картинка ждёт слов для чата
+                    self.saved, self.tab = None, 'web' if made.own else 'chat'
+                    self.drafts['own' if made.own else 'chat'] = made
                 else:
                     self.saved, self.drafts = made, {'chat': None, 'own': None}
                 done = not isinstance(made, dict)
@@ -316,6 +372,9 @@ class Program:
         """Окно закрыли. Работу останавливаем и ждём, пока она уберёт за собой невидимый браузер и его папку."""
         self.send = lambda text: None
         self.give_up()
+        self.library.empty()
+        if self.maker.talk:
+            self.maker.talk.close()                    # окно чата открывали мы, поэтому и закрываем
 
     @for_page
     def stop(self):
@@ -329,9 +388,9 @@ class Program:
             self.job.again()
 
     @for_page
-    def drop(self, files, what=''):
-        """Человек перетащил файл. Пока ждём ответ, он и может быть ответом. Иначе готовые обои открываем, а картинку
-        оживляем. what: что он написал о своей картинке."""
+    def drop(self, files, what='', way='own'):
+        """Человек перетащил или выбрал файл. Пока ждём ответ, он и может быть ответом. Иначе готовые обои открываем, а
+        картинку оживляем. what: что он о ней написал. way: own сразу и без интернета, web через чат."""
         path = next((Path(f) for f in files if f.lower().endswith(HTML + IMAGES)), None)
         if not path:
             return
@@ -339,6 +398,8 @@ class Program:
             self.job.give(path)
         elif path.suffix.lower() in HTML:
             self.work(lambda job: self.maker.file(job, path))
+        elif way == 'web':
+            self.work(lambda job: self.maker.attach(path, str(what).strip()))
         else:
             self.tab = 'own'
             self.work(lambda job: self.maker.picture(job, path, str(what).strip(), self.placed))
@@ -364,14 +425,14 @@ class Program:
     @for_page
     def variant(self, n):
         draft = self.drafts['chat']
-        if 0 < int(n) <= draft.count:
+        if int(n) in draft.numbers:
             draft.current = int(n)
         return self.sheet()
 
     @for_page
     def animate(self, tab, what):
-        draft, self.tab = self.drafts[tab], tab
-        self.work(lambda job: self.maker.animate(job, draft, str(what).strip()))
+        draft, self.tab = self.drafts['chat' if tab == 'chat' else 'own'], tab
+        self.work(lambda job: self.maker.animate(job, draft, str(what).strip(), tab))
 
     @for_page
     def add(self, name):
@@ -379,6 +440,21 @@ class Program:
         if self.saved and not self.job:
             self.saved.grow(str(name))
         return self.sheet()
+
+    @for_page
+    def tweak(self, what):
+        """«Что изменить?» без интернета: понимаем только простые слова. Сделанное ложится новой версией. rest: в просьбе
+        осталось то, что умеет только чат."""
+        saved, what = self.saved, str(what).strip()
+        if not saved or self.job or not saved.version().own:
+            return self.sheet()
+        steps, rest = wishes.change(what, saved)
+        if steps:
+            self.back = None
+            saved.twin(what)
+            for do, *about in steps:
+                getattr(saved, do)(*about)
+        return self.sheet() | {'tweaked': bool(steps), 'rest': rest}
 
     @for_page
     def mark(self):

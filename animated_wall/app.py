@@ -63,7 +63,7 @@ class Window:
         self.webview, self.program = webview, program
         self.pages = Pages(program.library)
         self.rect = rect or self.usual_place()
-        self.frame = self.form = self.core = None
+        self.frame = self.form = self.core = self.pair = None
         program.window, program.send = self, self.send
         webview.settings['ALLOW_FILE_URLS'] = False
         webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = False
@@ -153,6 +153,7 @@ class Window:
         from System.Drawing import Icon
 
         from .frame import Frame
+        from .pair import Pair
         core = self.core = self.form.webview.CoreWebView2
         s = core.Settings
         s.IsNonClientRegionSupportEnabled = True       # за шапку страницы можно таскать окно
@@ -173,8 +174,9 @@ class Window:
         core.ProcessFailed += self.failed
         self.form.Icon = Icon(str(FOLDER / 'icon.ico'))
         self.frame = Frame(self.form.Handle.ToInt64(), self.changed, self.program.given)
+        self.pair = self.frame.pair = Pair(self.frame, LEAST, self.changed)
         single.mark(self.frame.hwnd, self.program.library.home)
-        self.changed(False, False)
+        self.changed()
         desktop.set_window_bounds(self.frame.hwnd, self.rect)
         core.Navigate(f'{UI}/index.html')
 
@@ -202,13 +204,14 @@ class Window:
             self.restart = True
             self.window.destroy()
 
-    def changed(self, big, full):
-        """Окно развернули или вернули. Полоска сверху, за которую его тянут, нужна только обычному."""
+    def changed(self, *_):
+        """Окно развернули или вернули, одно или вместе с чатом. Полоска сверху, за которую его тянут, нужна только обычному."""
         from System.Windows.Forms import Padding
 
         from .frame import TOP
+        big, full = self.frame.state
         self.form.Padding = Padding(0, 0 if big or full else round(TOP * self.frame.scale()), 0, 0)
-        self.program.tell('window', {'big': big, 'full': full})
+        self.program.tell('window', {'big': big or bool(self.pair and self.pair.big), 'full': full})
 
     # --- разговор ---
 
@@ -227,16 +230,12 @@ class Window:
     # --- просьбы программы ---
 
     def beside(self):
-        """Место для окна чата справа. Наше окно при этом встаёт слева, если загораживает его."""
-        return self.ui(self._beside)
+        """Место для окна чата справа: (x, y, ширина, высота). Наше окно, если надо, подвинется."""
+        return self.ui(self.pair.beside)
 
-    def _beside(self):
-        area = desktop.work_area(self.frame.hwnd)
-        least = LEAST[0] * self.frame.scale() / (area[2] - area[0])
-        ours, chat = browser.side_by_side(area, max(0.6, min(least, 0.75)))
-        if desktop.visible_rect(self.frame.hwnd)[2] > chat[0] + 8:
-            desktop.set_window_bounds(self.frame.hwnd, ours)
-        return chat
+    def join(self, hwnd):
+        """Окно чата открылось: дальше оно и наше двигаются и сворачиваются вместе."""
+        self.ui(lambda: self.pair.join(hwnd))
 
     def show(self):
         self.later(self._show)

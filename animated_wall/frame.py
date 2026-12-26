@@ -11,6 +11,8 @@ from .winapi import WNDPROC, dwmapi, user32
 TOP = 5                       # полоска сверху, за которую окно тянут: остальное закрывает страница
 CORNER = 14
 CAPTION = 0x00C00000 | 0x00040000                      # WS_CAPTION | WS_THICKFRAME
+FRONT, WIDE = 0x8001, 0x8002                            # наши сообщения самим себе: вышли вперёд, Windows нас развернула
+CALM = 0xA117                                           # наш будильник: окна должны были улечься
 
 
 class WINDOWPLACEMENT(ctypes.Structure):
@@ -24,6 +26,7 @@ class Frame:
         запустили ещё раз с этим файлом."""
         self.hwnd, self.changed, self.given = hwnd, changed or (lambda big, full: None), given or (lambda path: None)
         self.full, self.state = False, (False, False)
+        self.pair, self.down = None, False             # окно чата рядом (pair.Pair); свёрнуты ли мы
         self._proc = WNDPROC(self._message)            # держим сами: Windows о нашей функции Python не напомнит
         self._before = user32.SetWindowLongPtrW(hwnd, -4, ctypes.cast(self._proc, ctypes.c_void_p))       # GWLP_WNDPROC
         dark = ctypes.c_int(1)
@@ -52,19 +55,51 @@ class Frame:
             out = self._pass(hwnd, msg, wp, lp)
             if self._rect() != r:                      # WinForms «поправил» размер на полоску заголовка, которой у нас нет
                 user32.SetWindowPos(hwnd, None, r[0], r[1], r[2] - r[0], r[3] - r[1], 0x0004 | 0x0010)
+            elif self.pair:
+                self.pair.moved()
             return out
         if msg == 0x004A:                              # WM_COPYDATA
             path = single.given(lp)
             if path:
                 self.given(path)
                 return 1
+        if msg == 0x0112 and wp & 0xFFF0 in (0xF030, 0xF120) and self.pair and self.pair.side():         # «развернуть»: обоих сразу
+            self.pair.toggle()
+            return 0
         out = self._pass(hwnd, msg, wp, lp)
         if msg == 0x0005 and wp != 1:                  # WM_SIZE, но не «свернули»
             state = bool(user32.IsZoomed(hwnd)), self.full
             if state != self.state:
                 self.state = state
                 self.changed(*state)
+        if self.pair:
+            self._together(hwnd, msg, wp)
         return out
+
+    def _together(self, hwnd, msg, wp):
+        """Что из случившегося с нашим окном касается окна чата."""
+        if msg in (0x0231, 0x0232):                    # WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE
+            self.pair.held(msg == 0x0231)
+        elif msg == 0x0005:
+            down, self.down = self.down, wp == 1
+            if down != self.down:
+                self.pair.folded(self.down)
+            if wp == 2:
+                self.pair.keep()
+                user32.PostMessageW(hwnd, WIDE, 0, 0)
+        elif msg == 0x0006 and wp & 0xFFFF:            # WM_ACTIVATE: порядок окон Windows сменит чуть позже
+            user32.PostMessageW(hwnd, FRONT, 0, 0)
+        elif msg == 0x0113 and wp == CALM:             # WM_TIMER
+            user32.KillTimer(hwnd, CALM)
+            self.pair.check()
+        elif msg == FRONT:
+            self.pair.front()
+        elif msg == WIDE:
+            self.pair.widen()
+
+    def later(self, ms):
+        """Через столько миллисекунд паре окон напомнить: пора взглянуть, где кто. Новая просьба отменяет прежнюю."""
+        user32.SetTimer(self.hwnd, CALM, ms, None)
 
     def _rect(self):
         r = W.RECT()

@@ -98,6 +98,35 @@ class Shelf(Home):
         self.assertNotEqual(a.id, b.id)
         self.assertEqual(len(self.library.recent()), 2)
 
+    def test_removed_can_come_back(self):
+        saved, other = self.dots(), self.dots()
+        saved.add(DOTS, saved.version().settings, COVER, asked='крупнее')
+        saved.add(DOTS, saved.version().settings, COVER, asked='медленнее')
+        saved.pick(2)
+        back = saved.drop([2], self.library.away)
+        self.assertEqual(([v.n for v in saved.versions], saved.current, saved.place(2).exists()), ([1, 3], 1, False))              # показали соседнюю
+        back()
+        again = self.library.open(saved.id)
+        self.assertEqual(([v.n for v in again.versions], again.current, 'aw-settings' in again.html()), ([1, 2, 3], 2, True))
+        with self.assertLogs('animated_wall.library', 'WARNING'):                      # одна папка не поддалась: остальные всё равно убраны
+            back = self.library.away([saved.folder, other.folder, self.library.walls / 'нет такой'])
+        self.assertEqual(self.library.recent(), [])
+        back()
+        self.assertEqual({w.id for w in self.library.recent()}, {saved.id, other.id})
+        self.library.away([other.folder])
+        self.library.away([saved.place(3)])                                            # второе удаление стирает первое насовсем
+        self.assertEqual([p.name for p in (self.home / 'trash').iterdir()], ['0'])
+        self.library.empty()
+        self.assertFalse((self.home / 'trash').exists())
+
+    def test_words_make_a_new_version(self):
+        saved = self.dots()
+        saved.put('speed', 2)
+        saved.twin('медленнее')
+        saved.put('speed', 1.5)
+        self.assertEqual([(v.n, v.asked, v.values) for v in self.library.open(saved.id).versions], [(1, '', {'speed': 2}), (2, 'медленнее', {'speed': 1.5})])
+        self.assertEqual(saved.html(1), saved.html(2))
+
     def test_only_own_folders_open(self):
         saved = self.dots()
         (self.home / 'wall.json').write_text('{}', encoding='utf-8')
@@ -208,6 +237,7 @@ class Asked(Home):
         self.ask('choose', 'home', 'C:/')
         self.ask('choose', 'chat', 'other')                                            # адрес своего чата ещё не вписан
         self.ask('choose', 'language', 'xx')
+        self.ask('turn', 'куда-то')
         self.assertEqual(Library(self.home).choices, CHOICES | {'chat': 'gemini', 'language': 'ru', 'met': True})
         self.assertIsNone(self.ask('site', 'просто слова')['value'])
         self.assertEqual(self.ask('site', 'chat.example.com')['value']['chat'], 'other')
@@ -216,6 +246,8 @@ class Asked(Home):
         self.assertEqual(self.ask('choose', 'chat', 'other')['value']['chat'], 'other')
         self.ask('choose', 'claude_sends', True)
         self.assertIs(Library(self.home).choices['claude_sends'], True)
+        self.ask('turn', 'own')
+        self.assertEqual(Program(Library(self.home)).sheet()['tab'], 'own')            # в следующий раз начнём с того же
 
     def test_one_job_at_a_time_and_stop(self):
         started, runs = threading.Event(), []

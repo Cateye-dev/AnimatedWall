@@ -98,6 +98,13 @@ class Hands:
         self.js(f'const all = (await ask("begin")).recent; show(await ask("open", all.find(x => x.title === {json.dumps(title)}).id))')
         self.wait('preview.ready')
 
+    def click(self, which):
+        """Нажать настоящей мышью в середину: так видно, не закрывает ли кнопку что-нибудь прозрачное."""
+        x, y = self.js(f'const r = document.querySelector({json.dumps(which)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]')
+        for kind in ('mouseMoved', 'mousePressed', 'mouseReleased'):
+            what = json.dumps({'type': kind, 'x': x, 'y': y, **({} if kind == 'mouseMoved' else {'button': 'left', 'clickCount': 1})})
+            self._async(lambda: self.window.core.CallDevToolsProtocolMethodAsync('Input.dispatchMouseEvent', what))
+
     def drop(self, path):
         """Файл роняем так же, как это делает мышь."""
         x, y = self.js('const r = $("screen").getBoundingClientRect(); return [r.left + 50, r.top + 50]')
@@ -109,7 +116,7 @@ class Hands:
 
 def usual(h):
     """Обычная работа: листы, просмотр, ползунки, версии, пауза, окно."""
-    out = {'start': h.js('return [document.body.className, $("next").textContent, document.querySelectorAll("#slots button").length]')}
+    out = {'start': h.js('return [document.body.className, $("next").textContent, document.querySelectorAll("#slots .pick").length]')}
     for title in ('Море точек', 'Проба'):
         h.open(title)
         time.sleep(1)
@@ -134,7 +141,7 @@ def usual(h):
     out['values'] = dict(saved.version().values)
     out['clean'] = h.js('''const field = document.querySelectorAll('.knob [type=text]')[1], before = field.value;
       field.dispatchEvent(new Event('change')); return [before, field.value]''')
-    h.js('document.querySelectorAll("#slots button")[0].click()')
+    h.js('document.querySelectorAll("#slots .pick")[0].click()')
     h.wait('preview.wall.versions[0].current && preview.ready')
     out['picked'] = [saved.current, h.program.saved.current, h.js('return document.querySelector(".knob [type=text]").value')]
     h.js('''window.bands = []; const real = preview.send; preview.send = function (name, value) { if (name === 'audio') { bands.push(value); } real.call(this, name, value); };
@@ -434,7 +441,7 @@ def speaks(h):
                         'speed: document.querySelector(".knob [type=text]")?.value, hint: $("hint").textContent, title: $("title").textContent, export: on("export"), places: $("places").innerText }')
 
     def speak(language):
-        h.js(f'$("chat").click(); [...$("chats").querySelectorAll("[role=menuitemradio]")].find(b => b.textContent === "{language}").click()')
+        h.js(f'$("tongue").firstElementChild.click(); [...$("tongue").querySelectorAll("[role=menuitemradio]")].find(b => b.textContent === "{language}").click()')
         h.wait(f'menu.language === "{"en" if language == "English" else "ru"}"')
     out = {'start': look()}
     speak('English')
@@ -442,7 +449,7 @@ def speaks(h):
     out['start_en'] = look()
     h.open('Море точек')
     h.program.saved.put('speed', 2.5)
-    speak('русский')
+    speak('Русский')
     h.wait('preview.ready && document.querySelector(".knob [type=text]").value === "2,5"')
     out['tune'] = look()
     speak('English')
@@ -451,7 +458,7 @@ def speaks(h):
     Programs(h.program.library.home)
     h.js('$("next").click()')
     h.wait('on("export") && share.found')
-    speak('русский')
+    speak('Русский')
     h.wait('on("export") && share.found')
     out['export'] = look()
     out['told'] = [lang.now, h.program.library.choices['language']]

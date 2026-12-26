@@ -241,18 +241,27 @@ function spares(wall) {                                // под просмот�
 
 /* --- листы --- */
 
-let tab = 'chat', now = {};                            // что выбрано: «С нуля» или «Из своей картинки», и что сейчас на листе
-const texts = { chat: '', own: '' };                   // у каждого начала своё описание
+let tab = 'chat', now = {};                            // из чего делаем: chat из слов, web из картинки через чат, own из неё же без интернета. И что на листе
+const texts = { chat: '', own: '' };                   // у слов и у картинки своё описание
+const side = () => tab === 'chat' ? 'chat' : 'own';
+const draft = () => now.drafts[side()];
 
-function slots(title, items, press) {
+// what: что здесь удаляют крестиком (wall, version, variant), all: что стирает «Очистить»
+function slots(title, items, press, what, all = '') {
   $('strip').querySelector('h2').textContent = title;
   $('slots').replaceChildren(...items.map(x => {
-    const button = make('button', { className: 'slot', title: x.title || '' }, make('img', { src: x.cover, alt: x.title || '', draggable: false }));
+    const button = make('button', { className: 'pick', title: x.title || '' }, make('img', { src: x.cover, alt: x.title || '', draggable: false }));
+    const cross = make('button', { className: 'cross', title: words.erase[what], ariaLabel: words.erase[what] }, icon('cross'));
     if (x.n) { button.append(make('b', { textContent: x.n })); }
     if (x.current) { button.setAttribute('aria-current', true); }
     button.onclick = () => press(x);
-    return button;
+    button.onkeydown = e => { if (e.key === 'Delete') { cross.click(); } };
+    cross.onclick = () => erase(what, x.n || x.id);
+    return make('div', { className: 'slot' }, button, cross);
   }), ...Array.from({ length: Math.max(0, 4 - items.length) }, () => make('span', { className: 'slot' })));
+  $('wipe').hidden = !all;
+  $('wipe').title = all && words.erase[all];
+  $('wipe').onclick = () => erase(all);
   const chosen = $('slots').querySelector('[aria-current]');
   if (chosen) { chosen.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } else { $('slots').scrollLeft = 0; }
   more();
@@ -265,6 +274,15 @@ $('slots').onscroll = more;
 $('slots').onwheel = e => { $('slots').scrollLeft += e.deltaY || e.deltaX; };
 new ResizeObserver(more).observe($('slots'));
 
+// Удаляем сразу и без вопросов, но рядом появляется «Вернуть»
+async function erase(what, which = null) {
+  const state = await ask('erase', what, which);
+  if (!state) { return; }
+  show({ ...state, tab, at: on('export') ? 'export' : '' });
+  hint(words.gone[state.gone[0]].replace('{name}', state.gone[1]));
+  $('undo').hidden = false;
+}
+
 function sheet(name, working = false) {
   document.body.classList.remove('start', 'tune', 'draft', 'asks', 'export', 'first', 'post');
   document.body.classList.add(name);
@@ -272,7 +290,8 @@ function sheet(name, working = false) {
   for (const part of ['tuning', 'export', 'strip', 'begin', 'change', 'chat']) { $(part).inert = working; }
   if (working) { menu.open(false); }
   $('next').disabled = false;
-  $('tip').hidden = true;
+  $('tip').hidden = $('undo').hidden = true;
+  $('screen').title = '';
   dots(-1);
   hint('');
 }
@@ -307,36 +326,42 @@ function show(state) {
 }
 
 function start(which) {                                // лист 1, а с картинкой 2 или 3
-  const draft = now.drafts[which];
   tab = which;
+  const mine = tab !== 'chat', picked = draft();
   preview.shut();
   sound(false);
   sheet('start');
-  document.body.classList.toggle('draft', !!draft);
+  menu.turn(tab === 'own');
+  document.body.classList.toggle('draft', !!picked);
   $('aura').classList.remove('on');
   $('screen').style.removeProperty('--glow');
   $('title').textContent = '';
   later();
-  $('scratch').setAttribute('aria-selected', tab === 'chat');
-  $('picture').setAttribute('aria-selected', tab === 'own');
-  $('what').value = texts[tab] = texts[tab] || (draft ? draft.what : '');
-  $('what').placeholder = tab === 'own' ? words.whatPicture : words.whatScratch;
-  $('empty').querySelector('p').textContent = tab === 'own' ? words.emptyPicture : words.empty;
-  picture(draft && draft.picture, draft && (tab === 'own' ? draft.name : words.downloaded));
-  if (draft && tab === 'chat') {
-    slots(words.variants, draft.pictures, x => { if (!x.current) { ask('variant', x.n).then(show); } });
+  for (const [id, way] of [['scratch', 'chat'], ['picture', 'web'], ['local', 'own']]) { $(id).setAttribute('aria-selected', tab === way); }
+  $('what').value = texts[side()] = texts[side()] || (picked ? picked.what : '');
+  $('what').placeholder = mine ? words.whatPicture : words.whatScratch;
+  $('empty').querySelector('p').textContent = mine ? words.emptyPicture : words.empty;
+  picture(picked && picked.picture, picked && (mine ? picked.name : words.downloaded));
+  $('screen').title = !picked || mine ? words.choose : '';
+  if (picked && !mine) {
+    slots(words.variants, picked.pictures, x => { if (!x.current) { ask('variant', x.n).then(show); } }, 'variant');
   } else {
-    slots(now.recent.length ? words.recent : words.versions, now.recent, x => ask('open', x.id).then(show));
+    slots(now.recent.length ? words.recent : words.versions, now.recent, x => ask('open', x.id).then(show), 'wall', now.recent.length && 'walls');
   }
-  hint(tab === 'own' ? draft ? words.hintOwn : words.hintPicture : draft ? words.hintDraft : words.hintScratch, !!draft && draft.blind && tab === 'own');
-  $('another').hidden = !draft || tab === 'own';
-  $('next').textContent = draft ? words.animate : tab === 'own' ? words.choose : words.create;
-  if (!now.recent.length && !draft) { first(); }
+  const blind = !!picked && picked.blind && tab === 'web';
+  hint(blind ? words.hintOwn : words.starts[tab][picked ? 1 : 0].replace('{name}', menu.name()), blind);
+  $('another').hidden = !picked || mine;
+  $('next').textContent = picked ? words.animate : mine ? words.choose : words.create;
+  if (!now.recent.length && !picked) { first(); }
+}
+function turn(which) {                                 // человек сам выбрал, из чего делать: программа это запомнит
+  ask('turn', which);
+  start(which);
 }
 
 function first() {                                     // лист Г: своих обоев ещё нет, помогаем сделать первые
   if (meet.fresh) { dots(3); }
-  if (tab === 'own') { return; }
+  if (tab !== 'chat') { return; }
   document.body.classList.add('first');
   if (!texts.chat && meet.fresh) { $('what').value = texts.chat = words.ready[0].what; }
   $('strip').querySelector('h2').textContent = words.examples;
@@ -370,6 +395,11 @@ function glow(wall) {                                  // свет обоев в
 function tune(wall, soft = false) {                    // лист 5
   sheet('tune');
   picture('');
+  if (menu.wall !== wall.id + wall.local) {            // эти обои сделаны без чата: и просить дальше можно без него
+    menu.wall = wall.id + wall.local;
+    menu.local = wall.local;
+  }
+  menu.turn(menu.local && wall.own);
   $('another').hidden = true;
   $('title').textContent = wall.title;
   glow(wall);
@@ -385,7 +415,7 @@ function tune(wall, soft = false) {                    // лист 5
   $('knobs').scrollTop = 0;
   slots(words.versions, wall.versions, x => {
     if (!x.current) { ask('pick', x.n).then(state => show({ ...state, at: on('export') ? 'export' : '' })); }
-  });
+  }, 'version', wall.versions.length > 1 && 'versions');
   hint(words.hintReady);
   $('next').textContent = words.export;
   preview.open(wall, soft);
@@ -480,14 +510,14 @@ function choosing(yes) {                               // вместо глав�
 
 function work({ steps, at, hint: name, more: why, question }) {        // лист 4: что программа уже сделала и чего ждёт
   if (!on('work')) {
-    const draft = !now.wall && now.drafts[tab], sharing = on('export');
+    const picked = !now.wall && draft(), sharing = on('export');
     preview.shut();
     sound(false);
     sheet(now.wall ? 'tune' : 'start', true);
     document.body.classList.toggle('export', sharing);
     choosing(false);
     if (!now.wall) { later(); }
-    picture(now.wall ? now.wall.cover : now.seen || draft && draft.picture);
+    picture(now.wall ? now.wall.cover : now.seen || picked && picked.picture);
   }
   $('steps').replaceChildren(...steps.map((step, i) => {
     const how = i < at ? 2 : i === at ? 1 : 0;
@@ -509,7 +539,7 @@ function next() {                                      // главная кно�
   if (on('work')) { ask('again'); return; }
   if (now.wall) { if (on('export')) { share.go(); } else { share.open(); } return; }
   const what = $('what').value.trim();
-  if (now.drafts[tab]) { ask('animate', tab, what); } else if (tab === 'own') { $('file').click(); } else if (what) { ask('create', what, on('first') && example(what)); } else {
+  if (draft()) { ask('animate', tab, what); } else if (tab !== 'chat') { $('file').click(); } else if (what) { ask('create', what, on('first') && example(what)); } else {
     hint(words.hintEmpty);
     $('what').focus();
   }
@@ -519,17 +549,30 @@ function next() {                                      // главная кно�
 
 $('again').onclick = () => ask('leave').then(show);
 $('stop').onclick = () => ask('stop');
-$('scratch').onclick = () => start('chat');
-$('picture').onclick = () => start('own');
+$('undo').onclick = () => ask('undo').then(state => show({ ...state, tab, at: on('export') ? 'export' : '' }));
+$('clear').onclick = () => erase('picture');
+$('scratch').onclick = () => turn('chat');
+$('picture').onclick = () => turn('web');
+$('local').onclick = () => turn('own');
 $('next').onclick = next;
 $('another').onclick = () => ask('another', $('what').value);
 $('back').onclick = () => { if (meet.page) { meet.back(); } else if (on('post')) { post.close(); } else if ($('choice').hidden) { share.close(); } else { choosing(false); share.draw(); } };
-$('skip').onclick = () => meet.skip();
-$('empty').onclick = () => { if (tab === 'own') { $('file').click(); } };
+$('empty').onclick = $('clip').onclick = () => $('file').click();
+$('cover').onclick = () => { if (on('draft') && tab !== 'chat' && !on('work')) { $('file').click(); } };
 $('file').onchange = e => { give(e.target.files); e.target.value = ''; };
-$('what').oninput = () => { texts[tab] = $('what').value; if (on('first')) { tell(); } };
+$('what').oninput = () => { texts[side()] = $('what').value; if (on('first')) { tell(); } };
 $('mark').onclick = () => ask('mark');
-$('send').onclick = () => { if ($('wish').value.trim()) { ask('edit', $('wish').value); } else { $('wish').focus(); } };
+$('send').onclick = () => {
+  const what = $('wish').value.trim();
+  if (!what) { $('wish').focus(); } else if (!menu.local) { ask('edit', what); } else {
+    ask('tweak', what).then(state => {                 // без интернета понимаем только простые слова
+      if (!state.tweaked) { hint(words.plain); return; }
+      show({ ...state, soft: true, at: '' });
+      $('wish').value = '';
+      hint(state.rest ? words.partly : words.tweaked);
+    });
+  }
+};
 // Enter отправляет, новая строка через Shift+Enter: как в самих чатах
 for (const [field, button] of [['what', 'next'], ['wish', 'send']]) {
   $(field).onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $(button).click(); } };
@@ -543,6 +586,7 @@ for (const name of ['minimize', 'maximize', 'close']) { $(name).onclick = () => 
 // Списки в шапке: язык и чат
 const menu = {
   chats: [], chat: '', site: '', languages: [], language: '',
+  local: false, wall: '',                              // работаем без интернета. И для каких обоев это решили
 
   open(on, which = null) {
     for (const box of document.querySelectorAll('.menu')) {
@@ -551,8 +595,13 @@ const menu = {
       box.firstElementChild.setAttribute('aria-expanded', now);
     }
   },
-  item(text, chosen, press) {
-    const button = make('button', { role: 'menuitemradio' }, icon('check'), text);
+  name() { return this.chats.find(c => c.id === this.chat).name; },
+  turn(local) {
+    this.local = local;
+    this.fill();
+  },
+  item(text, chosen, press, more = '') {
+    const button = make('button', { role: 'menuitemradio' }, icon('check'), make('span', { textContent: text }), ...(more ? [make('small', { textContent: more })] : []));
     button.setAttribute('aria-checked', chosen);
     button.onclick = press;
     return button;
@@ -562,31 +611,43 @@ const menu = {
     this.fill();
   },
   fill() {
-    const own = this.chats.find(c => c.id === 'other'), [list, language] = $('chats').querySelectorAll(':scope > div');
-    $('chat').querySelector('span').textContent = words.chat + this.chats.find(c => c.id === this.chat).name;
-    list.replaceChildren(...this.chats.map(c => this.item(c.name, c.id === this.chat, () => {
+    const own = this.chats.find(c => c.id === 'other'), tongue = this.languages.find(l => l[0] === this.language)[1];
+    $('chat').querySelector('span').textContent = this.local ? words.offline : words.chat + this.name();
+    for (const by of document.querySelectorAll('.by')) { by.textContent = words.by.replace('{name}', this.name()); }
+    const alone = this.item(words.offline, this.local, () => this.leave(), words.offlineMore);
+    alone.id = 'alone';
+    alone.disabled = !!now.wall && !now.wall.own;      // обои из кода переделать может только чат
+    $('chats').firstElementChild.replaceChildren(...this.chats.map(c => this.item(c.name, !this.local && c.id === this.chat, () => {
       this.open(false);
-      ask('choose', 'chat', c.id).then(chats => this.take(chats));
-    })), this.address(own));
-    const speech = () => this.languages.map(([id, name]) => this.item(name, id === this.language, () => { this.open(false); speak(id); }));
-    language.replaceChildren(...speech());
-    $('tongue').lastElementChild.replaceChildren(...speech());
-    $('tongue').querySelector('span').textContent = `${words.language}: ${this.languages.find(l => l[0] === this.language)[1]}`;
+      ask('choose', 'chat', c.id).then(chats => { this.take(chats); this.back(); });
+    })), this.address(own), alone);
+    $('tongue').lastElementChild.replaceChildren(...this.languages.map(([id, name]) => this.item(name, id === this.language, () => { this.open(false); speak(id); })));
+    $('tongue').querySelector('span').textContent = tongue;
+    $('tongue').firstElementChild.title = words.language;
+    $('wish').placeholder = this.local ? words.wishPlain : words.wish;
+  },
+  leave() {                                            // «Без интернета»
+    this.open(false);
+    if (now.wall) { this.turn(true); } else { turn('own'); }
+  },
+  back() {                                             // выбрали чат: дальше работает он
+    if (now.wall) { this.turn(false); } else if (on('start') && !on('work')) { if (tab === 'own') { turn('web'); } else { start(tab); } }
   },
   address(own) {                                       // «Другой»: поле для адреса своего чата
-    const button = this.item(own ? words.bAddress : words.other, false, () => {
+    const button = this.item(words.other, false, () => {
       const field = make('input', { type: 'text', value: this.site, placeholder: 'https://', spellcheck: false, autocomplete: 'off', ariaLabel: words.bAddress });
       field.oninput = () => { field.classList.remove('wrong'); field.title = ''; };
       field.onkeydown = e => {
         if (e.key === 'Enter') {
           ask('site', field.value).then(chats => {       // null: на адрес не похоже, false: там никто не отвечает
-            if (chats) { this.open(false); this.take(chats); } else { field.classList.add('wrong'); field.title = chats === false ? words.bSilent : words.bWrong; }
+            if (chats) { this.open(false); this.take(chats); this.back(); } else { field.classList.add('wrong'); field.title = chats === false ? words.bSilent : words.bWrong; }
           });
         }
       };
       button.replaceWith(field);
       field.focus();
-    });
+    }, own ? words.otherAgain : words.otherMore);
+    button.id = 'other';
     return button;
   },
 };
@@ -606,8 +667,10 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { menu.open(false); w
 
 // Файл, который уронили на окно, браузер открыл бы вместо программы
 function give(files) {
-  const what = tab === 'own' && on('start') ? $('what').value : '';                  // что человек успел написать о картинке
-  if (files.length && !meet.page && !on('post')) { link.postMessageWithAdditionalObjects({ id: 0, name: 'drop', args: [what] }, files); }
+  if (!files.length || meet.page || on('post')) { return; }
+  const way = !on('start') ? menu.local ? 'own' : 'web' : tab === 'own' ? 'own' : 'web';
+  if (on('start') && tab === 'chat' && !on('work') && !example(texts.chat)) { texts.own = texts.chat || texts.own; }     // слова уже написаны: они о картинке
+  link.postMessageWithAdditionalObjects({ id: 0, name: 'drop', args: [on('start') ? texts.own : '', way] }, files);
 }
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); give(e.dataTransfer.files); });
@@ -633,7 +696,8 @@ function say_all(language) {                           // все постоян�
   for (const node of document.querySelectorAll('[data-word]')) { node.textContent = words[node.dataset.word]; }
   for (const name of ['minimize', 'maximize', 'close']) { $(name).title = words[name]; }
   $('leave').textContent = words.leave;
-  $('wish').placeholder = words.wish;
+  $('clip').title = $('clip').ariaLabel = words.clip;
+  $('clear').title = $('clear').ariaLabel = words.erase.picture;
   preview.pause(preview.paused);
   menu.fill();
 }

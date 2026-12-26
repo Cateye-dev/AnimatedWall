@@ -4,7 +4,7 @@
 """
 import ctypes
 
-LANGUAGES = {'ru': 'русский', 'en': 'English'}
+LANGUAGES = {'ru': 'Русский', 'en': 'English'}
 now = 'ru'
 
 EN = {

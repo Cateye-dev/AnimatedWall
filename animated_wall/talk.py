@@ -57,9 +57,9 @@ def conversation(chat, url):
 class Talk:
     """Одно окно чата."""
 
-    def __init__(self, chat, place):
-        """place(): место для окна чата, программа перед этим сама встаёт слева."""
-        self.chat, self.place = chat, place
+    def __init__(self, chat, window):
+        """window: окно программы. beside() даёт место для чата рядом, join(hwnd) связывает с ним его окно."""
+        self.chat, self.window = chat, window
         self.sends = False                             # Enter нажимаем сами
         self.hwnd, self.url = None, ''
         self.inside = False                            # человек вошёл в чат: поле ввода в этом окне уже видели
@@ -100,8 +100,9 @@ class Talk:
             raise Trouble(tr('нужен Edge или Chrome: чат открывается в нём'))
         while True:
             job.step('paste', 'open')
-            self.hwnd = browser.open_chat(b, self.chat, self.place(), url or None)
+            self.hwnd = browser.open_chat(b, self.chat, self.window.beside(), url or None)
             if self.hwnd:
+                self.window.join(self.hwnd)
                 break
             job.ask(tr('Окно чата не появилось. Попробовать ещё раз?'))
         self.new, self.url = True, ''

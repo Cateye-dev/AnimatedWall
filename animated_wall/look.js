@@ -431,6 +431,9 @@
     light.beams.forEach(function (b) { add(b); });
     if (light.windows.length) { add({ type: 'twinkle', name: 'Свет в окнах', area: light.windows.sort(function (p, q) { return q.list.length - p.list.length; }).slice(0, 12).map(outline) }); }
     var more = extras(a, b, sky, night, water, glass && glass.ok ? { area: glass.area, except: glass.except } : null, mean);
+    if (!sure.length && !unsure.length && !more.list.length) {   // что это за место, непонятно: пусть решит человек
+      more.list = [{ type: 'rain', name: 'Дождь' }, { type: 'snow', name: 'Снег' }, { type: 'glow', kind: 'dust', name: 'Пылинки', area: [[0, 0], [100, 0], [100, 100], [0, 100]] }];
+    }
     function about(p) { return p && { share: +p.share.toFixed(3), sure: +p.sure.toFixed(3), argue: +p.argue.toFixed(3) }; }
     return { effects: sure.concat(unsure), spares: more.list,
       seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean) },

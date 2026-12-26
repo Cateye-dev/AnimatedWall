@@ -18,6 +18,8 @@
   <symbol id="i-down" viewBox="0 0 20 20"><path d="m5.5 8 4.5 4.5L14.5 8"/></symbol>
   <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.6 3.6 7.4-8"/></symbol>
   <symbol id="i-cross" viewBox="0 0 20 20"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c2.4 2 3.4 4.3 3.4 7s-1 5-3.4 7c-2.4-2-3.4-4.3-3.4-7S7.6 5 10 3z"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 20 20"><path d="m15.8 9.4-5.9 5.9a3.5 3.5 0 0 1-5-5l6.2-6.2a2.3 2.3 0 0 1 3.3 3.3l-6.1 6.1a1.1 1.1 0 0 1-1.6-1.6l5.5-5.5"/></symbol>
   <symbol id="i-hand" viewBox="0 0 24 24"><path d="M5 3v15.6l4.1-3.9 2.7 6.3 3.1-1.3-2.7-6.2h5.7z"/></symbol>
   <symbol id="i-dots" viewBox="0 0 20 20"><path d="M4.5 10v.1M10 10v.1M15.5 10v.1"/></symbol>
   <symbol id="i-later" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5"/></symbol>
@@ -56,7 +58,7 @@
   <button id="again" class="quiet"><svg><use href="#i-plus"/></svg><span data-word="again"></span></button>
   <i></i>
   <div class="menu" id="tongue">
-    <button class="quiet" aria-haspopup="menu" aria-expanded="false"><span></span><svg><use href="#i-down"/></svg></button>
+    <button class="quiet" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-globe"/></svg><span></span></button>
     <div role="menu" hidden></div>
   </div>
   <div class="menu">
@@ -64,8 +66,6 @@
     <div id="chats" role="menu" hidden>
       <div></div>
       <label><input class="claude" type="checkbox"><span data-word="claudeSends"></span><small data-word="claudeRisk"></small></label>
-      <p data-word="language"></p>
-      <div></div>
     </div>
   </div>
   <nav>
@@ -153,6 +153,7 @@
       <img id="cover" alt="" hidden>
       <ol id="steps"></ol>
       <p id="chip" hidden></p>
+      <button id="clear"><svg><use href="#i-cross"/></svg></button>
       <div id="shield"></div>
       <p id="leave"></p>
     </div>
@@ -180,16 +181,20 @@
   </aside>
 
   <section id="strip">
-    <h2></h2>
+    <div><h2></h2><button id="wipe" class="link" data-word="wipe" hidden></button></div>
     <div id="slots"></div>
   </section>
 
   <section id="begin">
     <div class="tabs" role="tablist">
-      <button id="scratch" role="tab" aria-selected="true" data-word="scratch"></button>
-      <button id="picture" role="tab" aria-selected="false" data-word="picture"></button>
+      <button id="scratch" role="tab" aria-selected="true"><b data-word="scratch"></b> <span class="by"></span></button>
+      <button id="picture" role="tab" aria-selected="false"><b data-word="picture"></b> <span class="by"></span></button>
+      <button id="local" role="tab" aria-selected="false"><b data-word="picture"></b> <span data-word="local"></span></button>
     </div>
-    <textarea id="what" spellcheck="false" maxlength="2000"></textarea>
+    <div class="field">
+      <textarea id="what" spellcheck="false" maxlength="2000"></textarea>
+      <button id="clip" class="quiet"><svg><use href="#i-clip"/></svg></button>
+    </div>
   </section>
 
   <section id="change">
@@ -206,10 +211,10 @@
 <footer>
   <p id="hint"></p>
   <span id="dots" hidden></span>
+  <button id="undo" class="plain" data-word="undo" hidden></button>
   <button id="stop" class="plain" data-word="stop"></button>
   <button id="another" class="plain" data-word="another" hidden></button>
   <button id="back" class="plain" data-word="back"></button>
-  <button id="skip" class="plain" data-word="skip"></button>
   <span id="choice" hidden></span>
   <button id="next" class="main"></button>
   <p id="tip" hidden><b data-word="dCount"></b> <span data-word="dTip"></span></p>

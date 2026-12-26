@@ -137,6 +137,13 @@ def set_window_bounds(hwnd, rect):
         user32.SetWindowPos(hwnd, None, x - left, y, w + left + right, h + down, flags)
 
 
+def place(hwnd, rect, more=0):
+    """То же для обычного окна, которое уже на экране, одним движением. rect: (слева, сверху, справа, снизу)."""
+    out, seen = window_rect(hwnd), visible_rect(hwnd)
+    left, top, right, bottom = (r + o - s for r, o, s in zip(rect, out, seen))
+    user32.SetWindowPos(hwnd, None, left, top, right - left, bottom - top, 0x0004 | 0x0010 | more)
+
+
 class FLASHWINFO(ctypes.Structure):
     _fields_ = [('cbSize', W.UINT), ('hwnd', W.HWND), ('dwFlags', W.DWORD), ('uCount', W.UINT), ('dwTimeout', W.DWORD)]
 

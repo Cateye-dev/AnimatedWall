@@ -193,6 +193,39 @@ class Together(Play):
         self.assertEqual((short, whole[2]), ([False, False], True))                    # код целиком нужен, только когда разговора больше нет
         self.assertEqual(out['keys'], ['ctrl+v', 'enter'] * 4)
 
+    def test_both_windows_are_one(self):
+        """Окна программы и чата: одна высота, общий стык, двигаются, сворачиваются и разворачиваются вместе."""
+        out = self.play('together')
+        left, top, right, bottom = out['area']
+        for name in ('start', 'small', 'moved', 'joint', 'chat_moved', 'chat_sized', 'chat_keys', 'filled', 'returned', 'right', 'again'):
+            ours, chat = out[name]
+            self.assertEqual((ours[1], ours[3], ours[2]), (chat[1], chat[3], chat[0]), name)          # верх, низ и стык общие
+        for name in ('start', 'filled'):                                               # весь экран на двоих
+            ours, chat = out[name]
+            self.assertEqual([ours[0], ours[1], chat[2], chat[3]], [left, top, right, bottom], name)
+        self.assertEqual(out['big'], [True, False, True])                              # значок «развернуть» знает о паре
+
+        def box(name):
+            return [out[name][0][0], out[name][0][1], out[name][1][2], out[name][1][3]]
+        a, b = box('small'), box('moved')
+        self.assertEqual([y - x for x, y in zip(a, b)], [40, 20, 40, 20])              # подвинули наше окно: чат рядом, размеры те же
+        self.assertEqual(out['small'][0][2] - a[0], out['moved'][0][2] - b[0])
+        c = box('joint')
+        self.assertEqual((c[0], c[2], c[3] - b[3]), (b[0], b[2], 60))                  # тянули стык: внешние края на месте, низ общий
+        self.assertEqual(out['joint'][0][2] - out['moved'][0][2], -60)
+        d = box('chat_moved')
+        self.assertEqual([y - x for x, y in zip(c, d)], [-30, -30, -30, -30])          # подвинули чат: идём следом мы
+        e = box('chat_sized')
+        self.assertEqual((e[0], e[2] - d[2], e[3] - d[3], out['chat_sized'][0][2] - out['chat_moved'][0][2]), (d[0], 40, 40, 40))
+        self.assertEqual(out['chat_keys'][0][2] - out['chat_sized'][0][2], -30)        # и без мыши
+        self.assertEqual((out['folded'], out['chat_folded']), ([True, True], [True, True]))
+        self.assertEqual((out['back'], out['chat_back']), ([out['before'], [False, False]],) * 2)
+        self.assertEqual(out['order'], [True, True])                                   # второе окно всегда сразу за первым
+        self.assertEqual((out['returned'], out['windows_filled']), (out['before'], [out['filled'], False]))
+        self.assertEqual(out['right'][1][2], right)                                    # чат не остался за краем экрана
+        self.assertEqual((out['alone'], out['gone']), ([False, None, True], True))
+        self.assertEqual(out['again'], out['right'])                                   # чат открыли снова: на том же месте
+
     def test_chat_repairs_its_code(self):
         out = self.play('repair')
         self.assertEqual(out['fixing']['hint'], 'Обои не заработали. Прошу чат исправить.')
@@ -245,14 +278,20 @@ class Together(Play):
 
     def test_own_picture_and_the_chat(self):
         out = self.play('own')
-        self.assertEqual((out['choose']['next'], out['choose']['hint']), ('Выбрать картинку', 'Перетащи картинку в окно или выбери файл. Она оживёт сама, без чата.'))
+        self.assertEqual((out['choose']['next'], out['choose']['hint']), ('Выбрать картинку', 'Выбери картинку. Она оживёт сама, прямо на этом компьютере.'))
+        self.assertEqual(out['choose']['chat'], 'Без интернета')
         self.assertEqual((out['own']['body'], out['own']['title'], out['own']['spares'], out['own']['mark']),
                          ('tune', 'моя картинка', ['Снег'], 'Нашла не всё? Спросить у чата'))
-        self.assertEqual(out['own']['hint'], 'Сама не нашла, что здесь двигать. Нажми «Добавить» или напиши ниже, спрошу у чата.')
+        self.assertEqual(out['own']['hint'], 'Сама не нашла, что здесь двигать. Нажми «Добавить» или спроси у чата.')
         self.assertEqual((out['own_living']['hint'], out['own_marked']), (READY, [True, ['Скорость', 'Вода', 'Снег', 'Сочность', 'Под музыку'], [], 2]))
         self.assertEqual((out['sheet3']['chip'], out['sheet3']['hint']),
                          ('моя картинка.jpg', 'Сама эту картинку оживить не смогла. Напиши, что должно двигаться, и я покажу её чату.'))
         self.assertEqual((out['blind']['hint'], out['blind_asked'], out['drafts']), (READY, [False, True, True], []))
+        self.assertEqual((out['web']['tab'], out['web']['chat'], out['web']['next']), ('web', 'Чат: ChatGPT', 'Выбрать картинку'))
+        self.assertEqual(out['web']['hint'], 'Выбери картинку и напиши, что на ней должно двигаться. ChatGPT найдёт, где это.')
+        put = out['attached']                                                          # картинка ждёт, пока человек сам нажмёт «Оживить»
+        self.assertEqual((put['tab'], put['asked'], put['text'], put['chip'], put['next']), ('web', 2, 'Пусть вода блестит', 'моя картинка.jpg', 'Оживить'))
+        self.assertEqual((out['web_made']['hint'], out['web_made']['asked'], out['web_made']['chat']), (READY, True, 'Чат: ChatGPT'))
 
     def test_own_picture_comes_alive_without_a_chat(self):
         out = self.play('alive')
@@ -260,7 +299,7 @@ class Together(Play):
         self.assertEqual((working['steps'][0][1], working['hint']), ('Смотрю, что на картинке', 'Ищу небо, воду, огонь и свет. Всё происходит на этом компьютере.'))
         self.assertIn('/draft/own/1.jpg', working['cover'])                            # картинку видно за шагами
         self.assertEqual((made['body'], made['hint'], made['wish']),
-                         ('tune', 'Ожило вот что: звёзды, луна, море, снег. Остальное умеет чат: нажми «Отправить».', 'Пусть идёт снег, а кот спит'))
+                         ('tune', 'Ожило вот что: звёзды, луна, море, снег. Остальное умеет только чат: выбери его вверху и нажми «Отправить».', 'Пусть идёт снег, а кот спит'))
         self.assertEqual((out['rows'], out['chat_opened']), ([[name, True, '100%'] for name in ('Звёзды', 'Луна', 'Море', 'Снег')], 0))
         self.assertEqual(out['snapped'], [True, [960, 540], True])
         self.assertLess(out['shown'][1], 0.85 * out['shown'][0])                       # показываем море: остальное темнеет
@@ -279,6 +318,36 @@ class Together(Play):
         rows, looked, versions = out['chat_rows']
         self.assertEqual((rows, looked, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман', 'Дымка')]], False, 2))
 
+
+    def test_offline(self):
+        """Без чата: простые слова, удалить и вернуть."""
+        out = self.play('offline')
+        self.assertEqual(out['opens'], [['chat', 2, 'Чат: ChatGPT'], ['web', 4, 'Чат: ChatGPT'], ['own', 6, 'Без интернета']])      # щелчок по панели и скрепка
+        self.assertEqual((out['draft']['opened'], out['draft']['tab']), (7, 'web'))
+        gone, back = out['cleared'], out['picture_back']
+        self.assertEqual((gone['body'], gone['hint'], gone['undo']), ('start', 'Убрала картинку.', True))
+        self.assertEqual((back['body'], back['undo']), ('start draft', False))
+        made = out['made']
+        self.assertEqual((made['chat'], made['versions'], made['wipe']), ('Без интернета', [[1, '', True]], False))
+        self.assertEqual((out['unknown']['versions'], out['unknown']['wish']), (made['versions'], 'пусть кот бежит'))             # не поняла: ничего не трогаем
+        self.assertIn('понимаю только простое', out['unknown']['hint'])
+        slow, fog = out['slower'], out['fog']
+        self.assertEqual((slow['rows']['Скорость'], slow['rows']['Снег'], slow['wish'], slow['hint']), (0.7, 0.7, '', 'Готово. Прежняя версия осталась рядом.'))
+        self.assertEqual((fog['rows']['Туман'], fog['rows']['Снег'], fog['hint']), (1, 0.7, 'Сделала, что поняла. Остальное умеет только чат: выбери его вверху.'))
+        all_three = [[1, '', False], [2, 'медленнее, снега поменьше', False], [3, 'добавь туман, пусть кот бежит', True]]
+        self.assertEqual(fog['versions'], all_three)
+        self.assertEqual((out['one_less']['versions'], out['one_less']['hint']), ([[1, '', False], [2, 'медленнее, снега поменьше', True]], 'Удалила версию 3.'))
+        self.assertEqual((out['one_back']['versions'], out['one_back']['rows']), (all_three, fog['rows']))
+        self.assertEqual((out['wiped']['versions'], out['wiped']['wipe']), ([all_three[2]], False))
+        self.assertEqual((out['wiped_back']['versions'], out['folders']), (all_three, ['3']))
+        self.assertEqual((out['last']['body'], out['last']['recent']), ('start first' if out['last']['tab'] == 'chat' else 'start', 0))         # последняя версия: удалили и сами обои
+        self.assertEqual((out['last_back']['body'], out['last_back']['versions']), ('tune', [all_three[2]]))
+        self.assertEqual((out['again']['tab'], out['again']['recent'], out['again']['wipe']), ('own', 1, True))         # начинаем с того же, чем пользовались
+        self.assertEqual((out['wall']['recent'], out['wall']['undo'], out['wall_back']['recent']), (0, True, 1))
+        self.assertEqual((out['all']['recent'], out['all']['hint']), (0, 'Удалила из программы все обои.'))
+        self.assertEqual((out['asked'], out['windows']), (0, 0))
+        left = [p.name for p in (Path(self.home) / 'walls').iterdir()]
+        self.assertEqual((left, (Path(self.home) / 'trash').exists()), ([], False))     # программу закрыли: удалённое стёрто
 
     def test_own_model(self):
         out = self.play('model')
@@ -307,8 +376,8 @@ class First(Play):
     def test_without_a_chat(self):
         (self.home / 'settings.json').write_text('{"language": "ru"}', encoding='utf-8')
         out = self.play('alone')
-        self.assertEqual((out['a'], out['c']), (['a', False], ['c', False]))
-        self.assertEqual(out['b'], ['b', True, True, 'Чата нет? Пропусти: своя картинка оживает и без него.'])
+        self.assertEqual(out['b'], ['b', True, 'Чата нет? Выбери «Без интернета», его можно подключить и потом.'])
+        self.assertEqual(out['chosen'], [False, 'Чат не нужен', ''])
         start, made = out['start'], out['made']
         self.assertEqual((start['tab'], start['next'], start['dots']), ('own', 'Выбрать картинку', 3))
         self.assertEqual((made['body'], made['hint']), ('tune', 'Ожило вот что: звёзды, луна, море. Лишнее выключи справа.'))

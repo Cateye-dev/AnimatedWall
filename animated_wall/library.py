@@ -8,11 +8,14 @@
     versions\\1\\index.html     сами обои, рядом их снимок cover.jpg и размытый aura.jpg для окна. У живой картинки ещё
                                markup.json: где что находится, и spares.json: какие движения можно добавить
   draft\\                     картинки, из которых обои ещё не сделали
+  trash\\                     только что удалённое: пока окно открыто, его можно вернуть
 """
 import json
+import logging
 import os
 import re
 import shutil
+import time
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
@@ -20,6 +23,7 @@ from . import check, scene, wall, wengine, workshop
 from .files import folder_name, write_json, write_text
 from .walls import Wall
 
+log = logging.getLogger(__name__)
 HOME = Path(os.environ.get('LOCALAPPDATA', '.')) / 'Animated Wall'
 NAME = re.compile(r'[\w-]+', re.ASCII)                 # имя папки обоев: такие даёт files.folder_name
 COVER = (960, 540)
@@ -28,6 +32,7 @@ CHOICES = {
     'language': '',                # пусто: тот же, что у Windows
     'chat': 'chatgpt', 'other': '',                    # какой чат и адрес своего, если выбран «Другой»
     'claude_sends': False,         # нажимать ли Enter в Claude самим
+    'tab': 'chat',                 # с чего начали в прошлый раз: chat из слов, web из картинки через чат, own из неё же без интернета
     'show_in': ''}                 # где включать обои, когда программы для них запущены обе: lively или engine
 
 
@@ -141,6 +146,10 @@ class Saved:
         found = self.markup('spares')
         return found if found.get('effects') and self.version().own else {}
 
+    def effects(self):
+        """Что движется на нынешней живой картинке, по порядку настроек fx1, fx2…"""
+        return scene.read(self.html())[1] if self.version().own else []
+
     # --- версии ---
 
     def version(self, n=None):
@@ -196,6 +205,30 @@ class Saved:
         write_json(place / 'spares.json', scene.only(spares, rest))
         v.settings, v.raw = settings.items, True
         self.save()
+
+    def twin(self, asked):
+        """Копия нынешней версии: просьбу выполним в ней, а прежняя останется."""
+        old, n = self.version(), max(v.n for v in self.versions) + 1
+        shutil.rmtree(self.place(n), ignore_errors=True)
+        shutil.copytree(self.place(old.n), self.place(n))
+        self.versions.append(replace(old, n=n, asked=asked, raw=True, settings=[replace(s) for s in old.settings], values=dict(old.values)))
+        self.current = n
+        self.save()
+
+    def drop(self, numbers, away):
+        """Удалить версии с этими номерами. away: Library.away. Возвращает функцию, которая вернёт их назад."""
+        versions, current = self.versions, self.current
+        back = away([self.place(n) for n in numbers])
+        self.versions = [v for v in versions if v.n not in numbers]
+        if current in numbers:                         # удалили ту, что на экране: покажем соседнюю
+            self.current = max((v.n for v in self.versions if v.n < current), default=self.versions[0].n)
+        self.save()
+
+        def undo():
+            back()
+            self.versions, self.current = versions, current
+            self.save()
+        return undo
 
     def snap(self, image):
         """Снимок нынешней версии из окна: с движением и с тем, что человек настроил."""
@@ -298,8 +331,35 @@ class Library:
             raise KeyError(f'нет обоев {name}')
         return Saved.read(folder)
 
+    # --- удаление ---
+
+    def away(self, places):
+        """Убрать эти папки с глаз. Возвращает функцию, которая положит их обратно. Прошлое удалённое стираем насовсем."""
+        self.empty()
+        trash, moved = self.home / 'trash', []
+        trash.mkdir(parents=True, exist_ok=True)
+        for n, place in enumerate(places):
+            for wait in (0.1, 0.3, 0.6, 0):            # антивирус или Проводник могут на миг задержать папку
+                try:
+                    os.replace(place, trash / str(n))
+                    moved.append((place, trash / str(n)))
+                    break
+                except OSError:
+                    if not wait or not place.exists():
+                        log.warning('не убирается %s', place, exc_info=True)
+                        break
+                    time.sleep(wait)
+
+        def back():
+            for place, kept in moved:
+                os.replace(kept, place)
+        return back
+
+    def empty(self):
+        shutil.rmtree(self.home / 'trash', ignore_errors=True)
+
     def recent(self, limit=12):
-        """Последние обои, новые первыми. Испорченные пропускаем."""
+        """Последние обои, новые первыми. Испорченные пропускаем. limit=None: все."""
         try:
             places = [p for p in self.walls.iterdir() if NAME.fullmatch(p.name) and (p / 'wall.json').is_file()]
         except OSError:
