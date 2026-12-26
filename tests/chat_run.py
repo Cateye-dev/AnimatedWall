@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from animated_wall import browser, chats, desktop, job, talk
+from animated_wall import browser, chats, desktop, job, making, talk
 from animated_wall.winapi import user32
 
 from .chat_site import Person, Site
@@ -54,6 +54,16 @@ def painted(color):
     out = io.BytesIO()
     image.save(out, 'PNG')
     return {'picture': 'data:image/png;base64,' + base64.b64encode(out.getvalue()).decode()}
+
+
+def markup(text, snow='Снег'):
+    return {'text': json.dumps({'animated-wall': number(text), 'title': 'Озеро', 'effects': [
+        {'type': 'water', 'name': 'Вода', 'area': [[0, 60], [100, 60], [100, 100], [0, 100]]}, {'type': 'snow', 'name': snow}]}, ensure_ascii=False)}
+
+
+def nothing_moves(browser, picture):
+    """Вместо look.see: на нарисованных здесь пятнах двигать нечего."""
+    return {'effects': [], 'spares': [{'type': 'snow', 'name': 'Снег'}], 'seen': {}, 'ms': {}}
 
 
 def begin(h, brain, chat='chatgpt', **choices):
@@ -277,12 +287,8 @@ def claude(h):
 
 @told
 def pictures(h):
-    """Листы 2 и 3: картинка от чата, ещё вариант, «Оживить», правка, перерисовать. Потом своя картинка."""
-    job.LiveCheck = Quick
-
-    def markup(text, snow='Снег'):
-        return {'text': json.dumps({'animated-wall': number(text), 'title': 'Озеро', 'effects': [
-            {'type': 'water', 'name': 'Вода', 'area': [[0, 60], [100, 60], [100, 100], [0, 100]]}, {'type': 'snow', 'name': snow}]}, ensure_ascii=False)}
+    """Лист 2: картинка от чата, ещё вариант, «Оживить», правка, перерисовать."""
+    job.LiveCheck, making.look.see = Quick, nothing_moves
     answers = [lambda t: painted('#335577'), lambda t: painted('#775533'), lambda t: {'text': '{"animated-wall": "%s", "eff' % number(t)}, markup,
                lambda t: markup(t, 'Метель'), lambda t: painted('#557733')]
     site, person = begin(h, lambda text, picture: [answers.pop(0)(text)])
@@ -312,24 +318,92 @@ def pictures(h):
     person.download(6, 'ChatGPT Image (2).png')
     out['redrawn'] = done(h)
     out['asked'] = [[a['text'][:90], bool(a['picture'])] for a in site.asked]
-    out['hints'] = hints(h)
+    return out | {'hints': hints(h)}
 
-    answers.append(markup)
+
+@told
+def own(h):
+    """Своя картинка, на которой программа ничего не нашла, и «Спросить у чата». Потом та, на которую не хватило памяти."""
+    job.LiveCheck, making.look.see = Quick, nothing_moves
+    site, person = begin(h, lambda text, picture: [markup(text)])
     mine = h.program.library.home / 'моя картинка.jpg'
     Image.new('RGB', (1600, 900), '#884422').save(mine)
-    h.js('$("again").click()')
-    h.wait('!document.body.classList.contains("draft")')
     h.js('$("picture").click()')
-    out['choose'] = seen(h)
+    out = {'choose': seen(h)}
     h.drop(mine)
-    h.wait('document.body.classList.contains("draft")')
+    h.wait('now.wall && preview.wall', 30)
+    out['own'] = seen(h) | {'spares': h.js('return now.wall.spares'), 'mark': h.js('return $("mark").checkVisibility() && $("mark").textContent')}
+    h.js('$("mark").click()')
+    person.copy(1)
+    out['own_living'] = done(h)
+    out['own_marked'] = [bool(site.asked[-1]['picture']), [s.text for s in h.program.saved.version().settings], h.js('return now.wall.spares'), len(h.program.saved.versions)]
+
+    def broken(browser, picture):
+        raise making.cdp.CdpError('мало памяти')
+    making.look.see = broken                           # посмотреть самой не вышло: всё делает чат, как в версии 1.0
+    h.js('$("again").click()')
+    h.wait('on("start")')
+    h.drop(mine)
+    h.wait('document.body.classList.contains("draft")', 30)
     out['sheet3'] = seen(h)
     write(h, 'what', 'Пусть идёт снег', 'next')
     person.new_window()
     person.copy(1)
-    out['own_living'] = done(h)
-    out['own_asked'] = [WISH in site.asked[-1]['text'], 'Пусть идёт снег' in site.asked[-1]['text'], bool(site.asked[-1]['picture'])]
+    out['blind'] = done(h)
+    out['blind_asked'] = [WISH in site.asked[-1]['text'], 'Пусть идёт снег' in site.asked[-1]['text'], bool(site.asked[-1]['picture'])]
     return out | {'drafts': [p.name for p in (h.program.library.home / 'draft').iterdir()]}
+
+
+@told
+def alive(h):
+    """Своя картинка оживает сама, без чата: что нашлось, выключить лишнее, добавить своё, снимок. Потом правка через чат."""
+    job.LiveCheck = Quick
+    lake = ROOT / 'tests' / 'samples' / 'lake' / 'background.jpg'
+    given = []
+
+    def brain(text, picture):
+        given.append(json.loads(text.split('возьми прежнюю разметку за основу:')[1].strip().splitlines()[0]))
+        return [{'text': json.dumps({'animated-wall': number(text), 'title': 'Озеро', 'effects': given[-1]['effects'] + [{'type': 'fog', 'name': 'Дымка', 'area': [[0, 50], [100, 50], [100, 80], [0, 80]]}]}, ensure_ascii=False)}]
+    site, person = begin(h, brain)
+    rows = 'return [...document.querySelectorAll(".spot")].map(r => [r.querySelector("label").textContent, r.querySelector("[type=checkbox]").checked, r.querySelector("[type=text]").value])'
+    h.js('$("picture").click()')
+    h.js('$("what").value = "Пусть идёт снег, а кот спит"; $("what").dispatchEvent(new Event("input"))')
+    h.drop(lake)
+    h.wait('on("work") && $("steps").children.length')
+    out = {'working': seen(h) | {'cover': h.js('return $("cover").checkVisibility() && $("cover").src')}}
+    out['made'] = done(h)
+    h.wait('preview.ready', 20)
+    out['rows'], out['chat_opened'] = h.js(rows), len(site.asked) + len(browser.app_windows(browser.BROWSERS['edge']))
+    cover = h.program.saved.place(1) / 'cover.jpg'
+    first = cover.read_bytes()
+    h.wait('!preview.wall.raw', 10)
+    out['snapped'] = [cover.read_bytes() != first, Image.open(cover).size, h.js('return document.querySelector("#slots img").src === preview.wall.cover')]
+    a = h.picture()
+    h.js('preview.send("show", 2)')
+    time.sleep(0.7)
+    b = h.picture()
+    h.js('preview.send("show", -1)')
+    out['shown'] = [sum(p.resize((1, 1)).getpixel((0, 0))) for p in (a, b)]
+    h.js('document.querySelectorAll(".spot [type=checkbox]")[1].click()')
+    time.sleep(0.5)
+    out['off'] = [h.js(rows)[1], dict(h.program.saved.version().values)]
+    h.js('document.querySelectorAll(".spot [type=checkbox]")[1].click()')
+    time.sleep(0.5)
+    out['on'] = [h.js(rows)[1], dict(h.program.saved.version().values)]
+    h.js('document.querySelectorAll(".spot [type=checkbox]")[0].click(); $("spares").firstElementChild.click()')
+    out['spares'] = h.js('return [...$("spares").querySelectorAll("[role=menuitem]")].map(b => b.textContent)')
+    h.js('[...$("spares").querySelectorAll("[role=menuitem]")].find(b => b.textContent === "Туман").click()')
+    h.wait('preview.wall.settings.some(s => s.text === "Туман") && preview.ready', 20)
+    out['added'] = [h.js(rows), h.js('return preview.wall.spares'), len(h.program.saved.versions), h.js('return $("wish").value')]
+    write(h, 'wish', 'Пусть вода мерцает сильнее', 'send')
+    person.copy(1)
+    out['edited'] = done(h)
+    out['given'] = [[e['type'], max(map(len, e.get('area', [[]])))] for e in given[0]['effects']]
+    out['chat_rows'] = [h.js(rows), h.js('return preview.wall.looked'), len(h.program.saved.versions)]
+    old, new = (h.program.saved.place(n) / 'markup.json' for n in (1, 2))
+    old, new = (json.loads(p.read_text(encoding='utf-8'))['effects'] for p in (old, new))
+    out['outline'] = [[len(e['area'][0]) for e in (old[2], new[2])], old[2]['area'] == new[2]['area']]
+    return out
 
 
 @told

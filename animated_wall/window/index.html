@@ -160,6 +160,10 @@
       <button id="sound" class="plain" aria-pressed="false"><svg><use href="#i-sound"/></svg><span data-word="sound"></span></button>
       <button id="pause" class="plain" aria-pressed="false"><svg><use href="#i-pause"/></svg><span></span></button>
       <button id="full" class="plain"><svg><use href="#i-full"/></svg><span data-word="full"></span></button>
+      <div class="menu" id="spares">
+        <button class="plain" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-plus"/></svg><span data-word="add"></span></button>
+        <div role="menu" hidden></div>
+      </div>
     </div>
   </section>
 
@@ -189,7 +193,7 @@
   </section>
 
   <section id="change">
-    <h2 data-word="change"></h2>
+    <h2><span data-word="change"></span><button id="mark" class="link"></button></h2>
     <div>
       <textarea id="wish" spellcheck="false" maxlength="2000"></textarea>
       <button id="send" class="plain" data-word="send"></button>
@@ -205,6 +209,7 @@
   <button id="stop" class="plain" data-word="stop"></button>
   <button id="another" class="plain" data-word="another" hidden></button>
   <button id="back" class="plain" data-word="back"></button>
+  <button id="skip" class="plain" data-word="skip"></button>
   <span id="choice" hidden></span>
   <button id="next" class="main"></button>
   <p id="tip" hidden><b data-word="dCount"></b> <span data-word="dTip"></span></p>

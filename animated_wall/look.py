@@ -1,0 +1,55 @@
+"""Что на картинке движется и где: программа смотрит сама, без чата и без сети.
+
+Смотрит look.js в том же невидимом браузере, где потом подгоняются края. Модель крошечная (19 МБ, 150 видов вещей),
+считает её процессор, видеокарта не нужна. Ответ в том же виде, что разметка от чата, поэтому дальше всё одинаково.
+"""
+import json
+from pathlib import Path
+
+from . import cdp
+from .lang import tr
+
+HERE = Path(__file__).parent
+MODEL = HERE / 'model'                                 # откуда что взято: THIRD-PARTY.md
+KINDS = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream'}
+WAIT = 300                                             # секунд: здесь две-три, на старом ноутбуке намного дольше
+PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/look.js"></script>
+<script>var i = new Image(); i.onload = function () { awLook(i, '/model.onnx').then(function (r) { window.done = r; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = '/background.jpg';</script>'''
+
+
+def see(browser, background):
+    """Что нашлось на картинке. effects: разметка, как от чата, у места, в котором модель не уверена, стоит off. spares:
+    чего на картинке нет, но можно добавить. seen и ms: доли, уверенность и время, для журнала."""
+    files = {f'/{path.name}': (KINDS[path.suffix], path.read_bytes()) for path in (HERE / 'look.js', *MODEL.iterdir()) if path.suffix in KINDS}
+    files['/background.jpg'] = ('image/jpeg', Path(background).read_bytes())
+    files['/index.html'] = ('text/html; charset=utf-8', PAGE.encode('utf-8'))
+    page = cdp.Page(browser, files, 640, 360)
+    try:
+        page.open(timeout=WAIT)
+        page.pump(WAIT, lambda: page.errors or page.js('!!(window.done || window.failed)', WAIT))
+        trouble = page.errors[0]['text'] if page.errors else page.js('window.failed')
+        found = page.js('window.done')
+        if trouble or not found:
+            raise cdp.CdpError(trouble or 'распознавание не ответило')
+    finally:
+        page.close()                                   # вместе со страницей уходит и память, которую заняла модель
+    names = []
+    for e in found['effects'] + found['spares']:
+        name = e['name'] = tr(e['name'])
+        names.append(name)
+        if names.count(name) > 1:                      # две лампы: по подписи у ползунка должно быть видно, какая где
+            e['name'] = f'{name} {names.count(name)}'
+    return found
+
+
+if __name__ == '__main__':                             # python -m animated_wall.look картинка.jpg: посмотреть, что видит программа
+    import sys
+
+    from . import browser as browsers
+    sys.stdout.reconfigure(encoding='utf-8')
+    with cdp.Browser(browsers.find(browsers.BROWSERS['edge']) or browsers.find(browsers.BROWSERS['chrome'])) as b:
+        for path in sys.argv[1:]:
+            found = see(b, path)
+            print(Path(path).name, json.dumps({k: found[k] for k in ('seen', 'ms')}, ensure_ascii=False))
+            print('  ', ', '.join(e['name'] + (' (не уверена)' if e.get('off') else '') for e in found['effects']) or 'двигать нечего',
+                  '| добавить:', ', '.join(e['name'] for e in found['spares']) or 'нечего')

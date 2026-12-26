@@ -1,0 +1,125 @@
+"""Программа сама видит, что на картинке движется, без чата и без сети. Окно с этим проверяет tests/chat_run.py, сценарий alive."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from animated_wall import browser, cdp, check, look, scene, wall, wishes
+from animated_wall.library import Library
+
+EDGE = browser.find(browser.BROWSERS['edge'])
+LAKE = Path(__file__).parent / 'samples' / 'lake' / 'background.jpg'
+SKY, SEA, LAMP = {'type': 'clouds', 'name': 'Небо'}, {'type': 'water', 'name': 'Море', 'off': True}, {'type': 'light', 'name': 'Лампа'}
+SPARES = [{'type': kind, 'name': name} for kind, name in (('rain', 'Дождь'), ('snow', 'Снег'), ('stars', 'Звёзды'), ('fog', 'Туман'), ('glow', 'Светлячки'))]
+
+
+class Wishes(unittest.TestCase):
+    """Что человек написал рядом с картинкой, пока её не оживили."""
+
+    def granted(self, text):
+        """(что двигаем, что выключили, спросить ли ещё и чат)"""
+        effects, spares, more = wishes.grant(text, [SKY, SEA, LAMP], SPARES)
+        self.assertEqual(len(effects) + len(spares), 3 + len(SPARES))                  # ничего не пропало
+        return [e['name'] for e in effects if not e.get('off')], [e['name'] for e in effects if e.get('off')], more
+
+    def test_what_we_can_do_ourselves(self):
+        for text, on, off in (('', ['Небо', 'Лампа'], ['Море']),
+                              ('Пусть идёт снег, а вода чуть блестит.', ['Небо', 'Море', 'Лампа', 'Снег'], []),
+                              ('Let it snow and the water shimmer', ['Небо', 'Море', 'Лампа', 'Снег'], []),
+                              ('без облаков, добавь туман', ['Лампа', 'Туман'], ['Небо', 'Море']),
+                              ('Не надо снега', ['Небо', 'Лампа'], ['Море']),
+                              ('светлячки над травой', ['Небо', 'Лампа', 'Светлячки'], ['Море'])):
+            self.assertEqual(self.granted(text), (on, off, False), text)
+
+    def test_what_only_the_chat_can_do(self):
+        for text, extra in (('за окном снег, кот спит', ['Снег']), ('пусть кошка моргает', []), ('дождь и ветер качает ветки', ['Дождь']),
+                            ('снеговик машет рукой', [])):
+            on, _, more = self.granted(text)
+            self.assertEqual((on, more), (['Небо', 'Лампа', *extra], True), text)
+
+    def test_no_more_places_than_the_engine_has(self):
+        effects, spares, _ = wishes.grant('снег и дождь', [LAMP] * scene.MAX_EFFECTS, SPARES, scene.MAX_EFFECTS)
+        self.assertEqual((len(effects), len(spares)), (scene.MAX_EFFECTS, len(SPARES)))
+
+
+class Outline(unittest.TestCase):
+    """Места нашла программа, а правит их чат: ему хватит короткой обводки, в обоях остаётся точная."""
+
+    def setUp(self):
+        shore = [[x, 60 + (x * 7 % 5) / 10] for x in range(0, 101, 2)]
+        self.full = {'title': 'Берег', 'effects': [{'type': 'clouds', 'name': 'Небо', 'off': True, 'area': [[[0, 0], [100, 0], [100, 40]]]},
+                                                   {'type': 'water', 'name': 'Море', 'area': [[*shore, [100, 100], [0, 100]]], 'except': [[[10, 80], [20, 80], [15, 90]]]}]}
+
+    def test_chat_gets_a_short_one(self):
+        sea, = scene.brief(self.full)['effects']                                       # то, в чём программа не уверена, не называем
+        self.assertLessEqual(len(sea['area'][0]), 12)
+        self.assertEqual((sea['area'][0][0], sea['except']), ([0, 60], [[[10, 80], [20, 80], [15, 90]]]))
+
+    def test_unchanged_place_keeps_the_exact_one(self):
+        answer = scene.brief(self.full)
+        answer['effects'][0]['waves'] = 0.9
+        sea, = scene.sharper(answer, self.full)['effects']
+        self.assertEqual((sea['area'], sea['waves']), (self.full['effects'][1]['area'], 0.9))
+        answer['effects'][0]['area'] = [[[0, 70], [100, 70], [100, 100], [0, 100]]]    # чат место поправил: верим ему
+        self.assertEqual(scene.sharper(answer, self.full)['effects'][0]['area'], answer['effects'][0]['area'])
+        self.assertEqual(scene.sharper({}, self.full), {})                             # ответ оборван
+
+
+@unittest.skipUnless(EDGE, 'нужен Edge')
+class Looking(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.home = Path(folder.name)
+        with cdp.Browser(EDGE) as b:
+            cls.found = look.see(b, LAKE)
+            Image.new('RGB', (1920, 1080), '#777777').save(cls.home / 'grey.jpg')
+            cls.grey = look.see(b, cls.home / 'grey.jpg')
+            pairs = [(m, e) for m in [*cls.found['effects'], *cls.found['spares']] for e in scene.clean({'effects': [m]})[1]]
+            cls.marks, cls.baked = [m for m, _ in pairs], scene.fit(b, [e for _, e in pairs], LAKE)
+
+    def test_finds_what_moves(self):
+        stars, moon, sea = self.found['effects']
+        self.assertEqual([e['name'] for e in self.found['effects']], ['Звёзды', 'Луна', 'Море'])
+        self.assertFalse(any(e.get('off') for e in self.found['effects']))
+        for value, right in zip([*moon['at'], moon['size']], (66, 19.8, 4.5)):
+            self.assertAlmostEqual(value, right, delta=0.7)
+        self.assertGreater(min(y for shape in sea['area'] for _, y in shape), 58)      # горы и лес не поплывут
+        self.assertLess(max(y for shape in stars['area'] for _, y in shape), 55)
+        self.assertEqual([e['name'] for e in self.found['spares']], ['Дождь', 'Снег', 'Туман', 'Светлячки'])
+
+    def test_nothing_to_move(self):
+        self.assertEqual(self.grey['effects'], [])
+        self.assertTrue(self.grey['spares'])                                           # добавить своё всё равно можно
+
+    def test_add_to_a_ready_wallpaper(self):
+        """«Добавить»: движение приходит в готовые обои сразу, края и маски подогнаны заранее."""
+        n, (effects, masks) = len(self.found['effects']), self.baked
+        rest, ours = {'effects': effects, 'marks': self.marks, 'masks': masks}, range(len(self.found['effects']))
+        now = scene.only(rest, ours)
+        html = scene.page('Озеро', now['effects'], now['masks'])
+        _, settings = check.check_text(wall.Answer(html, own=True))
+        saved = Library(self.home).new('Озеро', '7K2M', LAKE)
+        with Image.open(LAKE) as cover:
+            saved.add(html, settings.items, cover, True, markup={'title': 'Озеро', 'effects': self.marks[:n]},
+                      spares=scene.only(rest, range(n, len(effects))), looked=True, raw=True)
+        saved.put('fx3', 0.5)
+        saved.snap(Image.new('RGB', (960, 540), '#aa5500'))
+        self.assertFalse(saved.version().raw)
+        saved.grow('Снег')
+        again = Library(self.home).open(saved.id)                                      # всё это лежит на диске
+        self.assertEqual([s.text for s in again.version().settings if s.name.startswith('fx')], ['Звёзды', 'Луна', 'Море', 'Снег'])
+        self.assertEqual((again.version().values['fx3'], again.version().raw, len(again.versions)), (0.5, True, 1))
+        self.assertEqual([e['name'] for e in again.spares()['effects']], ['Дождь', 'Туман', 'Светлячки'])
+        self.assertEqual([e['type'] for e in again.markup()['effects']], ['stars', 'light', 'water', 'snow'])
+        _, kept, _ = scene.read(again.html())
+        self.assertEqual(json.dumps(kept[:n], sort_keys=True), json.dumps(scene.read(html)[1], sort_keys=True))
+        with self.assertRaises(KeyError):
+            saved.grow('Снег')
+
+
+if __name__ == '__main__':
+    unittest.main()

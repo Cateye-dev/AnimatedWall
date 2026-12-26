@@ -215,9 +215,41 @@ class Together(Play):
         self.assertEqual(out['edited'], ['Озеро', ['Скорость', 'Вода', 'Метель', 'Сочность', 'Под музыку'], 2])
         self.assertEqual((out['redrawn']['chip'], out['redrawn']['text']), ('взяла из «Загрузок»', 'Снег над озером. Добавь кота'))
         self.assertEqual([picture for _, picture in out['asked']], [False, False, True, False, False, False])         # картинку с сеткой шлём один раз
-        self.assertEqual((out['choose']['next'], out['choose']['hint']), ('Выбрать картинку', 'Перетащи картинку в окно или выбери файл.'))
-        self.assertEqual((out['sheet3']['chip'], out['sheet3']['hint']), ('моя картинка.jpg', 'Картинка на месте. Напиши, что должно двигаться.'))
-        self.assertEqual((out['own_living']['hint'], out['own_asked']), (READY, [False, True, True]))
+
+    def test_own_picture_and_the_chat(self):
+        out = self.play('own')
+        self.assertEqual((out['choose']['next'], out['choose']['hint']), ('Выбрать картинку', 'Перетащи картинку в окно или выбери файл. Она оживёт сама, без чата.'))
+        self.assertEqual((out['own']['body'], out['own']['title'], out['own']['spares'], out['own']['mark']),
+                         ('tune', 'моя картинка', ['Снег'], 'Нашла не всё? Спросить у чата'))
+        self.assertEqual(out['own']['hint'], 'Сама не нашла, что здесь двигать. Нажми «Добавить» или напиши ниже, спрошу у чата.')
+        self.assertEqual((out['own_living']['hint'], out['own_marked']), (READY, [True, ['Скорость', 'Вода', 'Снег', 'Сочность', 'Под музыку'], [], 2]))
+        self.assertEqual((out['sheet3']['chip'], out['sheet3']['hint']),
+                         ('моя картинка.jpg', 'Сама эту картинку оживить не смогла. Напиши, что должно двигаться, и я покажу её чату.'))
+        self.assertEqual((out['blind']['hint'], out['blind_asked'], out['drafts']), (READY, [False, True, True], []))
+
+    def test_own_picture_comes_alive_without_a_chat(self):
+        out = self.play('alive')
+        working, made = out['working'], out['made']
+        self.assertEqual((working['steps'][0][1], working['hint']), ('Смотрю, что на картинке', 'Ищу небо, воду, огонь и свет. Всё происходит на этом компьютере.'))
+        self.assertIn('/draft/own/1.jpg', working['cover'])                            # картинку видно за шагами
+        self.assertEqual((made['body'], made['hint'], made['wish']),
+                         ('tune', 'Ожило вот что: звёзды, луна, море, снег. Остальное умеет чат: нажми «Отправить».', 'Пусть идёт снег, а кот спит'))
+        self.assertEqual((out['rows'], out['chat_opened']), ([[name, True, '100%'] for name in ('Звёзды', 'Луна', 'Море', 'Снег')], 0))
+        self.assertEqual(out['snapped'], [True, [960, 540], True])
+        self.assertLess(out['shown'][1], 0.85 * out['shown'][0])                       # показываем море: остальное темнеет
+        self.assertEqual((out['off'][0], out['off'][1].get('fx2')), (['Луна', False, '0%'], 0))
+        self.assertEqual((out['on'][0], out['on'][1].get('fx2', 1)), (['Луна', True, '100%'], 1))
+        rows, spares, versions, wish = out['added']
+        self.assertEqual(out['spares'], ['Дождь', 'Туман', 'Светлячки'])
+        self.assertEqual((rows, spares, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман')]], ['Дождь', 'Светлячки'], 1))
+        self.assertEqual(wish, 'Пусть идёт снег, а кот спит')                          # добавила туман, а непрошенное слово не стёрла
+        self.assertEqual(out['edited']['hint'], READY)
+        self.assertEqual([kind for kind, _ in out['given']], ['stars', 'light', 'water', 'snow', 'fog'])
+        self.assertLessEqual(max(points for _, points in out['given']), 24)            # чату места называем коротко
+        self.assertTrue(out['outline'][1], out['outline'])                             # а обводка в обоях осталась прежней, точной
+        self.assertGreater(out['outline'][0][0], 24)
+        rows, looked, versions = out['chat_rows']
+        self.assertEqual((rows, looked, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман', 'Дымка')]], False, 2))
 
 
 class First(Play):

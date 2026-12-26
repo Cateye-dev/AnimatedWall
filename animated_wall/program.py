@@ -2,13 +2,16 @@
 
 Просьбы выполняются по очереди в одном потоке: ползунок, который двигают быстро, не обгонит сам себя.
 """
+import base64
+import io
 import json
 import logging
 import queue
+import re
 import threading
 from pathlib import Path
 
-from . import desktop, export, lang, wengine, workshop
+from . import desktop, export, lang, scene, wengine, workshop
 from .chats import CHATS, OTHER, address, other, sends
 from .job import Job, Stopped, Trouble
 from .lang import LANGUAGES, tr
@@ -19,6 +22,7 @@ from .receive import IMAGES
 
 HTML = ('.html', '.htm')
 SHOW_IN = ('lively', 'engine')
+SHOT = 8 * 1024 * 1024                                 # знаков в снимке из окна: больше не бывает
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +43,7 @@ class Program:
         self.maker = Maker(self.library, lambda: self.window.beside())
         self.drafts, self.tab = {'chat': None, 'own': None}, 'chat'                # картинки без движения и какая из них видна
         self.shows = 0                                 # сколько раз показывали обои: у каждого показа свой адрес
+        self.page = ''                                 # адрес нынешнего показа
         self.fell = -1                                 # какой по счёту показ упал в прошлый раз
         self.window = None                             # minimize(), maximize(), close(), fullscreen(on), show(), beside(), call()
         self.send = lambda text: None                  # отправить странице текст JSON
@@ -61,7 +66,7 @@ class Program:
                 fn = getattr(self, name, None)
                 if not getattr(fn, 'for_page', False):
                     raise KeyError(f'нет такой просьбы: {name}')
-                answer = {'id': number, 'value': fn(*args, files) if files else fn(*args)}
+                answer = {'id': number, 'value': fn(files, *args) if files else fn(*args)}
             except Exception as e:                     # что бы ни случилось, окно должно жить дальше
                 log.exception('просьба страницы не выполнена')
                 answer = {'id': number, 'error': f'{type(e).__name__}: {e}'}
@@ -79,21 +84,28 @@ class Program:
         now = saved.version()
         self.shows += 1
 
-        def picture(v, name='cover'):
-            return f'{UI}/{saved.id}/{v.n}/{name}.jpg'
+        def picture(v, name='cover'):                  # после снимка из окна адрес тот же, а картинка новая: просим её заново
+            return f'{UI}/{saved.id}/{v.n}/{name}.jpg' + (f'?{self.shows}' if v.looked else '')
+        self.page = f'{WALL.format(self.shows)}/{saved.id}/{now.n}/index.html'
+        fx = [s.name for s in now.settings if now.own and re.fullmatch(r'fx\d+', s.name)]
+        full = len(fx) >= scene.MAX_EFFECTS
 
-        return {'id': saved.id, 'title': saved.title, 'own': now.own, 'glow': now.glow,
-                'page': f'{WALL.format(self.shows)}/{saved.id}/{now.n}/index.html', 'cover': picture(now), 'aura': picture(now, 'aura'),
+        return {'id': saved.id, 'title': saved.title, 'own': now.own, 'glow': now.glow, 'looked': now.looked, 'raw': now.raw,
+                'spares': [] if full else [e['name'] for e in saved.spares().get('effects', [])],
+                'page': self.page, 'cover': picture(now), 'aura': picture(now, 'aura'),
                 'versions': [{'n': v.n, 'cover': picture(v), 'title': v.asked, 'current': v.n == now.n} for v in saved.versions],
                 'settings': [{'name': s.name, 'type': s.type, 'text': s.text, 'min': s.min, 'max': s.max, 'step': s.step,
-                              'now': now.value(s), 'percent': now.own and s.name != 'speed'} for s in now.settings]}
+                              'now': now.value(s), 'percent': now.own and s.name != 'speed',
+                              'place': fx.index(s.name) if s.name in fx else -1,      # какое это место на картинке: его можно выключить и показать
+                              'sure': s.name not in fx or bool(s.value)} for s in now.settings]}
 
     def sketch(self, tab, draft):
         """Листы 2 и 3: картинка на месте, движения ещё нет."""
         self.shows += 1                                # новый адрес: под прежним браузер показал бы прошлую картинку
         pictures = [{'n': n, 'cover': f'{UI}/draft/{tab}/{n}.jpg?{self.shows}', 'current': n == draft.current}
                     for n in range(1, draft.count + 1)]
-        return {'picture': pictures[draft.current - 1]['cover'], 'name': draft.name, 'what': draft.what, 'pictures': pictures}
+        return {'picture': pictures[draft.current - 1]['cover'], 'name': draft.name, 'what': draft.what, 'blind': draft.blind,
+                'pictures': pictures}
 
     def recent(self):
         return [{'id': s.id, 'title': s.title, 'cover': f'{UI}/{s.id}/{s.current}/cover.jpg'} for s in self.library.recent()]
@@ -256,8 +268,8 @@ class Program:
     # --- работа, которая идёт долго ---
 
     def work(self, fn, at=''):
-        """Долгая работа в своём потоке, одна за раз. fn(job) возвращает готовые обои, картинку для них или, если обои
-        остались прежними, словарь для листа. at: на какой лист потом вернуться."""
+        """Долгая работа в своём потоке, одна за раз. fn(job) возвращает готовые обои (можно вместе со словарём для листа),
+        картинку для них или, если обои остались прежними, один словарь. at: на какой лист потом вернуться."""
         if self.job:
             return
 
@@ -271,6 +283,9 @@ class Program:
             trouble, done, more = '', False, {'at': at}
             try:
                 made = fn(job)
+                if isinstance(made, tuple):            # обои и новости о них для листа
+                    made, news = made
+                    more |= news
                 if isinstance(made, dict):
                     more |= made
                 elif isinstance(made, Draft):
@@ -310,9 +325,9 @@ class Program:
             self.job.again()
 
     @for_page
-    def drop(self, files):
+    def drop(self, files, what=''):
         """Человек перетащил файл. Пока ждём ответ, он и может быть ответом. Иначе готовые обои открываем, а картинку
-        берём как фон для новых."""
+        оживляем. what: что он написал о своей картинке."""
         path = next((Path(f) for f in files if f.lower().endswith(HTML + IMAGES)), None)
         if not path:
             return
@@ -321,7 +336,12 @@ class Program:
         elif path.suffix.lower() in HTML:
             self.work(lambda job: self.maker.file(job, path))
         else:
-            self.work(lambda job: self.maker.picture(job, path))
+            self.tab = 'own'
+            self.work(lambda job: self.maker.picture(job, path, str(what).strip(), self.placed))
+
+    def placed(self, draft):
+        """Картинку человека уже можно показать: она видна за шагами, пока программа её рассматривает."""
+        self.tell('picture', self.sketch('own', draft)['picture'])
 
     # --- чат ---
 
@@ -348,6 +368,33 @@ class Program:
     def animate(self, tab, what):
         draft, self.tab = self.drafts[tab], tab
         self.work(lambda job: self.maker.animate(job, draft, str(what).strip()))
+
+    @for_page
+    def add(self, name):
+        """«Добавить» снег, дождь, туман: движение ложится прямо в нынешнюю версию."""
+        if self.saved and not self.job:
+            self.saved.grow(str(name))
+        return self.sheet()
+
+    @for_page
+    def mark(self):
+        """«Спросить у чата», что на этой картинке двигать."""
+        saved = self.saved
+        self.work(lambda job: self.maker.mark(job, saved))
+
+    @for_page
+    def snap(self, page, data):
+        """Снимок живой картинки, которую сейчас показывает окно: с движением и с настройками человека. page: какой это был
+        показ, снимок прошлого не нужен. Возвращает, что поменялось на листе."""
+        saved = self.saved
+        if not saved or not saved.version().own or page != self.page or len(data) > SHOT:
+            return None
+        from PIL import Image
+        with Image.open(io.BytesIO(base64.b64decode(data.partition(',')[2])), formats=['JPEG']) as image:
+            saved.snap(image)
+        self.shows += 1
+        place = f'{UI}/{saved.id}/{saved.current}'
+        return {'cover': f'{place}/cover.jpg?{self.shows}', 'aura': f'{place}/aura.jpg?{self.shows}', 'glow': saved.version().glow, 'raw': False}
 
     @for_page
     def edit(self, what):

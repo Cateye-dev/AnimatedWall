@@ -6,7 +6,7 @@
     wall.json                  название, описание, версии и значения настроек
     background.jpg             фон, если он есть
     versions\\1\\index.html     сами обои, рядом их снимок cover.jpg и размытый aura.jpg для окна. У живой картинки ещё
-                               markup.json: как её разметил чат
+                               markup.json: где что находится, и spares.json: какие движения можно добавить
   draft\\                     картинки, из которых обои ещё не сделали
 """
 import json
@@ -16,7 +16,7 @@ import shutil
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
-from . import scene, wall, wengine, workshop
+from . import check, scene, wall, wengine, workshop
 from .files import folder_name, write_json, write_text
 from .walls import Wall
 
@@ -36,6 +36,8 @@ class Version:
     n: int
     asked: str = ''                # что человек попросил
     own: bool = False              # живая картинка на нашем движке: чужого кода в ней нет
+    looked: bool = False           # что на ней движется, нашла сама программа, а не чат
+    raw: bool = False              # на снимке пока сама картинка, без движения: настоящий снимок пришлёт окно
     settings: list = field(default_factory=list)       # wall.Setting, value это начальное значение
     values: dict = field(default_factory=dict)         # что человек поменял
     glow: str = '#4A3F33'          # главный цвет снимка: им светится окно вокруг просмотра
@@ -70,6 +72,19 @@ def fit(s, value):
     if value is None:
         raise ValueError(f'{s.name}: нужно число')
     return min(max(value, s.min), s.max)
+
+
+def places(settings, own):
+    """По чему узнать ту же настройку в новой версии. У живой картинки ползунки мест пронумерованы, а номера могли
+    сдвинуться, поэтому их узнаём по подписи."""
+    keys, seen = [], {}
+    for s in settings:
+        if own and re.fullmatch(r'fx\d+', s.name):
+            seen[s.text] = seen.get(s.text, 0) + 1
+            keys.append((s.text, seen[s.text]))
+        else:
+            keys.append(s.name)
+    return keys
 
 
 class Saved:
@@ -114,12 +129,17 @@ class Saved:
         html = (self.place(n or self.current) / 'index.html').read_text(encoding='utf-8')
         return scene.fresh(html) if self.version(n).own else html
 
-    def markup(self):
+    def markup(self, name='markup'):
         """Разметка, из которой собрана нынешняя живая картинка: чату для правки. {}: её не сохранили."""
         try:
-            return json.loads((self.place(self.current) / 'markup.json').read_text(encoding='utf-8'))
+            return json.loads((self.place(self.current) / f'{name}.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return {}
+
+    def spares(self):
+        """Что можно добавить в нынешнюю живую картинку: {effects: движения, masks: их маски, marks: они же в разметке}."""
+        found = self.markup('spares')
+        return found if found.get('effects') and self.version().own else {}
 
     # --- версии ---
 
@@ -131,29 +151,57 @@ class Saved:
             raise KeyError(f'нет версии {n}')
         return found
 
-    def add(self, html, settings, cover, own=False, asked='', markup=None):
-        """Новая версия. То, что человек уже настроил, остаётся: правка просит изменить одно, а остальное сохранить."""
+    def add(self, html, settings, cover, own=False, asked='', markup=None, spares=None, **about):
+        """Новая версия. То, что человек уже настроил, остаётся: правка просит изменить одно, а остальное сохранить.
+        about: looked и raw, как в Version."""
         n = max((v.n for v in self.versions), default=0) + 1
         values = {}
         if self.versions:
             old = self.version()
-            for s in settings:
-                was = next((x for x in old.settings if x.name == s.name and x.type == s.type), None)
-                if was and s.name in old.values:
-                    values[s.name] = fit(s, old.values[s.name])
+            before = dict(zip(places(old.settings, old.own), old.settings))
+            for key, s in zip(places(settings, own), settings):
+                was = before.get(key)
+                if was and was.type == s.type and was.name in old.values:
+                    values[s.name] = fit(s, old.values[was.name])
         place = self.place(n)
         shutil.rmtree(place, ignore_errors=True)       # остаток прошлого раза: программу закрыли, пока она писала
         place.mkdir(parents=True)
         write_text(place / 'index.html', html)
         if markup:
             write_json(place / 'markup.json', markup)
-        v = Version(n, asked, own, settings, values)
+        if spares:
+            write_json(place / 'spares.json', spares)
+        v = Version(n, asked, own, settings=settings, values=values, **about)
         if cover:
             v.glow = save_cover(cover, place)
         self.versions.append(v)
         self.current = n
         self.save()
         return v
+
+    def grow(self, name):
+        """Добавить движение из запасных прямо в нынешнюю версию: отдельная ради одного нажатия не нужна."""
+        spares, v = self.spares(), self.version()
+        names = [e['name'] for e in spares.get('effects', [])]
+        title, effects, masks = scene.read(self.html())
+        if name not in names or len(effects) >= scene.MAX_EFFECTS:
+            raise KeyError(f'нечего добавить: {name}')
+        i, rest = names.index(name), [k for k in range(len(names)) if names[k] != name]
+        html = scene.page(title, [*effects, spares['effects'][i]], scene.strip((masks, len(effects), range(len(effects))), (spares['masks'], len(names), [i])))
+        _, settings = check.check_text(wall.Answer(html, own=True))
+        markup, place = self.markup(), self.place(v.n)
+        if markup:
+            write_json(place / 'markup.json', {**markup, 'effects': [*markup['effects'], spares['marks'][i]]})
+        write_text(place / 'index.html', html)
+        write_json(place / 'spares.json', scene.only(spares, rest))
+        v.settings, v.raw = settings.items, True
+        self.save()
+
+    def snap(self, image):
+        """Снимок нынешней версии из окна: с движением и с тем, что человек настроил."""
+        v = self.version()
+        v.glow, v.raw = save_cover(image, self.place(v.n)), False
+        self.save()
 
     def pick(self, n):
         self.current = self.version(n).n

@@ -1,19 +1,27 @@
-"""Как описание, картинка или готовый файл становятся обоями. Каждая функция Maker это одна работа от начала до конца:
-отправить просьбу в чат, дождаться ответа, проверить его, а если он сломан, попросить тот же чат исправить."""
+"""Как описание, картинка или готовый файл становятся обоями. Каждая функция Maker это одна работа от начала до конца.
+
+Картинку программа оживляет сама (alive), без чата и без сети. Через чат: отправить просьбу, дождаться ответа, проверить
+его, а если он сломан, попросить тот же чат исправить."""
+import logging
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import cdp, check, prompts, scene, wall
+from . import cdp, check, look, prompts, scene, wall, wishes
 from .chats import chosen, sends
 from .job import Trouble, checker
 from .lang import tr
 from .live import STILL
 from .talk import Talk, conversation
 
+log = logging.getLogger(__name__)
+
 MAX_FILE = 8 * check.MAX_BYTES                         # больше даже не читаем
 FIXES = 2                                              # сколько раз просим чат исправить
 GIVE_UP = 'чат не справился и после двух исправлений. Опиши обои попроще или возьми другой чат'
+NO_NAME = re.compile(r'(?:(?:whatsapp |generated |chatgpt |gemini )*(?:img|image|dsc|dscn|dcim|pxl|photo|picture|screenshot|wallpaper|download|untitled|'
+                     r'background|безымянный|снимок экрана|снимок|скриншот|изображение|картинка|фото|обои|без имени))?[\W\d_a-fx]*', re.I)      # ничего не говорит
 
 
 @dataclass
@@ -25,6 +33,7 @@ class Draft:
     name: str = ''                                     # как назывался файл: подпись на картинке
     count: int = 0
     current: int = 0
+    blind: bool = False                                # сама программа эту картинку оживить не смогла, остался чат
 
     def place(self, n):
         return self.folder / f'{int(n)}.jpg'
@@ -118,11 +127,63 @@ class Maker:
         saved.add(answer.html, settings.items, cover)
         return saved
 
-    def picture(self, job, path):
-        """Своя картинка: кладём её к себе, дальше человек пишет, что должно двигаться."""
-        draft = Draft(True, self.sketch('own'), name=Path(path).name)
+    def picture(self, job, path, what='', placed=lambda draft: None):
+        """Своя картинка: сразу смотрим, что на ней движется, и оживляем. what: что человек успел о ней написать. placed:
+        картинку уже можно показать. Вернёт (Saved, новости для листа) или Draft, если смотреть не вышло: тогда где что
+        двигать, покажет чат."""
+        draft = Draft(True, self.sketch('own'), what, Path(path).name)
         draft.add(path)
-        return draft
+        placed(draft)
+        return self.alive(job, draft, always=True) or draft
+
+    def alive(self, job, draft, always=False):
+        """Оживить картинку самой, без чата. always: и когда двигать нечего, покажем её и что в неё можно добавить. None: на
+        ней самой ничего не нашлось или посмотреть не вышло, и это сделает чат."""
+        job.plan('look', 'fit', 'show')
+        job.step('look')
+        picture, what = draft.place(draft.current), draft.what
+        try:
+            with cdp.Browser(checker()) as browser:
+                job.hold(browser.proc.kill)
+                found = look.see(browser, picture)
+                log.info('на картинке: %s', found['seen'] | found['ms'])
+                marks, spares, more = wishes.grant(what, found['effects'], found['spares'], scene.MAX_EFFECTS)
+                if not always and all(e.get('off') or e in found['spares'] for e in marks):
+                    return None
+                job.step('fit')
+                pairs = [(m, e) for m in [*marks, *spares] for e in scene.clean({'effects': [m]})[1]]
+                baked, masks = scene.fit(browser, [e for _, e in pairs], picture) if pairs else ([], '')
+        except (cdp.CdpError, OSError) as e:           # мало памяти или браузер упал: чат справится и без нас
+            job.go_on()
+            log.warning('сама не посмотрела: %s', e)
+            draft.blind = True
+            return None
+        finally:
+            job.cut = None
+        job.go_on()
+        marks, n = [m for m, _ in pairs], sum(m not in spares for m, _ in pairs)
+        rest = {'effects': baked, 'marks': marks, 'masks': masks}
+        title = self.title(draft, [m['name'] for m in marks[:n] if not m.get('off')])
+        now = scene.only(rest, range(n))
+        answer = wall.Answer(scene.page(title, now.get('effects', []), now.get('masks', '')), own=True)
+        _, settings = check.check_text(answer)
+        from PIL import Image
+        saved = self.library.new(title, wall.new_number(), picture, description=' '.join(what.split()))
+        with Image.open(picture) as cover:
+            saved.add(answer.html, settings.items, cover, True, markup={'title': title, 'effects': marks[:n]},
+                      spares=scene.only(rest, range(n, len(pairs))), looked=True, raw=True)
+        shutil.rmtree(draft.folder, ignore_errors=True)
+        return saved, {'left': what if more and draft.own else ''}
+
+    @staticmethod
+    def title(draft, names):
+        """Как назвать обои, которые сделала сама программа: по описанию, по имени файла или по тому, что нашлось."""
+        first = re.split(r'(?<=\w)[.!?:;\n]', draft.what.strip(), maxsplit=1)[0]
+        if len(first) > 40:
+            first = first[:41].rsplit(None, 1)[0].rstrip(' ,')
+        stem = ' '.join(re.sub(r'[_\-+.]+', ' ', Path(draft.name).stem).split())
+        found = ', '.join(names[:3])
+        return (first if not draft.own else '') or ('' if NO_NAME.fullmatch(stem) else stem[:60]) or found.capitalize() or tr('Живая картинка')
 
     def create(self, job, what, code=False):
         """С нуля. Чат сам решает: для узора сразу пишет код, для сцены сначала рисует картинку. code: картинка точно не
@@ -150,9 +211,17 @@ class Maker:
         return draft
 
     def animate(self, job, draft, what):
-        """«Оживить»: чат показывает на копии картинки с сеткой, где что находится, двигает её наш движок."""
-        self.plan(job, 'copy', 'fit', 'try', 'show')
+        """«Оживить». Сначала сама, а если на картинке ничего не нашлось, чат показывает на её копии с сеткой, где что
+        находится. Двигает в любом случае наш движок."""
         draft.what = what
+        made = None if draft.blind else self.alive(job, draft)
+        if made:
+            talk = self.same(draft.folder)
+            if talk:                                   # правка потом уйдёт в разговор, где эту картинку рисовали
+                talk.about = made[0].id
+                self.remember(made[0], talk)
+            return made
+        self.plan(job, 'copy', 'fit', 'try', 'show')
         talk = self.same(draft.folder) or self.begin(job)
         picture = draft.place(draft.current)
         grid = scene.grid(picture, draft.folder / 'grid.png')
@@ -166,34 +235,58 @@ class Maker:
 
     def edit(self, job, saved, what):
         """«Что изменить?»: правка в том же разговоре. Его уже нет: рассказываем новому чату, что у нас есть."""
-        own, html, draws = saved.version().own, saved.html(), self.chat.draws
+        own, looked, html, draws = saved.version().own, saved.version().looked, saved.html(), self.chat.draws
         wait = 'both' if own and draws else 'copy'
         self.plan(job, wait, *(['fit', 'try'] if own else ['check']), 'show')
         talk = self.same(saved.id) or self.begin(job, saved.talk if saved.chat == self.chat.id else '')
         talk.about = saved.id
         if own:
-            was = saved.markup()
+            full = saved.markup()
+            was = scene.brief(full) if looked else full
             grid = scene.grid(saved.background, saved.folder / 'grid.png')
 
             def ask(number, new):
-                if new:
+                if new or looked:                      # looked: места нашла сама программа, чат их ещё не видел
                     return prompts.markup_edit_new(what, saved.description, was, number, draws), grid
                 return prompts.markup_edit(what, number, draws), None
-            got = talk.get(job, ask, scene.find, wait)
+            def find(text, number):
+                return scene.sharper(scene.find(text, number), full if looked else {})
+            got = talk.get(job, ask, find, wait)
             if got.picture:                            # для такой правки чат перерисовал саму картинку: это уже новые обои
                 before = saved.description.strip()
                 before += '' if not before or before[-1] in '.!?' else '.'
                 return self.drawn(talk, got.picture, f'{before} {what}'.strip())
             self.plan(job, 'copy', 'fit', 'try', 'show')
-            made = self.good_markup(job, talk, got, ask, saved.background)
+            made = self.good_markup(job, talk, got, ask, saved.background, find)
             grid.unlink(missing_ok=True)
         else:
             def ask(number, new):
                 return (prompts.edit_new(what, html, saved.number, number) if new else prompts.edit(what, number)), None
             made = self.good_code(job, talk, talk.get(job, ask, wall.find_answer), ask, saved.background)
-        saved.add(made.html, made.settings.items, made.cover, own, what, made.markup)
+        saved.add(made.html, made.settings.items, made.cover, own, what, made.markup, self.left(saved, made))
         self.remember(saved, talk)
         return saved
+
+    def mark(self, job, saved):
+        """«Спросить у чата»: он смотрит на картинку вместо программы и показывает всё, что на ней двигалось бы."""
+        self.plan(job, 'copy', 'fit', 'try', 'show')
+        talk = self.same(saved.id) or self.begin(job, saved.talk if saved.chat == self.chat.id else '')
+        talk.about = saved.id
+        grid = scene.grid(saved.background, saved.folder / 'grid.png')
+
+        def ask(number, new):
+            return prompts.markup(saved.description, number), grid
+        made = self.good_markup(job, talk, talk.get(job, ask, scene.find), ask, saved.background)
+        grid.unlink(missing_ok=True)
+        saved.add(made.html, made.settings.items, made.cover, True, tr('Спросить у чата'), made.markup, self.left(saved, made))
+        self.remember(saved, talk)
+        return saved
+
+    @staticmethod
+    def left(saved, made):
+        """Что ещё можно добавить в новую версию: то же, что и в прежнюю, кроме того, что в ней уже есть."""
+        spares, there = saved.spares(), {e.get('type') for e in (made.markup or {}).get('effects', []) if isinstance(e, dict)}
+        return scene.only(spares, [i for i, e in enumerate(spares['marks']) if e['type'] not in there]) if spares and made.markup else None
 
     # --- проверка и починка ---
 
@@ -215,7 +308,7 @@ class Maker:
             got = talk.get(job, lambda number, new: first(number, new) if new else (fix(number), None), wall.find_answer,
                            problem=problem)
 
-    def good_markup(self, job, talk, got, first, background):
+    def good_markup(self, job, talk, got, first, background, find=scene.find):
         """Собрать живую картинку из разметки. Разметка не подошла: сказать об этом чату."""
         for left in range(FIXES, -1, -1):
             title, effects, _ = scene.clean(got.answer)
@@ -237,7 +330,7 @@ class Maker:
             if not left:
                 raise Trouble(tr(GIVE_UP))
             got = talk.get(job, lambda number, new: first(number, new) if new else (prompts.markup_again(problem, number), None),
-                           scene.find, problem=problem)
+                           find, problem=problem)
 
     # --- на диск ---
 

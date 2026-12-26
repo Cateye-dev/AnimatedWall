@@ -5,6 +5,7 @@
 const meet = {
   page: '',                                            // a, b или c. Пусто: знакомство позади
   fresh: false,                                        // оно было только что: внизу ещё видны точки
+  alone: false,                                        // чат пропустили: начнём со своей картинки, она оживает и без него
   picked: '', is: '', why: '',                         // на какой чат нажали и что с ним: open, login, ready, closed, trouble
   found: null,                                         // программы для обоев
 
@@ -18,7 +19,7 @@ const meet = {
   draw() {
     dots('abc'.indexOf(this.page));
     $('hint').classList.remove('trouble');
-    $('hint').textContent = this.page === 'a' ? words.aHint : '';
+    $('hint').textContent = this.page === 'a' ? words.aHint : this.page === 'b' ? words.bSkip : '';
     $('next').disabled = false;
     $('next').className = 'main';
     $('next').textContent = this.page === 'a' ? words.begin : words.onward;
@@ -32,11 +33,16 @@ const meet = {
         this.fresh = true;
         document.body.classList.remove('meet', 'page-c');
         $('next').className = 'main';
-        show(state);
+        show(this.alone ? { ...state, tab: 'own' } : state);
       });
     }
   },
   back() { this.open(this.page === 'c' ? 'b' : 'a'); },
+  skip() {                                             // чата нет
+    this.alone = true;
+    ask('stop');
+    this.open('c');
+  },
 
   /* --- лист Б --- */
 
@@ -84,7 +90,7 @@ const meet = {
     menu.take(await ask('choose', 'chat', id));
     this.start();
   },
-  start() { this.hear({ is: 'open' }); ask('enter'); },
+  start() { this.alone = false; this.hear({ is: 'open' }); ask('enter'); },
   hear({ is, why = '' }) {                             // новость о чате
     Object.assign(this, { is, why });
     clearTimeout(this.timer);
@@ -98,6 +104,8 @@ const meet = {
     $('wait').replaceChildren(...(this.is ? [icon(this.is === 'ready' ? 'check' : ['closed', 'wrong', 'trouble'].includes(this.is) ? 'cross' : 'dots')] : []), text);
     $('next').disabled = !['ready', 'late'].includes(this.is);
     $('next').className = this.is === 'late' ? 'plain' : 'main';
+    $('skip').hidden = !$('next').disabled;
+    $('hint').textContent = $('skip').hidden ? '' : words.bSkip;
   },
 
   /* --- лист В --- */

@@ -1,7 +1,9 @@
-"""Живая картинка: чат размечает, где что находится, а двигает её наш движок engine.js.
+"""Живая картинка: где что находится, размечает сама программа (look.py) или чат, а двигает её наш движок engine.js.
 
 Чужого кода в таких обоях нет совсем: из ответа чата берём только числа, названия и виды движения из своего списка.
 """
+import base64
+import io
 import json
 import math
 import re
@@ -175,7 +177,7 @@ def clean(data):
         for k, (lo, hi) in NUMBERS.items():
             if isinstance(e.get(k), (int, float)) and not isinstance(e[k], bool):
                 out[k] = round(min(max(e[k], lo), hi), 3)
-        for k in ('glass', 'falling'):
+        for k in ('glass', 'falling', 'fresh', 'off'):
             if isinstance(e.get(k), bool):
                 out[k] = e[k]
         d = e.get('dir')
@@ -193,6 +195,61 @@ def clean(data):
     return title, effects[:MAX_EFFECTS], notes
 
 
+# --- короткая разметка: её показываем чату, когда он правит то, что нашла сама программа ---
+
+def corners(points, most=12):
+    """Главные углы обводки, целыми процентами: чату точнее не нужно, а длинная просьба мешает ему думать."""
+    def far(a, b, p):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        return abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / length if length else math.hypot(p[0] - a[0], p[1] - a[1])
+
+    def straight(line, gap):
+        if len(line) < 3:
+            return line
+        n = max(range(1, len(line) - 1), key=lambda i: far(line[0], line[-1], line[i]))
+        return straight(line[:n + 1], gap)[:-1] + straight(line[n:], gap) if far(line[0], line[-1], line[n]) > gap else [line[0], line[-1]]
+    gap = 0.6
+    half = max(range(len(points)), key=lambda i: math.hypot(points[i][0] - points[0][0], points[i][1] - points[0][1]))
+    while True:
+        out = straight(points[:half + 1], gap)[:-1] + straight([*points[half:], points[0]], gap)[:-1]
+        if len(out) <= most or gap > 20:
+            return [[round(x), round(y)] for x, y in out]
+        gap *= 1.4
+
+
+def brief(markup):
+    """Та же разметка в процентах, но короткая. Выключенного в ней нет: про него чат не спрашиваем."""
+    def size(polygon):
+        return (max(p[0] for p in polygon) - min(p[0] for p in polygon)) * (max(p[1] for p in polygon) - min(p[1] for p in polygon))
+    out = []
+    for e in markup.get('effects', []):
+        if e.get('off'):
+            continue
+        e = dict(e)
+        for k, most in (('area', 3), ('except', 4)):
+            shapes = [corners(p) for p in sorted(polygons(e.get(k)), key=size, reverse=True)[:most]]
+            if shapes := [p for p in shapes if len(p) > 2]:
+                e[k] = shapes
+            else:
+                e.pop(k, None)
+        out.append({k: [round(v, 1) for v in x] if k == 'at' else round(x, 1) if k == 'size' else x for k, x in e.items()})
+    return {**markup, 'effects': out}
+
+
+def sharper(answer, was):
+    """Чат вернул место таким, каким мы его назвали: значит, оно прежнее, и наша точная обводка лучше его короткой."""
+    if not isinstance(answer, dict) or not isinstance(answer.get('effects'), list):
+        return answer
+    pairs = list(zip(brief(was)['effects'], (e for e in was.get('effects', []) if not e.get('off'))))
+    effects = []
+    for e in answer['effects']:
+        mine = next((full for short_, full in pairs if isinstance(e, dict) and short_.get('area') and e.get('type') == full['type']
+                     and polygons(e.get('area')) == short_['area']), None)
+        effects.append({**{k: v for k, v in e.items() if k != 'except'}, **{k: mine[k] for k in ('area', 'except') if k in mine}} if mine else e)
+    return {**answer, 'effects': effects}
+
+
 # --- страница обоев ---
 
 def in_page(value):
@@ -205,21 +262,27 @@ def short(v):
 
 
 def bake(exe, effects, background, watch=lambda browser: None):
-    """Подогнать разметку чата под настоящие края на картинке, один раз, в невидимом браузере. Возвращает уточнённые
-    движения и маски для page(). watch(браузер): кто захочет, сможет его прервать."""
+    """Подогнать разметку под настоящие края на картинке, один раз, в невидимом браузере. Возвращает уточнённые движения и
+    маски для page(). watch(браузер): кто захочет, сможет его прервать."""
+    from . import cdp
+    with cdp.Browser(exe) as browser:
+        watch(browser)
+        return fit(browser, effects, background)
+
+
+def fit(browser, effects, background):
+    """То же самое в уже открытом браузере."""
     from . import cdp
     html = f'''<!doctype html><meta charset="utf-8"><script>{SKY.read_text(encoding='utf-8')}{MASKS.read_text(encoding='utf-8')}</script>
 <script>var i = new Image(); i.onload = function () {{ window.done = awFindMasks(i, {in_page(effects)}); }}; i.src = 'background.jpg';</script>'''
     with open(background, 'rb') as f:
         files = {'/index.html': ('text/html; charset=utf-8', html.encode('utf-8')), '/background.jpg': ('image/jpeg', f.read())}
-    with cdp.Browser(exe) as browser:
-        watch(browser)
-        p = cdp.Page(browser, files, 640, 360)
-        p.open()
-        p.pump(180, lambda: p.errors or p.js('!!window.done', 180))      # обычно 3-5 секунд, на старом ноутбуке намного дольше
-        if p.errors:
-            raise cdp.CdpError(p.errors[0]['text'])
-        found = p.js('done')
+    p = cdp.Page(browser, files, 640, 360)
+    p.open()
+    p.pump(180, lambda: p.errors or p.js('!!window.done', 180))          # обычно 3-5 секунд, на старом ноутбуке намного дольше
+    if p.errors:
+        raise cdp.CdpError(p.errors[0]['text'])
+    found = p.js('done')
     better = []
     for e, box, light in zip(effects, found['boxes'], found['lights']):
         e = e | (light or {}) | ({'box': box} if box else {})
@@ -231,10 +294,10 @@ def page(title, effects, masks, picture='background.jpg'):
     """Готовый HTML-файл обоев. effects и masks: то, что вернула bake()."""
     props = {'speed': {'type': 'slider', 'text': tr('Скорость'), 'value': 1, 'min': 0.1, 'max': 3, 'step': 0.1}}
     for i, e in enumerate(effects, 1):
-        props[f'fx{i}'] = {'type': 'slider', 'text': e['name'], 'value': 1, 'min': 0, 'max': 2, 'step': 0.05}
+        props[f'fx{i}'] = {'type': 'slider', 'text': e['name'], 'value': 0 if e.get('off') else 1, 'min': 0, 'max': 2, 'step': 0.05}
     props['juice'] = {'type': 'slider', 'text': tr('Сочность'), 'value': 0.55, 'min': 0, 'max': 1, 'step': 0.05}
     props['music'] = {'type': 'checkbox', 'text': tr('Под музыку'), 'value': True}
-    hidden = ('name', 'area', 'except')                  # обводка дальше не нужна, вместо неё маски
+    hidden = ('name', 'area', 'except', 'off')           # обводка дальше не нужна, вместо неё маски
     scene = {'effects': [{k: v for k, v in e.items() if k not in hidden} for e in effects], 'masks': masks}
     return f'''<!doctype html>
 <html lang="ru">
@@ -256,6 +319,44 @@ var PICTURE = {in_page(picture)}, SCENE = {in_page(scene)};
 </body>
 </html>
 '''
+
+
+def read(html):
+    """Готовая живая картинка обратно по частям: (название, движения с подписями, маски)."""
+    about = json.loads(re.search(r'id="aw-settings">(.*?)</script>', html, re.S)[1])
+    scene = json.JSONDecoder().raw_decode(html, html.index('SCENE = ') + len('SCENE = '))[0]
+    for i, e in enumerate(scene['effects'], 1):
+        setting = about['properties'][f'fx{i}']
+        e['name'] = setting['text']
+        if not setting['value']:
+            e['off'] = True
+    return about['title'], scene['effects'], scene['masks']
+
+
+def strip(*parts):
+    """Полоса масок из строк других полос, строка на движение. parts: (полоса, сколько в ней движений, какие взять)."""
+    from PIL import Image
+    rows = []
+    for masks, count, take in parts:
+        if not count:
+            continue
+        with Image.open(io.BytesIO(base64.b64decode(masks.split(',', 1)[1]))) as image:
+            image = image.convert('RGB')
+        high = image.height // count
+        rows += [image.crop((0, n * high, image.width, (n + 1) * high)) for n in take]
+    out = Image.new('RGB', (rows[0].width, sum(r.height for r in rows)))
+    for n, row in enumerate(rows):
+        out.paste(row, (0, n * row.height))
+    data = io.BytesIO()
+    out.save(data, 'PNG')
+    return 'data:image/png;base64,' + base64.b64encode(data.getvalue()).decode('ascii')
+
+
+def only(spares, take):
+    """Запасные движения, из которых оставили только эти. {}: ничего не осталось."""
+    take = list(take)
+    return {'effects': [spares['effects'][i] for i in take], 'marks': [spares['marks'][i] for i in take],
+            'masks': strip((spares['masks'], len(spares['effects']), take))} if take else {}
 
 
 def fresh(html):

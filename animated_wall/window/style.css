@@ -131,6 +131,8 @@ main {
 #chip { position: absolute; top: 14px; left: 14px; max-width: calc(100% - 28px); overflow: hidden; padding: 5px 13px; border-radius: 99px; background: rgb(12 10 8 / 72%); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 #leave { position: absolute; bottom: 6%; left: 50%; padding: 8px 16px; border-radius: 99px; background: rgb(0 0 0 / 60%); color: #fff; transform: translateX(-50%); opacity: 0; transition: opacity .5s; }
 #tools { display: flex; gap: 8px; margin-top: 12px; }
+#spares > div { top: auto; right: auto; bottom: calc(100% + 7px); left: 0; min-width: 150px; }
+#spares > div button { padding: 0 14px; }
 
 .wide { background: #000; }
 .wide > :not(main), .wide main > :not(#stage), .wide #tools { display: none; }
@@ -154,6 +156,13 @@ aside h2 { flex: none; margin-bottom: 9px; }
 .knob input[type=text]:focus { border-color: var(--accent); outline: none; }
 .knob input[type=text].wrong { border-color: var(--bad); }
 .knob input.hex { width: 77px; }
+.spot input[type=checkbox] { width: 20px; height: 20px; margin: 0 2px 0 0; border-radius: 6px; }
+.spot input[type=checkbox]::before { width: 10px; height: 5px; }
+.spot small { display: none; color: var(--soft); font-size: 12.5px; }
+.spot.off small { display: block; }
+.spot.off > :is(label, input[type=text]) { color: var(--soft); }
+.spot.off input[type=range] { opacity: .55; }
+.spot > label:hover { color: var(--accent); }
 
 input[type=range] { appearance: none; width: 100%; height: 18px; margin: 0; background: none; }
 input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) var(--at), var(--line) var(--at)); }
@@ -217,6 +226,8 @@ textarea:focus { border-color: var(--accent); outline: none; }
 #begin, #change { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 #begin textarea, #change textarea { flex: 1; }
 #change { gap: 9px; }
+#change h2 { display: flex; justify-content: space-between; }
+#mark { font-weight: 400; font-size: 13px; }
 #change > div { flex: 1; display: flex; align-items: flex-start; gap: 10px; min-height: 0; }
 #change textarea { height: 100%; }
 #send { flex: none; height: 48px; border-radius: 12px; }
@@ -249,7 +260,7 @@ footer .plain { height: 46px; padding: 0 24px; border-radius: 12px; font-size: 1
 .meet #meet { flex: 1; display: flex; min-height: 0; padding: clamp(18px, 5vh, 46px) var(--beside) clamp(14px, 3vh, 30px); overflow: hidden auto; }
 .meet main, .post main, body:not(.post) #post, .meet #again, .meet #title, .meet .menu:not(#tongue), body:not(.meet) #tongue { display: none; }
 .meet #back, .post #back { display: inline-flex; }
-.page-a #back { display: none; }
+.page-a #back, body:not(.page-b) #skip { display: none; }
 #meet > div { display: none; flex: 1; flex-direction: column; gap: clamp(14px, 3vh, 26px); min-width: 0; min-height: min-content; }
 .page-b #meet, .page-c #meet { padding-top: clamp(18px, (100vh - 560px) / 3, 200px); }       /* заголовок и чаты не прыгают, что бы ни появилось ниже */
 .page-a .a, .page-b .b, .page-c .c { display: flex !important; }

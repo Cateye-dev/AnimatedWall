@@ -39,8 +39,12 @@ link.addEventListener('message', ({ data }) => {
 const preview = {
   wall: null, frame: null, ready: false, paused: false,
 
-  open(wall) {
+  // soft: в те же обои добавили движение. Прежние видны, пока новые не готовы, и просмотр не моргает
+  open(wall, soft = false) {
+    const old = soft && this.ready ? this.frame : null;
+    if (old) { this.frame = null; }
     this.shut();
+    this.old = old;
     this.wall = wall;
     $('cover').src = wall.cover;
     $('cover').hidden = false;
@@ -52,8 +56,8 @@ const preview = {
     this.fit();
   },
   shut() {
-    if (this.frame) { this.frame.remove(); }
-    this.wall = this.frame = null;
+    for (const frame of [this.frame, this.old]) { if (frame) { frame.remove(); } }
+    this.wall = this.frame = this.old = null;
     this.ready = false;
     $('cover').hidden = true;
   },
@@ -71,13 +75,30 @@ const preview = {
     Object.assign(this.frame.style, { width: screen.width + 'px', height: box.clientHeight / k + 'px', zoom: k });
   },
   hear(e) {
-    if (!this.frame || e.source !== this.frame.contentWindow || e.data !== 'ready') { return; }
+    if (!this.frame || e.source !== this.frame.contentWindow) { return; }
+    if (Array.isArray(e.data) && e.data[0] === 'shot' && this.wall.own && this.shot) { this.shot(String(e.data[1])); }
+    if (e.data !== 'ready') { return; }
     this.ready = true;
     for (const s of this.wall.settings) { this.send('property', s.name, s.now); }
     this.play(true);
     if (this.paused) { this.rest(); }
-    const frame = this.frame;
+    const { frame, wall } = this;
     setTimeout(() => frame.classList.add('seen'), 250);
+    setTimeout(() => { if (this.frame === frame && this.old) { this.old.remove(); this.old = null; } }, 800);
+    if (wall.raw) { setTimeout(() => { if (this.frame === frame) { this.shoot(); } }, 1500); }
+  },
+  // Снимок с движением и с тем, что настроил человек: он станет обложкой обоев
+  async shoot() {
+    const { wall, frame } = this;
+    if (!this.ready || !wall.own) { return; }
+    const shot = await new Promise(done => { this.shot = done; this.send('shot'); setTimeout(done, 800, ''); });
+    if (this.frame !== frame || !shot) { return; }
+    const got = await ask('snap', wall.page, shot);
+    if (!got || now.wall !== wall) { return; }
+    Object.assign(wall, got);
+    glow(wall);
+    const mine = $('slots').querySelector('[aria-current] img');
+    if (mine) { mine.src = wall.cover; }
   },
   play(on) { this.send('playback', JSON.stringify({ IsPaused: !on })); },
   // Настройку меняют на паузе: обои оживают, пока двигают ползунок, иначе перемену не увидеть
@@ -118,6 +139,22 @@ function wide(on) {
 
 /* --- настройки --- */
 
+// Место на картинке: небо, вода, лампа. Его выключают одним нажатием, а под мышкой на подписи оно подсвечивается
+function spot(s, row, label, show) {
+  const box = make('input', { type: 'checkbox', id: 'spot-' + s.name });
+  label.htmlFor = box.id;
+  label.onpointerenter = () => preview.send('show', s.place);
+  label.onpointerleave = () => preview.send('show', -1);
+  if (!s.sure) { label.append(make('small', { textContent: words.unsure })); }
+  row.classList.add('spot');
+  row.prepend(box);
+  box.onchange = () => {
+    if (!box.checked) { s.last = s.now; }
+    show(box.checked ? s.last || 1 : 0);
+  };
+  return value => { box.checked = value > 0; row.classList.toggle('off', !value); };
+}
+
 const say = (s, value) => s.percent ? +(value * 100).toFixed(1) + '%' : String(+value.toFixed(4)).replace('.', words.comma).replace('-', '\u2212');
 const number = text => /\d/.test(text) ? Number(text.replace(/[\s%\u00a0]/g, '').replace(',', '.').replace('\u2212', '-')) : NaN;
 
@@ -146,12 +183,19 @@ function knob(s) {
   const write = s.type === 'color' ? value => value : value => say(s, value);
   const other = s.type === 'color' ? make('input', { type: 'color', title: s.text, ariaLabel: s.text })
     : make('input', { type: 'range', min: s.min, max: s.max, step: s.step, ariaLabel: s.text });
+  let lit = () => {};
   const show = value => {
     other.value = value;
     other.style.setProperty('--at', (value - s.min) / (s.max - s.min) * 100 + '%');
+    lit(value);
   };
-  show(s.now);
   field.value = write(s.now);
+
+  const row = make('div', { className: 'knob' }, label, ...(s.type === 'color' ? [other, field] : [field, other]));
+  if (s.place >= 0) {
+    lit = spot(s, row, label, value => { show(value); field.value = write(value); change(value, 0); hint(words.hintReady); });
+  }
+  show(s.now);
 
   other.oninput = () => {
     const value = s.type === 'color' ? other.value.toUpperCase() : Number(other.value);
@@ -178,11 +222,21 @@ function knob(s) {
       change(value, 250);
     }
   };
-  if (s.type === 'color') {
-    field.className = 'hex';
-    return make('div', { className: 'knob' }, label, other, field);
-  }
-  return make('div', { className: 'knob' }, label, field, other);
+  if (s.type === 'color') { field.className = 'hex'; }
+  return row;
+}
+
+function spares(wall) {                                // под просмотром: что ещё можно добавить
+  $('spares').hidden = !wall.spares.length;
+  $('spares').lastElementChild.replaceChildren(...wall.spares.map(name => {
+    const button = make('button', { role: 'menuitem', textContent: name });
+    button.onclick = async () => {
+      menu.open(false);
+      show({ ...await ask('add', name), soft: true });
+      [...$('knobs').querySelectorAll('.spot')].pop()?.scrollIntoView({ block: 'nearest' });
+    };
+    return button;
+  }));
 }
 
 /* --- листы --- */
@@ -246,7 +300,8 @@ function show(state) {
     $('wish').value = '';
     if (state.wall) { texts.chat = texts.own = ''; }
   }
-  if (state.wall) { tune(state.wall); } else { start(state.tab); }
+  if (state.wall) { tune(state.wall, state.soft); } else { start(state.tab); }
+  if (state.done && state.wall && state.wall.looked) { found(state.wall, state.left); }
   if (state.wall && state.at === 'export') { share.open(state.exported); }
   if (state.trouble) { failed(state.trouble); }
 }
@@ -273,7 +328,7 @@ function start(which) {                                // лист 1, а с ка
   } else {
     slots(now.recent.length ? words.recent : words.versions, now.recent, x => ask('open', x.id).then(show));
   }
-  hint(tab === 'own' ? draft ? words.hintOwn : words.hintPicture : draft ? words.hintDraft : words.hintScratch);
+  hint(tab === 'own' ? draft ? words.hintOwn : words.hintPicture : draft ? words.hintDraft : words.hintScratch, !!draft && draft.blind && tab === 'own');
   $('another').hidden = !draft || tab === 'own';
   $('next').textContent = draft ? words.animate : tab === 'own' ? words.choose : words.create;
   if (!now.recent.length && !draft) { first(); }
@@ -300,16 +355,30 @@ function tell() {                                      // какой приме�
   $('tip').hidden = !what;
 }
 
-function tune(wall) {                                  // лист 5
+// Программа сама посмотрела картинку: говорим, что ожило. left: слова человека, с которыми справится только чат
+function found(wall, left) {
+  const spots = wall.settings.filter(s => s.place >= 0), alive = spots.filter(s => s.now > 0).map(s => s.text.toLowerCase());
+  if (left) { $('wish').value = left; }
+  hint(alive.length ? words.alive.replace('{list}', alive.join(', ')) + ' ' + (left ? words.aliveLeft : words.aliveOff) : spots.length ? words.doubt : words.nothing);
+}
+
+function glow(wall) {                                  // свет обоев вокруг просмотра
+  $('aura').style.backgroundImage = `url(${wall.aura})`;
+  $('screen').style.setProperty('--glow', wall.glow);
+}
+
+function tune(wall, soft = false) {                    // лист 5
   sheet('tune');
   picture('');
   $('another').hidden = true;
   $('title').textContent = wall.title;
-  $('aura').style.backgroundImage = `url(${wall.aura})`;
+  glow(wall);
   $('aura').classList.add('on');
-  $('screen').style.setProperty('--glow', wall.glow);
   $('knobs').className = '';
   $('knobs').replaceChildren(...wall.settings.map(knob));
+  spares(wall);
+  $('mark').hidden = !wall.looked;
+  $('mark').textContent = words.askChat;
   // Поля для чисел одной ширины: такой, чтобы влезло самое длинное число
   const sliders = wall.settings.filter(s => s.type === 'slider');
   $('knobs').style.setProperty('--signs', Math.max(4, ...sliders.flatMap(s => [s.min, s.max, s.now, s.min + s.step].map(v => say(s, v).length))));
@@ -319,7 +388,7 @@ function tune(wall) {                                  // лист 5
   });
   hint(words.hintReady);
   $('next').textContent = words.export;
-  preview.open(wall);
+  preview.open(wall, soft);
 }
 
 /* --- лист 6: какие программы для обоев есть на этом компьютере --- */
@@ -390,6 +459,8 @@ const share = {
   // Главная кнопка: положить в отмеченные программы. Где включать, если непонятно, спрашиваем один раз
   async go() {
     if (this.result && this.result.shown) { ask('look'); return; }
+    $('next').disabled = true;                         // пока снимаем обложку, второе нажатие лишнее
+    await preview.shoot();                             // обложка в программе для обоев будет такой, какими обои стали сейчас
     const chosen = this.found.places.filter(p => !this.off.has(p.id)), ids = chosen.map(p => p.id);
     if (!this.found.choice || this.found.on || chosen.length < 2) { ask('export', ids); return; }
     hint(words.whichTurn);
@@ -415,7 +486,7 @@ function work({ steps, at, hint: name, more: why, question }) {        // лис
     document.body.classList.toggle('export', sharing);
     choosing(false);
     if (!now.wall) { later(); }
-    picture(now.wall ? now.wall.cover : draft && draft.picture);
+    picture(now.wall ? now.wall.cover : now.seen || draft && draft.picture);
   }
   $('steps').replaceChildren(...steps.map((step, i) => {
     const how = i < at ? 2 : i === at ? 1 : 0;
@@ -452,9 +523,11 @@ $('picture').onclick = () => start('own');
 $('next').onclick = next;
 $('another').onclick = () => ask('another', $('what').value);
 $('back').onclick = () => { if (meet.page) { meet.back(); } else if (on('post')) { post.close(); } else if ($('choice').hidden) { share.close(); } else { choosing(false); share.draw(); } };
+$('skip').onclick = () => meet.skip();
 $('empty').onclick = () => { if (tab === 'own') { $('file').click(); } };
 $('file').onchange = e => { give(e.target.files); e.target.value = ''; };
 $('what').oninput = () => { texts[tab] = $('what').value; if (on('first')) { tell(); } };
+$('mark').onclick = () => ask('mark');
 $('send').onclick = () => { if ($('wish').value.trim()) { ask('edit', $('wish').value); } else { $('wish').focus(); } };
 // Enter отправляет, новая строка через Shift+Enter: как в самих чатах
 for (const [field, button] of [['what', 'next'], ['wish', 'send']]) {
@@ -527,7 +600,10 @@ addEventListener('blur', () => menu.open(false));
 addEventListener('keydown', e => { if (e.key === 'Escape') { menu.open(false); wide(false); } });
 
 // Файл, который уронили на окно, браузер открыл бы вместо программы
-function give(files) { if (files.length && !meet.page && !on('post')) { link.postMessageWithAdditionalObjects({ id: 0, name: 'drop', args: [] }, files); } }
+function give(files) {
+  const what = tab === 'own' && on('start') ? $('what').value : '';                  // что человек успел написать о картинке
+  if (files.length && !meet.page && !on('post')) { link.postMessageWithAdditionalObjects({ id: 0, name: 'drop', args: [what] }, files); }
+}
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); give(e.dataTransfer.files); });
 addEventListener('contextmenu', e => { if (!e.target.matches('textarea, input[type=text]')) { e.preventDefault(); } });
@@ -541,6 +617,7 @@ news.window = state => {
 news.sheet = show;
 news.fell = why => { preview.fall(); failed(why); };
 news.work = work;
+news.picture = cover => { now = { ...now, wall: null, seen: cover }; start('own'); };     // своя картинка легла на место: её видно за шагами
 
 news.chat = state => meet.hear(state);
 

@@ -87,6 +87,11 @@ EN = {
     'Вода': 'Water', 'Облака': 'Clouds', 'Звёзды': 'Stars', 'Дождь': 'Rain', 'Снег': 'Snow', 'Огонь': 'Fire', 'Свет': 'Light',
     'Пар': 'Steam', 'Туман': 'Fog', 'Ветки': 'Branches', 'Лучи': 'Rays', 'Молнии': 'Lightning', 'Огоньки': 'Glow', 'Огни': 'Lights',
     'Скорость': 'Speed', 'Сочность': 'Vividness', 'Под музыку': 'React to music',
+
+    # что программа нашла на картинке сама и что умеет добавить
+    'Небо': 'Sky', 'Луна': 'Moon', 'Солнце': 'Sun', 'Море': 'Sea', 'Лампа': 'Lamp', 'Свеча': 'Candle', 'Свет в окнах': 'Lit windows',
+    'Дождь за окном': 'Rain outside', 'Снег за окном': 'Snow outside', 'Светлячки': 'Fireflies', 'Пылинки': 'Dust', 'Луч': 'Beam of light',
+    'Спросить у чата': 'Ask the chat',
 }
 
 
