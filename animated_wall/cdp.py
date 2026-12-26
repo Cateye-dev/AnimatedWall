@@ -21,6 +21,7 @@ ARGS = (
     '--headless=new', '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
     '--disable-default-apps', '--disable-domain-reliability', '--disable-client-side-phishing-detection',
+    '--disable-component-extensions-with-background-pages', '--disable-features=SpareRendererForSitePerProcess',      # голос, отзывы, запасная вкладка: минус 200 МБ
     '--mute-audio', '--hide-scrollbars', '--force-color-profile=srgb', '--force-device-scale-factor=1',
     '--autoplay-policy=no-user-gesture-required',
     '--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=<-loopback>',

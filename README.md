@@ -61,8 +61,9 @@ hand that press over to the program. It is off by default, and with it on, the r
 
 If LM Studio, Ollama or llama.cpp already runs on this computer, Animated Wall can ask it instead of a chat. Open the list of
 chats, choose “Other” and enter the address of the server, for example `http://localhost:11434`. To name the model yourself,
-add it after a hash: `http://localhost:11434#qwen3-vl:8b`. It has to understand pictures. Answers come by themselves, there is
-nothing to copy. This is for those who already keep a model: everything else works without it.
+add it after a hash: `http://localhost:11434#qwen3-vl:8b`. It has to understand pictures and have a context of about 16 thousand
+tokens. Answers come by themselves, there is nothing to copy. This is for those who already keep a model: everything else works
+without it.
 
 ## From source
 

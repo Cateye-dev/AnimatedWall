@@ -36,9 +36,9 @@ def for_page(fn):
 
 class Program:
     def __init__(self, library=None, first=None):
-        """first: имя обоев из библиотеки или готовый файл HTML, который открыть сразу."""
+        """first: имя обоев из библиотеки, готовые обои HTML или картинка, которые открыть сразу."""
         self.library = library or Library()
-        self.first = first if first and first.lower().endswith(HTML) else None
+        self.first = first if first and first.lower().endswith(HTML + IMAGES) else None
         self.saved = self.library.open(first) if first and not self.first else None
         self.job = self.thread = None                  # работа, которая идёт прямо сейчас, и её поток
         self.maker = Maker(self.library, lambda: self.window.beside())

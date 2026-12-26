@@ -285,7 +285,7 @@ def main():
     p = argparse.ArgumentParser(prog='animated_wall', description='Animated Wall: живые обои через обычный чат с ИИ')
     p.add_argument('--home', default=str(HOME), help='папка с обоями, если не обычная')
     p.add_argument('--smoke', action='store_true', help='для проверки сборки: сделать обои из файла и закрыться')
-    p.add_argument('open', nargs='?', help='готовый файл HTML или имя обоев, которые открыть сразу')
+    p.add_argument('open', nargs='?', help='картинка, готовый файл HTML или имя обоев, которые открыть сразу')
     a = p.parse_args()
     keep_log(a.home)
     held = single.claim(a.home)

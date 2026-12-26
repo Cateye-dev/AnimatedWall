@@ -46,7 +46,8 @@ def program():
     PyInstaller.__main__.run([
         str(BUILD / 'start.py'), '--name', NAME, '--noconfirm', '--clean', '--windowed', '--noupx', '--log-level', 'WARN',
         '--paths', str(ROOT), '--icon', str(package / 'window' / 'icon.ico'), '--version-file', str(BUILD / 'about.txt'),
-        '--add-data', f'{package / "*.js"}{os.pathsep}animated_wall', '--add-data', f'{package / "window"}{os.pathsep}animated_wall/window',
+        '--add-data', f'{package / "*.js"}{os.pathsep}animated_wall',
+        *(x for name in ('window', 'model') for x in ('--add-data', f'{package / name}{os.pathsep}animated_wall/{name}')),
         '--distpath', str(DIST), '--workpath', str(BUILD), '--specpath', str(BUILD), *(x for name in SKIP for x in ('--exclude-module', name))])
     folder = DIST / NAME
     for name in EXTRA:
@@ -62,6 +63,8 @@ def licenses(folder):
     for name in ('LICENSE', 'THIRD-PARTY.md'):
         shutil.copy(ROOT / name, folder / f'{Path(name).stem}.txt')
     shutil.copy(Path(sys.base_prefix) / 'LICENSE.txt', folder / 'Python.txt')
+    for path in (ROOT / 'animated_wall' / 'model').glob('LICENSE-*.txt'):
+        shutil.copy(path, folder / path.name.removeprefix('LICENSE-'))
     for name in LIBRARIES:
         library = importlib.metadata.distribution(name)
         texts = [f for f in library.files or [] if 'licen' in str(f).lower() and Path(f).name.upper().startswith(('LICENSE', 'COPYING'))]
@@ -79,16 +82,17 @@ def installer():
 
 
 def check(exe):
-    """Собранная программа открывает окно, принимает файл, проверяет обои и кладёт их в свою папку."""
+    """Собранная программа открывает окно, принимает готовые обои и картинку, проверяет их и кладёт в свою папку."""
     from tests import hidden
-    home = Path(tempfile.mkdtemp(prefix='aw-build-'))
-    try:
-        code, _ = hidden.run([str(exe), '--home', str(home), '--smoke', str(ROOT / 'tests' / 'samples' / 'dots.html')], 150, home)
-        walls, log = list((home / 'walls').glob('*/wall.json')), home / 'log.txt'
-        if code or not walls or log.exists():
-            raise SystemExit(f'Собранная программа не работает: код {code}, обоев {len(walls)}\n' + (log.read_text(encoding='utf-8') if log.exists() else ''))
-    finally:
-        shutil.rmtree(home, ignore_errors=True)
+    for sample in ('dots.html', 'lake/background.jpg'):
+        home = Path(tempfile.mkdtemp(prefix='aw-build-'))
+        try:
+            code, _ = hidden.run([str(exe), '--home', str(home), '--smoke', str(ROOT / 'tests' / 'samples' / sample)], 150, home)
+            walls, log = list((home / 'walls').glob('*/wall.json')), home / 'log.txt'
+            if code or not walls or log.exists():
+                raise SystemExit(f'Собранная программа не работает: {sample}, код {code}, обоев {len(walls)}\n' + (log.read_text(encoding='utf-8') if log.exists() else ''))
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
 
 
 def main():
@@ -101,7 +105,7 @@ def main():
     print(f'программа: {folder.relative_to(ROOT)}, {size / 1e6:.0f} МБ')
     if a.check:
         check(folder / f'{NAME}.exe')
-        print('проверено: окно открылось, обои из файла готовы')
+        print('проверено: окно открылось, готовые обои приняты, картинка ожила')
     setup = installer()
     print(f'установщик: {setup.relative_to(ROOT)}, {setup.stat().st_size / 1e6:.0f} МБ' if setup else 'установщик не собран: нет Inno Setup')
 

@@ -1,4 +1,4 @@
-# Проверки и сборка программы на чистой Windows. Метка вида v1.0.0 ещё и готовит черновик выпуска: опубликовать его решает человек.
+# Проверки и сборка программы на чистой Windows. Метка вида v1.1.0 ещё и готовит черновик выпуска: опубликовать его решает человек.
 name: build
 
 on:
@@ -21,9 +21,9 @@ jobs:
         with: { python-version: '3.12', cache: pip }
       - run: pip install -r requirements.txt
       - name: Быстрые проверки
-        run: python -W ignore -m unittest tests.test_lang tests.test_wall tests.test_workshop tests.test_window.Shelf tests.test_window.Served tests.test_window.Asked tests.test_chat.Address tests.test_chat.Requests tests.test_chat.Downloads -v
+        run: python -W ignore -m unittest tests.test_lang tests.test_wall tests.test_workshop tests.test_window.Shelf tests.test_window.Served tests.test_window.Asked tests.test_chat.Address tests.test_chat.OwnModel tests.test_chat.Requests tests.test_chat.Downloads -v
       - name: Обои в браузере
-        run: python -W ignore -m unittest tests.test_export tests.test_live.Adapter tests.test_live.Cage tests.test_live.Profile tests.test_scene.Answer tests.test_scene.Page tests.test_scene.Masks -v
+        run: python -W ignore -m unittest tests.test_export tests.test_live.Adapter tests.test_live.Cage tests.test_live.Profile tests.test_scene.Answer tests.test_scene.Page tests.test_scene.Masks tests.test_look -v
       - name: Окно программы
         run: python -W ignore -m unittest tests.test_window.RealWindow tests.test_window.ReadyFile -v
 

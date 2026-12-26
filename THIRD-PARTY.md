@@ -1,9 +1,19 @@
 # Third-party software
 
-The code in this repository is written for Animated Wall and is licensed under MIT (see LICENSE).
+The code in this repository is written for Animated Wall and is licensed under MIT (see LICENSE). The exception is the folder
+`animated_wall/model`: it holds other people's work, with their license texts next to it. Animated Wall uses it to find the
+sky, the water and other places on a picture without the internet.
 
-The built program for Windows also contains these components. Their license texts are in the `licenses` folder next to the
-program.
+| Component | License | Where it comes from |
+|---|---|---|
+| EfficientViT-Seg B1, weights trained on ADE20K, converted to ONNX (`model.onnx`) | Apache License 2.0 | https://huggingface.co/han-cai/efficientvit-seg, https://github.com/mit-han-lab/efficientvit |
+| ONNX Runtime Web 1.31.1 (`ort.*`, `ort-wasm-*`) | MIT, and the licenses of the libraries inside it | https://github.com/microsoft/onnxruntime |
+
+The model was trained on the ADE20K data set. Its pictures are for non-commercial research only and are not part of this
+repository or of the program.
+
+The built program for Windows also contains these components. The license texts of everything are in the `licenses` folder next
+to the program.
 
 | Component | License | Where it comes from |
 |---|---|---|
