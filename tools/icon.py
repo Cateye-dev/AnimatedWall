@@ -1,4 +1,4 @@
-"""Собрать значок программы icon.ico из рисунка icon.svg:  python tools/icon.py"""
+"""Собрать из рисунка icon.svg значок программы icon.ico и логотип docs/logo:  python tools/icon.py"""
 import base64
 import io
 import sys
@@ -12,6 +12,7 @@ from animated_wall import browser, cdp                                          
 from animated_wall.pages import FOLDER                                                 # noqa: E402
 
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+LOGO = Path(__file__).resolve().parent.parent / 'docs' / 'logo'
 
 
 def main():
@@ -25,8 +26,11 @@ def main():
             image = Image.open(io.BytesIO(base64.b64decode(p.call('Page.captureScreenshot', format='png')['data'])))
             p.close()
             return image.convert('RGBA')
-        images = [draw(size) for size in SIZES]
+        images, big = [draw(size) for size in SIZES], draw(1024)
     images[-1].save(FOLDER / 'icon.ico', sizes=[(s, s) for s in SIZES], append_images=images[:-1])
+    LOGO.mkdir(exist_ok=True)
+    big.save(LOGO / 'logo.png', optimize=True)
+    (LOGO / 'logo.svg').write_bytes(svg)
     print('готово:', (FOLDER / 'icon.ico').stat().st_size // 1024, 'КБ')
 
 
