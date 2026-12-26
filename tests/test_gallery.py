@@ -186,7 +186,7 @@ class Search(Case):
 
     def test_shelves_by_words(self):
         """Чем больше слов совпало, тем выше снимок. Тема и то, что должно ожить, обязательны."""
-        shelves = {'lakes': ['File:Bled.jpg', 'File:Old mill.jpg', 'File:Garda.jpg'], 'castles': ['File:Bled.jpg', 'File:Windsor.jpg'], 'the Milky Way': ['File:Arch.jpg'], 'snow': ['File:Garda.jpg', 'File:Road.jpg'],
+        shelves = {'lakes': ['File:Bled.jpg', 'File:Old mill.jpg', 'File:Garda.jpg'], 'castles': ['File:Bled.jpg', 'File:Windsor.jpg'], 'the Milky Way': ['File:Arch.jpg'], 'snow': ['File:Garda.jpg', 'File:Road.jpg', 'File:Frozen river.jpg'],
                    'landscapes in Iceland': ['File:Geyser.jpg'], 'Iceland': ['File:Horse.jpg']}
 
         def titles(*ask, **more):
@@ -198,8 +198,8 @@ class Search(Case):
             self.assertEqual(titles('milky way'), ['Arch'])
             self.assertEqual(titles('iceland'), ['Geyser', 'Horse'])                    # у страны сначала пейзажи
             self.assertEqual(titles('lake', 'winter'), ['Garda'])
-            self.assertEqual(set(titles('', 'winter')), {'Garda', 'Road'})
-            self.assertEqual(titles('', 'winter', alive=('water',)), ['Garda'])
+            self.assertEqual(set(titles('', 'winter')), {'Garda', 'Road', 'Frozen river'})
+            self.assertEqual(set(titles('', 'winter', alive=('water',))), {'Garda', 'Frozen river'})      # с двух полок сразу или по названию
             self.assertEqual([titles('dark'), titles('теремок')], [[], []])             # не знаем, что это: лучше ничего, чем что попало
 
     def test_busy_search_is_asked_again(self):
@@ -215,6 +215,17 @@ class Search(Case):
         self.assertEqual((len(tries), len(cards), end['trouble']), (3, 1, ''))
         _, cards, end = self.search(Net(**{'commons.wikimedia.org': lambda url: busy if 'gsrsearch' in url else Net().commons(url), 'wordpress.org': []}), what='теремок')
         self.assertEqual((cards, end['trouble']), ([], 'busy'))                         # так и не ответил: это не то же самое, что «ничего нет»
+
+    def test_nobody_waits_for_the_slow_one(self):
+        """Поиск Викимедиа отвечает долго: фотографии WordPress уже на листе."""
+        net = Net()
+
+        def commons(url):
+            if 'gsrsearch' in url:
+                time.sleep(0.4)
+            return net.commons(url)
+        _, cards, _ = self.search(Net(**{'commons.wikimedia.org': commons}), what='mill')
+        self.assertEqual([c['title'] for c in cards], ['Foggy lake', 'Lake Bled from the mountain'])
 
     def test_for_myself_only(self):
         """Фильтр прав снят: появляются Wallhaven и Pixabay со своим ключом."""

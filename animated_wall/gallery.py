@@ -20,6 +20,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from dataclasses import dataclass
 from datetime import date
+from itertools import chain
 from urllib.parse import quote, urlencode, urlsplit
 
 from . import cdp, foreign, look
@@ -173,7 +174,7 @@ def person(text):
 TOPICS = {
     'nature': ('landscape', 'lake mountains', 'forest', 'waterfall'), 'sea': ('seascape', 'coast', 'lighthouse', 'beach sunset'),
     'mountains': ('mountains', 'mountain lake', 'alps'), 'city': ('cityscape', 'skyline night', 'street night', 'old town'),
-    'space': ('nebula', 'galaxy', 'milky way', 'planet'), 'winter': ('winter landscape', 'snow forest', 'winter night'),
+    'space': ('nebula', 'galaxy', 'milky way', 'planet'), 'winter': ('winter', 'snow forest', 'winter night'),
     'art': ('landscape painting', 'seascape painting', 'river painting'), 'anime': ('anime landscape', 'anime', 'anime sky')}
 ALIVE = {'water': ('lake', 'river', 'sea', 'waterfall'), 'sky': ('clouds', 'sunset', 'sky'), 'stars': ('starry sky', 'milky way', 'night sky'),
          'fire': ('campfire', 'fireplace', 'candle')}
@@ -191,6 +192,9 @@ SHELVES = {
     'sky': ('sunsets', 'clouds', 'sunrises', 'crepuscular rays', 'Cumulonimbus', 'Cirrus', 'rainbows'),
     'stars': ('the Milky Way', 'nebulae in the Milky Way', 'galaxies', 'aurora borealis'),
     'fire': ('volcanism', 'fire')}
+# Снимок стоит на одной полке, а о другой теме говорит его название: «Frozen lake» с полки озёр это тоже зима
+SAYS = {'winter': 'winter snow snowy ice icy frozen glacier iceberg', 'water': 'lake river sea ocean waterfall waterfalls bay fjord pond creek coast beach', 'mountains': 'mountain mountains mount peak alps',
+        'sea': 'sea ocean coast beach bay', 'city': 'city skyline downtown', 'space': 'nebula galaxy', 'sky': 'sky clouds sunset sunrise dusk dawn', 'stars': 'stars starry milky', 'fire': 'fire lava eruption'}
 # Слова, которые полки называют по-своему
 ALSO = {word: names for words, names in (
     ('sea ocean seascape', SHELVES['sea']), ('coast shore', ('coasts', 'beaches')), ('city town cityscape skyscrapers', SHELVES['city']), ('street', ('cityscapes', 'light trails')),
@@ -336,11 +340,11 @@ class Best(Wikimedia):
 
     def titles(self, ask):
         """Подходящие снимки по порядку. Тема и то, что должно ожить, обязательны, а из слов пусть совпадёт как можно больше."""
-        must = [SHELVES[x] for x in (ask.topic, *ask.alive) if x in SHELVES]
+        must = [(SHELVES[x], set(SAYS.get(x, '').split())) for x in (ask.topic, *ask.alive) if x in SHELVES]
         words = self.named(ask.words)
         if not must and not ask.words:
-            must = [START]
-        names = list(dict.fromkeys(name for some in (*must, *words.values()) for name in some))
+            must = [(START, set())]
+        names = list(dict.fromkeys(name for some in (*(some for some, _ in must), *words.values()) for name in some))
         with ThreadPoolExecutor(3) as pool:
             shelves = dict(zip(names, pool.map(self.shelf, names)))
         order = {}                                     # с каждой полки по очереди, чтобы полная не заслонила остальные
@@ -349,9 +353,9 @@ class Best(Wikimedia):
             for title, i in shelf.items():
                 order[title] = min(i + late, order.get(title, i + late))
 
-        def on(title, some):
-            return any(title in shelves[name] for name in some)
-        fits = {t: sum(on(t, some) or bool(forms(w) & set(re.findall(r'\w+', t.lower()))) for w, some in words.items()) for t in order if all(on(t, some) for some in must)}
+        def about(title, some, said):
+            return any(title in shelves[name] for name in some) or not said.isdisjoint(re.findall(r'\w+', title.lower()))
+        fits = {t: sum(about(t, some, forms(w)) for w, some in words.items()) for t in order if all(about(t, *what) for what in must)}
         return sorted((t for t, n in fits.items() if n or not words), key=lambda t: (-fits[t], order[t], t))
 
     def shelf(self, name):
@@ -585,9 +589,8 @@ class Gallery:
             self.busy, ask, asked = True, self.ask, dict(self.pages)
         jobs = {self.pool.submit(self.page, source, ask, n): source for source, n in asked.items()}
         wait(list(jobs)[:1], FIRST)                    # первое собрание самое отборное, пусть и стоит первым
-        order, troubles, got = [j for j in jobs if j.done()], [], 0
-        order += [j for j in jobs if j not in order]
-        for job in [*(j for j in order if j.done()), *as_completed([j for j in order if not j.done()])]:
+        ready, troubles, got = [j for j in jobs if j.done()], [], 0
+        for job in chain(ready, as_completed([j for j in jobs if j not in ready])):      # остальных не ждём: кто ответил, того и показываем
             source, (cards, more, trouble) = jobs[job], job.result()
             with self.lock:
                 if turn != self.turn:
