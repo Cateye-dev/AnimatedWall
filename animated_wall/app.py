@@ -14,10 +14,11 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import browser, desktop, lang, single
+from . import desktop, lang, single
 from .lang import tr
 from .library import HOME, Library
 from .pages import FOLDER, UI, Pages
+from .pair import SMALL
 from .program import Program
 from .winapi import user32
 
@@ -53,8 +54,7 @@ def has_webview():
 class Window:
     """Окно pywebview, у которого своя шапка, свои страницы и свой разговор с программой."""
 
-    def __init__(self, program, rect=None):
-        """rect: (x, y, ширина, высота) в точках экрана. Без него: где окно закрыли, а в первый раз слева, 60% рабочей области."""
+    def __init__(self, program):
         os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = ARGS
         desktop.make_dpi_aware()
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('AnimatedWall')      # своя кнопка на панели задач, не Python
@@ -62,8 +62,9 @@ class Window:
         from webview.platforms import edgechromium
         self.webview, self.program = webview, program
         self.pages = Pages(program.library)
-        self.kept, self.first = None if rect else self.kept_place(), None      # каким окно закрыли в прошлый раз и каким открылось сейчас
-        self.rect = rect or self.kept and (*self.kept[:2], self.kept[2] - self.kept[0], self.kept[3] - self.kept[1]) or self.usual_place()
+        self.place, self.opened = self.kept_place() or self.usual_place(), None                # каким открыть окно и каким оно открылось
+        left, top, right, bottom = desktop.monitors()[0][1] if self.place[4] else self.place[:4]
+        self.rect = left, top, right - left, bottom - top              # пока окно не показано: страница сразу складывается под этот размер
         self.frame = self.form = self.core = self.pair = None
         program.window, program.send = self, self.send
         webview.settings['ALLOW_FILE_URLS'] = False
@@ -83,27 +84,26 @@ class Window:
             x=round(self.rect[0] / k), y=round(self.rect[1] / k), min_size=LEAST, background_color=BACK, hidden=True)
 
     def usual_place(self):
-        """Слева, 60% экрана: справа место для чата. При знакомстве чата ещё нет, поэтому посередине и пониже."""
-        area = desktop.monitors()[0][1]
-        x, y, w, h = browser.side_by_side(area)[0]
-        if self.program.library.choices['met']:
-            return x, y, w, h
+        """Во весь экран, как в Frame.place(). Обычный вид, если окно вернут из развёрнутого: посередине, чуть меньше экрана."""
+        (left, top, *_), area = desktop.monitors()[0]                  # Windows считает место окна без панели задач сверху и слева
         k = desktop.system_scale()
-        w, h = max(w, round(LEAST[0] * k)), min(h, max(round(w * 0.63), round(LEAST[1] * k)))
-        return area[0] + (area[2] - area[0] - w) // 2, area[1] + (area[3] - area[1] - h) // 2, w, h
+        whole = area[2] - area[0], area[3] - area[1]
+        w, h = (min(size, max(round(size * SMALL), round(least * k))) for size, least in zip(whole, LEAST))
+        x, y = left + (whole[0] - w) // 2, top + (whole[1] - h) // 2
+        return [x, y, x + w, y + h, 1]
 
     def kept_place(self):
-        choices = self.program.library.choices
-        place = choices['window']
+        place = self.program.library.choices['window']
         good = len(place) == 5 and all(type(v) is int for v in place) and place[2] > place[0] and place[3] > place[1]
-        return place if good and choices['met'] else None
+        return place if good else None
 
     def remember(self):
-        """Окно закрывают. Если человек его двигал или разворачивал, в следующий раз оно таким же и откроется."""
-        if self.first:
-            place = self.frame.place()
-            place[4] = int(place[4] or self.pair.wide)
-            if place != self.first:
+        """Окно закрывают: в следующий раз оно откроется таким же. Рядом с чатом оно меньше не по воле человека, тогда таким, каким
+        было до чата."""
+        if self.opened:
+            aside = self.pair.chat or desktop.visible_rect(self.frame.hwnd) == self.pair.mine       # место дали, а чат ещё не открылся
+            place = self.pair.alone if aside else self.frame.place()
+            if place != self.opened:
                 self.program.library.choose(window=place)
 
     def run(self, then=None):
@@ -257,13 +257,10 @@ class Window:
         self.later(self._show)
 
     def _show(self):
-        if self.kept:
-            self.frame.put(self.kept)
+        self.frame.put(self.place)
         self.form.Show()
         self.form.Activate()
-        if not self.kept:
-            desktop.set_window_bounds(self.frame.hwnd, self.rect)
-        self.first = self.frame.place()
+        self.opened = self.frame.place()
         if self.then:
             import threading
             threading.Thread(target=self.then, args=(self,), daemon=True).start()

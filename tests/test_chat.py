@@ -11,6 +11,7 @@ from PIL import Image
 
 from animated_wall import prompts, scene, server, wall
 from animated_wall.chats import CHATS, address, chosen, other
+from animated_wall.library import Library
 from animated_wall.receive import DownloadsWatch
 from animated_wall.talk import conversation, is_page_of
 from tests import hidden, test_window as window
@@ -192,16 +193,17 @@ class Together(Play):
         short, whole = [code for _, _, code in out['asked'][1:3]], out['asked'][3]
         self.assertEqual((short, whole[2]), ([False, False], True))                    # код целиком нужен, только когда разговора больше нет
         self.assertEqual(out['keys'], ['ctrl+v', 'enter'] * 4)
+        self.assertEqual(Library(self.home).choices['window'], [])                     # меньше окно стало из-за чата: это не выбор человека
 
     def test_both_windows_are_one(self):
         """Окна программы и чата: одна высота, общий стык, двигаются, сворачиваются и разворачиваются вместе."""
         out = self.play('together')
         left, top, right, bottom = out['area']
-        self.assertEqual(out['filled_alone'], [True, False, True])                     # без чата программа снова во весь экран
+        self.assertEqual(out['filled_alone'], [True, False, True, True])               # одна, с чатом, чат закрыли у свёрнутых, вернули
         for name in ('start', 'small', 'moved', 'joint', 'chat_moved', 'chat_sized', 'chat_keys', 'filled', 'returned', 'right', 'again'):
             ours, chat = out[name]
             self.assertEqual((ours[1], ours[3], ours[2]), (chat[1], chat[3], chat[0]), name)          # верх, низ и стык общие
-        for name in ('start', 'filled'):                                               # весь экран на двоих
+        for name in ('start', 'filled', 'again'):                                      # весь экран на двоих
             ours, chat = out[name]
             self.assertEqual([ours[0], ours[1], chat[2], chat[3]], [left, top, right, bottom], name)
         self.assertEqual(out['big'], [True, False, True])                              # значок «развернуть» знает о паре
@@ -224,8 +226,8 @@ class Together(Play):
         self.assertEqual(out['order'], [True, True])                                   # второе окно всегда сразу за первым
         self.assertEqual((out['returned'], out['windows_filled']), (out['before'], [out['filled'], False]))
         self.assertEqual(out['right'][1][2], right)                                    # чат не остался за краем экрана
-        self.assertEqual((out['alone'], out['gone']), ([False, None, True, False], True))                  # окна переставил человек: своё место не меняем
-        self.assertEqual(out['again'], out['right'])                                   # чат открыли снова: на том же месте
+        self.assertEqual((out['alone'], out['gone']), ([False, None, True, True], True))                   # чат закрыли: программа во весь экран
+        self.assertEqual(Library(self.home).choices['window'][4], 1)                   # такой же откроется и в следующий раз
 
     def test_chat_repairs_its_code(self):
         out = self.play('repair')
@@ -396,7 +398,7 @@ class First(Play):
         self.assertEqual((out['login']['wait'], out['login']['next'][1], out['login']['keys']), ('Войди в чат справа, как обычно', True, []))
         self.assertEqual((out['login']['enters'], out['login']['risk']), (False, True))                                  # в Claude Enter нажимает человек
         self.assertEqual((out['ready']['wait'], out['ready']['next'][1]), ('Чат готов', False))
-        self.assertGreater(out['place'][0], out['ready']['moved'][0])                                                    # окно стояло посередине и уступило место чату
+        self.assertTrue(out['whole'])                                                                                    # окно занимало весь экран и уступило место чату
         self.assertEqual(out['ready']['moved'][2], out['ready']['chat'][0])
         self.assertEqual((out['wrong']['wait'], out['wrong']['next'][1], out['wrong']['field']), ('Это не похоже на адрес сайта', True, ['просто слова', True, True]))
         self.assertEqual((out['own']['wait'], out['own']['chat'], out['own']['enters'], out['own']['windows']), ('Чат готов', 'other', False, 1))

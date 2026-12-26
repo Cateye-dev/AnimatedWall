@@ -2,7 +2,8 @@
 разворачиваются.
 
 Внутрь чужого окна мы не лезем, только просим Windows поставить его на место. Когда человек сам его двигает, сворачивает
-или закрывает, она сообщает об этом нам (SetWinEventHook). Всё идёт в потоке нашего окна.
+или закрывает, она сообщает об этом нам (SetWinEventHook). Закрыл чат: программа одна занимает весь экран. Всё идёт в
+потоке нашего окна.
 """
 import logging
 import time
@@ -10,7 +11,6 @@ from ctypes import byref
 from ctypes import wintypes as W
 
 from . import desktop
-from .browser import side_by_side
 from .winapi import WINEVENTPROC, user32
 
 log = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ class Pair:
         self.who, self.start = '', None                # какое окно человек тащит и где оба были до этого
         self.deaf, self.big, self.before = 0, False, None
         self.tries = 0                                 # сколько раз уже просили чат встать на место
-        self.wide = False                              # наше окно было развёрнуто, пока рядом не встал чат
+        self.alone = None                              # каким наше окно было, пока рядом не встал чат (Frame.place)
         self._heard = WINEVENTPROC(self.heard)         # держим сами, как и функцию окна
 
     # --- вместе и врозь ---
@@ -116,13 +116,14 @@ class Pair:
     def beside(self):
         """Место для нового окна чата: рядом с нами, если там хватает места, иначе делим весь экран. Возвращает (x, y, ширина,
         высота)."""
+        if not self.chat:
+            self.alone = self.frame.place()
         area = desktop.work_area(self.ours)
         now = desktop.visible_rect(self.ours)
         away = user32.IsIconic(self.ours) or user32.IsZoomed(self.ours) or self.frame.full
         wide = self.theirs[2] - self.theirs[0] if self.theirs else 0
         if away or not wide or now[2] + wide > area[2] + 8:
             if away and not self.frame.full:
-                self.wide = self.wide or bool(self.frame.place()[4])
                 user32.ShowWindow(self.ours, 9)        # SW_RESTORE
             mine, theirs = self.split(area, None if wide else max(0.6, self.smallest()[0] / (area[2] - area[0])))
         else:
@@ -144,7 +145,7 @@ class Pair:
 
     def toggle(self):
         """«Развернуть»: пара занимает весь экран, а потом возвращается, где была."""
-        area, self.wide = desktop.work_area(self.ours), False
+        area = desktop.work_area(self.ours)
         if not self.big:
             self.before = self.start or (self.mine, self.theirs)
             self.put(*self.split(area))
@@ -178,7 +179,7 @@ class Pair:
     def held(self, on):
         """Человек взялся за наше окно или отпустил его."""
         if on:
-            self.who, self.start, self.wide = 'ours', (desktop.visible_rect(self.ours), self.theirs), False
+            self.who, self.start = 'ours', (desktop.visible_rect(self.ours), self.theirs)
         else:
             self.who, self.start = '', None
             self.settle()
@@ -251,15 +252,13 @@ class Pair:
             if user32.IsIconic(self.ours):
                 user32.ShowWindow(self.ours, 4)
         elif event == 0x000A:
-            self.who, self.start, self.wide = 'chat', (self.mine, desktop.visible_rect(self.chat)), False
+            self.who, self.start = 'chat', (self.mine, desktop.visible_rect(self.chat))
         elif event == 0x000B:
             self.who, self.start = '', None
             self.settle()
         elif event == 0x8001:
             self.part()
-            if self.wide and not user32.IsIconic(self.ours):
-                user32.ShowWindow(self.ours, 3)        # чат ушёл, и мы снова во весь экран, как были до него
-            self.wide = False
+            self.frame.grow()                          # чат ушёл: теперь всё место обоям и ползункам
         elif event == 0x800B and self.who != 'ours' and (self.who or time.monotonic() > self.deaf):
             self.led()
 

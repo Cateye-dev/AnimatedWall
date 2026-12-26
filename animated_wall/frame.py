@@ -151,6 +151,15 @@ class Frame:
         user32.SetWindowPlacement(self.hwnd, ctypes.byref(WINDOWPLACEMENT(
             ctypes.sizeof(WINDOWPLACEMENT), 0, 3 if place[4] else 1, away, away, W.RECT(*place[:4]))))
 
+    def grow(self):
+        """Во весь экран. Свёрнутое окно станет таким, когда его вернут."""
+        if user32.IsIconic(self.hwnd):
+            p = self._placement()
+            p.flags, p.showCmd = 2, 2                  # WPF_RESTORETOMAXIMIZED, SW_SHOWMINIMIZED
+            user32.SetWindowPlacement(self.hwnd, ctypes.byref(p))
+        elif not self.full:
+            user32.ShowWindow(self.hwnd, 3)            # SW_MAXIMIZE
+
     def fullscreen(self, on):
         """На весь монитор, поверх панели задач, и обратно точно туда, где окно было."""
         if on == self.full:

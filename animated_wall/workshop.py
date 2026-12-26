@@ -121,7 +121,7 @@ def lead(engine, going):
             if now != over:
                 if tip:
                     tip.close()
-                tip, over = now and Tip(now, *(second if editor else first), low=True), now
+                tip, over = now and Tip(now, *(second if editor else first), where='menu' if editor else 'low'), now
             if now:
                 seen = time.monotonic()
             elif time.monotonic() - seen > AWAY:

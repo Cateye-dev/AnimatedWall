@@ -540,7 +540,7 @@ def first(h):
                     'dots: [...$("dots").children].findIndex(i => i.className === "on"), hint: $("hint").textContent, '
                     'enters: $("enters").checkVisibility(), risk: $("risk").checkVisibility(), homes: [...$("homes").children].map(x => x.innerText.replace(/\\s+/g, " ").trim()), '
                     'both: $("both").checkVisibility() && $("both").textContent, back: $("back").checkVisibility() }')
-    out = {'a': sheet(), 'place': desktop.visible_rect(h.window.frame.hwnd)}
+    out = {'a': sheet(), 'whole': bool(user32.IsZoomed(h.window.frame.hwnd))}
     h.js('$("tongue").firstElementChild.click(); [...$("tongue").querySelectorAll("[role=menuitemradio]")].find(b => b.textContent === "Русский").click()')
     h.wait('menu.language === "ru"')
     out['a_ru'] = sheet()
@@ -614,7 +614,7 @@ def offline(h):
     making.look.see = lambda *_: {'effects': [{'type': 'snow', 'name': 'Снег'}], 'seen': {}, 'ms': {}, 'spares': [
         {'type': 'rain', 'name': 'Дождь'}, {'type': 'fog', 'name': 'Туман', 'area': [[0, 40], [100, 40], [100, 80], [0, 80]]}]}
     site, person = begin(h, lambda text, picture: [])
-    look = lambda: h.js('return { body: document.body.className, tab, hint: $("hint").textContent, chat: $("chat").textContent.trim(), wish: $("wish").value, undo: $("undo").checkVisibility(), '
+    look = lambda: h.js('return { body: document.body.className.replace(/\\bbig\\b/, "").trim(), tab, hint: $("hint").textContent, chat: $("chat").textContent.trim(), wish: $("wish").value, undo: $("undo").checkVisibility(), '
                         'wipe: $("wipe").checkVisibility(), recent: now.recent.length, versions: now.wall && now.wall.versions.map(v => [v.n, v.title, v.current]), '
                         'rows: now.wall && Object.fromEntries(now.wall.settings.map(s => [s.text, s.now])) }')
 
@@ -678,15 +678,17 @@ def together(h):
     ours, pair = h.window.frame.hwnd, h.window.pair
     asked = 'document.body.classList.contains("work") && $("hint").textContent.includes("Копировать")'
     zoomed = lambda: bool(user32.IsZoomed(ours))
-    h.js('$("maximize").click()')
-    time.sleep(0.5)
     filled = [zoomed()]
     write(h, 'what', WISH, 'next')
     h.wait(asked, 25)
     filled.append(zoomed())
-    desktop.close_window(h.program.maker.talk.hwnd)    # чат ушёл: программа снова во весь экран
+    h.js('$("minimize").click()')
+    time.sleep(0.7)
+    desktop.close_window(h.program.maker.talk.hwnd)    # чат закрыли, пока оба свёрнуты: программа вернётся уже во весь экран
     h.wait('!$("next").disabled && $("hint").textContent.includes("закрыто")', 10)
-    time.sleep(0.3)
+    filled.append(bool(user32.IsIconic(ours)))
+    user32.ShowWindow(ours, 9)
+    time.sleep(0.5)
     filled.append(zoomed())
     h.js('$("next").click()')                          # «Открыть снова?»
     h.wait(asked, 25)

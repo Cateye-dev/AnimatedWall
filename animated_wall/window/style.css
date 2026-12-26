@@ -96,10 +96,21 @@ body {
   --beside: max(var(--edge-gap), (100vw - var(--high) * var(--shape) - var(--side) - var(--edge-gap)) / 2);      /* поля по бокам в широком окне */
 }
 main {
-  flex: 1; min-height: 0; display: grid; gap: 18px var(--edge-gap); padding: 16px var(--beside) 18px;
-  grid-template: "stage side" auto "tools side" auto "strip strip" auto "ask ask" minmax(0, 1fr) / minmax(0, 1fr) var(--side);
+  flex: 1; min-height: 0; display: grid; align-content: space-between; gap: 18px var(--edge-gap); padding: 16px var(--beside) 18px;
+  grid-template: "stage side" auto "tools side" auto "strip strip" auto "ask ask" minmax(48px, auto) / minmax(0, 1fr) var(--side);
 }
 .start main { grid-template: "stage side" auto "strip strip" auto "ask ask" minmax(0, 1fr) / minmax(0, 1fr) var(--side); }
+/* Обои готовы: всё, что под просмотром, сжимаем в две строки, а место отдаём ему */
+@media (min-width: 1000px) {
+  .tune { --rest: 230px; }
+  .tune main { row-gap: 14px; grid-template: "stage stage side" auto "tools strip side" auto "ask ask ask" minmax(48px, auto) / auto minmax(0, 1fr) var(--side); }
+}
+@media (min-width: 1000px), (max-aspect-ratio: 27/20) and (min-width: 800px) {
+  .tune { --slot: 86px; }
+  .tune span.slot { display: none; }
+  .tune #tools { align-items: center; margin-top: 0; }
+  .tune #strip > div:first-child { min-width: 0; }
+}
 #stage { grid-area: stage; }
 #tools { grid-area: tools; }
 #strip { grid-area: strip; }
@@ -249,11 +260,11 @@ textarea:focus { border-color: var(--accent); outline: none; }
 .field:not(:has(#clip[hidden])) textarea { padding-left: 50px; }
 #clip { position: absolute; top: 7px; left: 8px; width: 34px; height: 34px; padding: 0; }
 #clip svg { width: 19px; height: 19px; }
-#change { gap: 9px; }
-#change h2 { display: flex; justify-content: space-between; }
+#change { flex-direction: row; align-items: flex-end; align-self: end; gap: 16px; z-index: 1; }      /* длинная просьба растёт вверх, над версиями */
+#change h2 { flex: none; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 3px; height: 48px; }
 #mark { font-weight: 400; font-size: 13px; }
-#change > div { flex: 1; display: flex; align-items: flex-start; gap: 10px; min-height: 0; }
-#change textarea { height: 100%; }
+#change > div { flex: 1; display: flex; align-items: flex-end; gap: 10px; }
+#change textarea { max-height: 112px; field-sizing: content; }
 #send { flex: none; height: 48px; border-radius: 12px; }
 
 .tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--thin); border-radius: 13px; background: var(--card); }
@@ -398,17 +409,13 @@ h1 { margin: 0; font-size: clamp(21px, 2.7vw, 32px); font-weight: 600; line-heig
 /* Высокое окно, обычно рядом с чатом: просмотр во всю ширину, настройки под ним в несколько столбцов, поле просьбы в строку */
 @media (max-aspect-ratio: 27/20) and (min-width: 800px) {
   body { --beside: var(--edge-gap); --slot: clamp(92px, 15vh, 210px); }
-  main, .start main {
-    row-gap: 14px; align-content: space-between;
+  main, .start main, .tune main {
+    row-gap: 14px;
     grid-template: "stage stage" minmax(0, calc((100vw - 2 * var(--edge-gap)) / var(--shape))) "tools strip" auto "side side" auto "ask ask" auto / auto minmax(0, 1fr);
   }
   .start main { grid-template: "stage" minmax(0, calc((100vw - 2 * var(--edge-gap)) / var(--shape))) "strip" auto "ask" minmax(min-content, 1fr) / minmax(0, 1fr); }
   #stage { container-type: size; }
   #screen { width: min(100cqw, 100cqh * var(--shape)); }
-  .tune { --slot: 86px; }
-  .tune span.slot { display: none; }
-  #strip > div:first-child { min-width: 0; }
-  #tools { align-items: center; margin-top: 0; }
 
   aside { contain: none; }
   aside > h2 { display: none; }
@@ -424,10 +431,7 @@ h1 { margin: 0; font-size: clamp(21px, 2.7vw, 32px); font-weight: 600; line-heig
   .knob input[type=range] { flex: 1; order: 1; min-width: 60px; }
   .knob input[type=text] { order: 2; }
 
-  #change { flex-direction: row; align-items: center; gap: 16px; }
-  #change h2 { flex: none; flex-direction: column; align-items: flex-start; gap: 3px; }
   #begin .field { flex: 1 0 84px; max-height: 190px; }
-  #change textarea { height: auto; max-height: 112px; field-sizing: content; }
   .field textarea { min-height: 84px; }
 
   .form textarea { flex-basis: 116px; }
@@ -447,4 +451,5 @@ h1 { margin: 0; font-size: clamp(21px, 2.7vw, 32px); font-weight: 600; line-heig
   #steps { gap: 1.9vh; font-size: 15px; }
   #steps .now { font-size: 16px; }
 }
+@media (max-height: 760px) and (min-width: 1000px) { .tune { --rest: 206px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .art.done i { animation-play-state: paused !important; } }

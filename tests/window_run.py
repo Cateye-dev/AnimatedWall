@@ -158,6 +158,8 @@ def usual(h):
 def around(h):
     """Своя шапка: развернуть, на весь экран, свернуть. Размер каждый раз возвращается точно прежний."""
     frame, hwnd = h.window.frame, h.window.frame.hwnd
+    h.js('$("maximize").click()')                      # открывается программа во весь экран
+    time.sleep(0.7)
     out = {'start': frame._rect()}
     edges = frame._rect()
     out['edges'] = [user32.SendMessageW(hwnd, 0x84, 0, (y & 0xFFFF) << 16 | (x & 0xFFFF)) for x, y in (
@@ -428,7 +430,9 @@ def post(h):
         end = time.monotonic() + 5
         while not (len(tips) == len(windows) and tips[-1].hwnd and user32.GetWindow(windows[-1], 3) == tips[-1].hwnd) and time.monotonic() < end:
             time.sleep(0.05)
-        return [tips[-1].count, tips[-1].text, bool(user32.IsWindowVisible(tips[-1].hwnd)), user32.GetWindow(windows[-1], 3) == tips[-1].hwnd]
+        (_, top, _, bottom), (_, y, _, _) = desktop.window_rect(windows[-1]), desktop.window_rect(tips[-1].hwnd)
+        return [tips[-1].count, tips[-1].text, bool(user32.IsWindowVisible(tips[-1].hwnd)), user32.GetWindow(windows[-1], 3) == tips[-1].hwnd,
+                'сверху' if y - top < 40 else 'снизу' if bottom - y < 200 else y]
 
     def sheet():
         return h.js('return { title: $("s-title").value, story: $("s-story").value, genre: $("s-genre").selectedOptions[0].textContent, age: $("s-rating").selectedOptions[0].textContent, '
@@ -519,18 +523,16 @@ def busy(h):
 def kept(h):
     """Окно открывается таким, каким его закрыли. Сценарий идёт три раза подряд с одной папкой."""
     frame, hwnd = h.window.frame, h.window.frame.hwnd
-    out = {'big': [bool(user32.IsZoomed(hwnd)), h.js('return document.body.classList.contains("big")')], 'rect': frame._rect(),
-           'saved': h.program.library.choices['window']}
-    if out['big'][0]:                                  # второй раз: было развёрнуто, возвращаем обычный вид
-        h.js('$("maximize").click()')
-        time.sleep(0.7)
+    out = {'big': bool(user32.IsZoomed(hwnd)), 'rect': frame._rect(), 'saved': h.program.library.choices['window']}
+    h.wait(f'document.body.classList.contains("big") === {str(out["big"]).lower()}', 5)              # значок на кнопке «развернуть» знает
+    h.js('$("maximize").click()')                      # первый раз: в обычный вид; второй: во весь экран; третий: опять в обычный
+    time.sleep(0.7)
+    if out['big']:
         out['rect'] = frame._rect()
-    elif not out['saved']:                             # первый: ставим по-своему и разворачиваем
-        desktop.place(hwnd, (70, 50, 1010, 760))
+    if not out['saved']:
+        desktop.place(hwnd, (70, 50, 1010, 760))       # и ставим по-своему
         time.sleep(0.3)
         out['moved'] = frame._rect()
-        h.js('$("maximize").click()')
-        time.sleep(0.7)
     return out
 
 

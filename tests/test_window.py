@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from animated_wall import browser, making, scene, wall
+from animated_wall import browser, desktop, making, scene, wall
 from animated_wall.job import Job, Stopped, Trouble
 from animated_wall.library import CHOICES, Library, Version, fit
 from animated_wall.pages import UI, WALL, Pages
@@ -398,9 +398,12 @@ class RealWindow(unittest.TestCase):
 
     def test_opens_the_way_it_was_left(self):
         first, second, third = (self.run_window('kept', 25) for _ in range(3))
-        self.assertEqual((first['big'], first['saved']), ([False, False], []))
-        self.assertEqual((second['big'], second['rect']), ([True, True], first['moved']))                  # развёрнуто, а место обычного вида прежнее
-        self.assertEqual((third['big'], third['rect']), ([False, False], first['moved']))
+        self.assertEqual((first['big'], first['saved']), (True, []))                   # в первый раз во весь экран
+        left, top, right, bottom = desktop.monitors()[0][1]
+        x, y, r, b = first['rect']
+        self.assertTrue(left < x and top < y and r < right and b < bottom, first['rect'])                   # обычный вид: посередине, чуть меньше
+        self.assertEqual((second['big'], second['rect']), (False, first['moved']))
+        self.assertEqual((third['big'], third['rect']), (True, first['moved']))                             # развёрнуто, а место обычного вида прежнее
 
     def test_waits_for_the_previous_window_to_close(self):
         out = self.run_window('busy')['second']
@@ -451,7 +454,8 @@ class RealWindow(unittest.TestCase):
         self.assertEqual((out['opened'], out['files']), (['animated-wall-more-tochek-7k2m'] * 2, ['index.html', 'preview.jpg', 'project.json']))
         self.assertEqual((out['opening'], out['shown'], out['failed']), (['Открываю Wallpaper Engine…', True], ['Wallpaper Engine открыта. Осталось три нажатия в ней.', False],
                                                                        ['Не получилось: окно Wallpaper Engine не открылось. Щёлкни два раза по её значку у часов', False]))
-        self.assertEqual(out['tips'], [['1 из 2.', 'Нажми «Open in Editor»', True, True], ['2 из 2.', 'Меню «Workshop», «Share Wallpaper on Workshop», потом «Publish»', True, True]])
+        self.assertEqual(out['tips'], [['1 из 2.', 'Нажми «Open in Editor»', True, True, 'снизу'],
+                                       ['2 из 2.', 'Меню «Workshop», «Share Wallpaper on Workshop», потом «Publish»', True, True, 'сверху']])
         self.assertEqual(out['tips_after'], [False, False])                            # ушли с листа: подсказок нет
         self.assertEqual(out['back'], ['Тихие точки', 'Экспортировать в Wallpaper Engine'])
 

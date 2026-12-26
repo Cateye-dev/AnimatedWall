@@ -14,7 +14,8 @@ from .winapi import gdi32, user32
 BACK, EDGE, TEXT, ACCENT = '#211b16', '#e3c89c', '#f1e8da', '#e3c89c'            # те же, что в window/colors.css
 ABOVE, ASIDE = 168, 30                                 # отступы от низа и правого края окна чата: там поле для текста
 LOW = 56                                               # то же для подсказки посередине
-EVERY = 0.1                                            # как часто смотрим, где окно чата
+MENU, BAR = 424, 10                                    # справа от меню редактора Wallpaper Engine: отступы слева и сверху
+EVERY = 0.05                                           # как часто смотрим, где окно чата
 
 
 class BLENDFUNCTION(ctypes.Structure):
@@ -71,11 +72,12 @@ def draw(count, text, k=1.0):
 class Tip(threading.Thread):
     """Живёт, пока не позовут close() или пока не закроют окно чата."""
 
-    def __init__(self, over, count, text, low=False):
-        """over: окно, над которым висеть. low: у самого низа посередине, а не над полем для просьбы."""
+    def __init__(self, over, count, text, where='field'):
+        """over: окно, над которым висеть. where: 'field' над полем для просьбы, 'low' у самого низа посередине, 'menu' рядом с
+        меню редактора."""
         super().__init__(daemon=True, name='tip')
-        self.over, self.count, self.text, self.low = over, count, text, low
-        self.done, self.hwnd, self.size = threading.Event(), None, (0, 0)
+        self.over, self.count, self.text, self.where = over, count, text, where
+        self.done, self.hwnd, self.size, self.at = threading.Event(), None, (0, 0), None
         self.start()
 
     def close(self):
@@ -129,12 +131,18 @@ class Tip(threading.Thread):
     def follow(self, k):
         """Встать над окном чата. Оно свёрнуто или слишком маленькое: спрятаться."""
         left, top, right, bottom = desktop.visible_rect(self.over)
-        x, y = right - round(ASIDE * k) - self.size[0], bottom - round(ABOVE * k) - self.size[1]
-        if self.low:
-            x, y = (left + right - self.size[0]) // 2, bottom - round(LOW * k) - self.size[1]
+        w, h = self.size
+        x, y = right - round(ASIDE * k) - w, bottom - round(ABOVE * k) - h
+        if self.where == 'low':
+            x, y = (left + right - w) // 2, bottom - round(LOW * k) - h
+        elif self.where == 'menu':                                     # ниже всё закрывает собой картинка обоев
+            x, y = min(left + round(MENU * k), right - w), top + round(BAR * k)
         if user32.IsIconic(self.over) or x < left or y < top:
+            self.at = None
             user32.ShowWindow(self.hwnd, 0)
             return
         above = user32.GetWindow(self.over, 3)                         # GW_HWNDPREV: кто лежит прямо над чатом
-        order = 0x4 if above == self.hwnd else 0                       # SWP_NOZORDER: уже на месте
-        user32.SetWindowPos(self.hwnd, above or None, x, y, 0, 0, 0x1 | 0x10 | 0x40 | order)          # NOSIZE | NOACTIVATE | SHOWWINDOW
+        if above != self.hwnd or self.at != (x, y):                    # без нужды порядок чужих окон не трогаем
+            self.at = x, y
+            order = 0x4 if above == self.hwnd else 0                   # SWP_NOZORDER: уже на месте
+            user32.SetWindowPos(self.hwnd, above or None, x, y, 0, 0, 0x1 | 0x10 | 0x40 | order)      # NOSIZE | NOACTIVATE | SHOWWINDOW
