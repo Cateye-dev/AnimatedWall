@@ -305,7 +305,9 @@ class Together(Play):
         self.assertEqual((made['body'], made['hint'], made['wish']),
                          ('tune', 'Ожило вот что: звёзды, луна, море, снег. Остальное умеет только чат: выбери его вверху и нажми «Отправить».', 'Пусть идёт снег, а кот спит'))
         self.assertEqual((out['rows'], out['chat_opened']), ([[name, True, '100%'] for name in ('Звёзды', 'Луна', 'Море', 'Снег')], 0))
-        self.assertEqual(out['snapped'], [True, [960, 540], True])
+        new, size, shown = out['snapped']
+        self.assertEqual((new, shown), (True, True))
+        self.assertLessEqual(max(abs(size[0] - 960), abs(size[1] - 540)), 2, size)      # просмотр бывает на точку шире или уже
         self.assertLess(out['shown'][1], 0.85 * out['shown'][0])                       # показываем море: остальное темнеет
         self.assertEqual((out['off'][0], out['off'][1].get('fx2')), (['Луна', False, '0%'], 0))
         self.assertEqual((out['on'][0], out['on'][1].get('fx2', 1)), (['Луна', True, '100%'], 1))

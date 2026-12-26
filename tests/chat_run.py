@@ -782,7 +782,7 @@ def together(h):
     out['right'] = drag(ours, ((area[0] + area[2]) // 2, area[1], area[2], area[3]))                # прижали к правому краю
     desktop.close_window(chat)
     end = time.monotonic() + 5
-    while pair.together() and time.monotonic() < end:
+    while (pair.chat or not zoomed()) and time.monotonic() < end:      # окна уже нет, а весть об этом может ещё идти
         time.sleep(0.05)
     out['alone'] = [pair.together(), pair.chat, desktop.window_alive(ours), zoomed()]
     out['home'] = [home, h.window.frame.place()]

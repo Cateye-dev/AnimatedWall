@@ -507,7 +507,7 @@
   function snap() {
     if (!shot || shown && dim > 0.01 || !paused && !resting && souls.some(function (o) { return o.shut > 0.02; })) { return; }            // пока показываем место, остальное тёмное: такой снимок не годится
     var fn = shot, w = canvas.width, h = canvas.height, k = 960 / w, was = small; shot = null;
-    if (k > 1) { canvas.width = 960; canvas.height = Math.round(h * k); small = null; picture(); }      // в маленьком окне и снимок вышел бы маленьким, а он ещё и обложка в библиотеке обоев
+    if (k > 1) { canvas.width = 960; canvas.height = Math.round(960 * innerHeight / innerWidth); small = null; picture(); }      // в маленьком окне и снимок вышел бы маленьким, а он ещё и обложка в библиотеке обоев
     var url = canvas.toDataURL('image/jpeg', 0.92);
     if (k > 1) { canvas.width = w; canvas.height = h; small = was; picture(); }
     fn(url);
