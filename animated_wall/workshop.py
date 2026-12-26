@@ -118,6 +118,8 @@ def lead(engine, going):
     try:
         while going() and time.monotonic() - start < LEAD:
             now, editor = wengine.window()
+            if editor:
+                wengine.Calm.over(now)
             if now != over:
                 if tip:
                     tip.close()

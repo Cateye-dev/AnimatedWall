@@ -378,6 +378,7 @@ class Program:
         self.send = lambda text: None
         self.give_up()
         self.library.empty()
+        wengine.Calm.stop()
         if self.maker.talk:
             self.maker.talk.close()                    # окно чата открывали мы, поэтому и закрываем
 

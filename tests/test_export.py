@@ -1,14 +1,19 @@
 """Папки для Lively и Wallpaper Engine."""
+import ctypes
 import json
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from ctypes import wintypes as W
 from pathlib import Path
 from unittest import mock
 
 from animated_wall import cage, desktop, export, files, lively, wall, wengine
 from animated_wall.walls import Wall
+from animated_wall.winapi import WNDPROC, user32
 
 HERE = Path(__file__).parent
 
@@ -123,6 +128,63 @@ class EngineFolder(unittest.TestCase):
         finally:
             for p in started:
                 p.communicate(b'\n')
+
+
+class WNDCLASS(ctypes.Structure):
+    _fields_ = [('style', W.UINT), ('proc', WNDPROC), ('a', ctypes.c_int), ('b', ctypes.c_int), ('instance', W.HINSTANCE), ('icon', W.HICON),
+                ('cursor', W.HANDLE), ('brush', W.HBRUSH), ('menu', W.LPCWSTR), ('name', W.LPCWSTR)]
+
+
+class Calm(unittest.TestCase):
+    """Окна редактора понарошку: классы те же, на экране их не видно."""
+
+    def setUp(self):
+        for name in ('WPEUI', 'WPEUIPreview', 'WPEDesktopCEFWindow'):
+            ctypes.windll.user32.RegisterClassW(ctypes.byref(WNDCLASS(proc=ctypes.cast(ctypes.windll.user32.DefWindowProcW, WNDPROC), name=name)))
+        self.editor, self.other = self.make('WPEUI'), self.make('WPEUI')
+        self.pane, self.foreign = self.make('WPEUIPreview', self.editor), self.make('WPEUIPreview', self.other)
+        self.inner = self.make('WPEDesktopCEFWindow', self.pane, 0x40000000)
+        self.make('WPEDesktopCEFWindow', self.foreign, 0x40000000)
+
+    def tearDown(self):
+        for hwnd in (self.editor, self.other):
+            user32.DestroyWindow(hwnd)
+
+    def make(self, name, parent=None, style=0x80000000):
+        hwnd = user32.CreateWindowExW(0, name, None, style, 0, 0, 10, 10, parent, None, None, None)
+        self.assertTrue(hwnd, name)
+        return hwnd
+
+    def until(self, what):
+        end, message = time.monotonic() + 5, W.MSG()
+        while not what() and time.monotonic() < end:
+            user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1)
+            time.sleep(0.01)
+        return bool(what())
+
+    def deaf(self):
+        return not user32.IsWindowEnabled(self.pane)
+
+    def test_picture_in_the_editor_takes_no_mouse(self):
+        self.assertEqual(wengine.picture(self.editor), self.pane)
+        watch = wengine.Calm.over(self.editor)
+        self.assertIs(wengine.Calm.over(self.editor), watch)
+        self.assertTrue(self.until(self.deaf))
+        user32.EnableWindow(self.pane, True)                               # после формы публикации редактор показывает просмотр заново
+        self.assertTrue(self.until(self.deaf))
+        self.assertTrue(user32.IsWindowEnabled(self.foreign))              # чужое окно не наше дело
+        user32.DestroyWindow(self.inner)                                   # вместо веб-обоев открыли сцену: ей мышка нужна
+        self.assertTrue(self.until(lambda: not self.deaf()))
+        self.make('WPEDesktopCEFWindow', self.pane, 0x40000000)
+        self.assertTrue(self.until(self.deaf))
+        threading.Thread(target=wengine.Calm.stop).start()                 # нашу программу закрыли
+        self.assertTrue(self.until(lambda: not self.deaf() and not wengine.Calm.watched))
+
+    def test_watch_ends_with_the_editor(self):
+        wengine.Calm.over(self.editor)
+        self.assertTrue(self.until(self.deaf))
+        user32.DestroyWindow(self.editor)
+        self.assertTrue(self.until(lambda: not wengine.Calm.watched))
 
 
 class Places(unittest.TestCase):

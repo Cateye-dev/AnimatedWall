@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 import winreg
 from dataclasses import dataclass
@@ -254,6 +255,58 @@ def window():
     одинаковы, но это два процесса, и второй она запускает с ключом -window editor."""
     found = next((h for h in desktop.windows() if desktop.window_class(h) == 'WPEUI' and not user32.IsIconic(h)), 0)
     return found, bool(found) and '-window editor' in desktop.command_line(desktop.window_pid(found))
+
+
+def picture(editor):
+    """Окно редактора, где он показывает веб-обои. 0: такого нет."""
+    found = None
+    while found := user32.FindWindowExW(None, found, 'WPEUIPreview', None):
+        if user32.GetWindow(found, 4) == editor and user32.FindWindowExW(found, None, 'WPEDesktopCEFWindow', None):       # GW_OWNER
+            return found
+    return 0
+
+
+class Calm(threading.Thread):
+    """Редактор остаётся живым, пока он открыт.
+
+    Ошибка самой Wallpaper Engine, версия 2.9.74: щёлкнули мышкой по веб-обоям в просмотре редактора или закрыли там форму
+    публикации, и его окно больше не нажимается. Если просмотр мышку не берёт, этого не бывает: проверено вживую. У сцен в
+    просмотре работают мышкой, поэтому их не трогаем."""
+    watched = {}                                       # окно редактора: кто за ним смотрит
+
+    def __init__(self, editor):
+        super().__init__(daemon=True, name='calm')
+        self.editor, self.off, self.done = editor, 0, threading.Event()
+        self.watched[editor] = self
+        self.start()
+
+    @classmethod
+    def over(cls, editor):
+        return cls.watched.get(editor) or cls(editor)
+
+    @classmethod
+    def stop(cls):
+        """Наша программа закрывается: вернуть, как было."""
+        for calm in [*cls.watched.values()]:
+            calm.done.set()
+            calm.join(1)
+
+    def run(self):
+        while user32.IsWindow(self.editor) and not self.done.is_set():
+            found = picture(self.editor)
+            if found != self.off:
+                self.free()
+                self.off = found
+            if found and user32.IsWindowEnabled(found):
+                user32.EnableWindow(found, False)
+            self.done.wait(0.1)
+        self.free()
+        self.watched.pop(self.editor, None)
+
+    def free(self):
+        if self.off:
+            user32.EnableWindow(self.off, True)
+        self.off = 0
 
 
 def current(engine):
