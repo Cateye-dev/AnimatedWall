@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 from animated_wall import browser, cdp, check, look, scene, wall, wishes
 from animated_wall.library import Version
@@ -98,6 +98,17 @@ class Outline(unittest.TestCase):
         self.assertEqual(scene.sharper({}, self.full), {})                             # ответ оборван
 
 
+def night():
+    """Тёмная комната: слева рыжая кошачья голова, справа огонёк."""
+    room = Image.new('RGB', (1920, 1080), '#16131c')
+    draw = ImageDraw.Draw(room)
+    for box, colour in (((380, 430, 580, 630), '#fcb85c'), ((420, 490, 465, 550), 'white'), ((500, 490, 545, 550), 'white'), ((436, 510, 454, 532), 'black'), ((516, 510, 534, 532), 'black')):
+        draw.ellipse(box, fill=colour, outline='#3a2010', width=6)
+    glow = ImageOps.invert(Image.radial_gradient('L').resize((420, 420))).point(lambda v: min(255, int(v * v / 150)))
+    room.paste((255, 222, 140), (1230, 330), glow)
+    return room
+
+
 @unittest.skipUnless(EDGE, 'нужен Edge')
 class Looking(unittest.TestCase):
     @classmethod
@@ -115,6 +126,8 @@ class Looking(unittest.TestCase):
                 storm.paste((228, 236, 255), mask=cls.line)
             storm.save(cls.home / 'storm.jpg', quality=92)
             cls.storm = look.see(b, cls.home / 'storm.jpg')
+            night().save(cls.home / 'night.jpg', quality=92)
+            cls.night = look.see(b, cls.home / 'night.jpg')
             pairs = [(m, e) for m in [*cls.found['effects'], *cls.found['spares']] for e in scene.clean({'effects': [m]})[1]]
             cls.marks, cls.baked = [m for m, _ in pairs], scene.fit(b, [e for _, e in pairs], LAKE)
 
@@ -136,6 +149,10 @@ class Looking(unittest.TestCase):
             ImageDraw.Draw(where).polygon([(x / 100 * where.width, y / 100 * where.height) for x, y in shape], fill=255)
         self.assertGreater(share(where, self.line), 0.9)
         self.assertLess(sum(where.histogram()[128:]), 0.05 * where.width * where.height)
+
+    def test_an_orange_cat_is_not_a_candle(self):
+        """Оба яркие и жёлтые, но светит только огонёк."""
+        self.assertEqual([round(e['at'][0]) for e in self.night['effects'] if e['type'] == 'light'], [75])
 
     def test_nothing_to_move(self):
         self.assertEqual(self.grey['effects'], [])

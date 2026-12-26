@@ -82,15 +82,16 @@ def installer():
 
 
 def check(exe):
-    """Собранная программа открывает окно, принимает готовые обои и картинку, проверяет их и кладёт в свою папку."""
+    """Собранная программа открывает окно, принимает готовые обои и картинки, находит на них море и персонажа и кладёт обои в свою папку."""
     from tests import hidden
-    for sample in ('dots.html', 'lake/background.jpg'):
+    for sample, alive in (('dots.html', ''), ('lake/background.jpg', 'water'), ('girl/background.jpg', 'blink')):
         home = Path(tempfile.mkdtemp(prefix='aw-build-'))
         try:
             code, _ = hidden.run([str(exe), '--home', str(home), '--smoke', str(ROOT / 'tests' / 'samples' / sample)], 150, home)
             walls, log = list((home / 'walls').glob('*/wall.json')), home / 'log.txt'
-            if code or not walls or log.exists():
-                raise SystemExit(f'Собранная программа не работает: {sample}, код {code}, обоев {len(walls)}\n' + (log.read_text(encoding='utf-8') if log.exists() else ''))
+            found = not alive or any(f'"type": "{alive}"' in page.read_text(encoding='utf-8') for page in (home / 'walls').rglob('*.html'))
+            if code or not walls or not found or log.exists():
+                raise SystemExit(f'Собранная программа не работает: {sample}, код {code}, обоев {len(walls)}, движение нашлось: {found}\n' + (log.read_text(encoding='utf-8') if log.exists() else ''))
         finally:
             shutil.rmtree(home, ignore_errors=True)
 
@@ -105,7 +106,7 @@ def main():
     print(f'программа: {folder.relative_to(ROOT)}, {size / 1e6:.0f} МБ')
     if a.check:
         check(folder / f'{NAME}.exe')
-        print('проверено: окно открылось, готовые обои приняты, картинка ожила')
+        print('проверено: окно открылось, готовые обои приняты, картинка ожила, персонаж моргает')
     setup = installer()
     print(f'установщик: {setup.relative_to(ROOT)}, {setup.stat().st_size / 1e6:.0f} МБ' if setup else 'установщик не собран: нет Inno Setup')
 

@@ -215,7 +215,7 @@
       var n = s.list.length, lamp = 0, pane = 0, green = 0, house = 0, w = s.x1 - s.x0 + 1, h = s.y1 - s.y0 + 1;
       s.list.forEach(function (j) { lamp += both.lamp[j] / n; pane += both.pane[j] / n; house += both.home[j] / n; green += px[4 * j + 1] / n; });
       if (house > 0.5) { if (n > 0.00004 * N) { windows.push(s); } return; }      // окно с переплётом
-      if (n > 0.00004 * N && n < 0.02 * N && w < 4 * h && h < 6 * w && (pane < 0.4 || outside < 90 * seen) && (lamp > 0.35 || green > 142 && alone(px, s))) {      // green: пламя жёлтое, а тюльпан красный. За окном день: жёлтое пятно на стекле или шторе это солнце, а не свеча
+      if (n > 0.00004 * N && n < 0.02 * N && w < 4 * h && h < 6 * w && (pane < 0.4 || outside < 90 * seen) && (lamp > 0.35 || green > 142 && alone(px, s) && (lamp > 0.15 || glows(px, s)))) {      // green: пламя жёлтое, а тюльпан красный. За окном день: жёлтое пятно на стекле или шторе это солнце, а не свеча
         out.push({ n: n * (1 + 2 * lamp), s: s, w: w, h: h, at: [50 * (s.x0 + s.x1 + 1) / W, 50 * (s.y0 + s.y1 + 1) / H], size: 100 * Math.sqrt(n / Math.PI) * 1.2 / H, kind: lamp > 0.35 ? 'lamp' : 'candle' }); }
     });
     out = out.filter(function (q) {                          // блик на столе или мокрой дороге лежит прямо под своим огнём. Сам по себе он не мигает
@@ -255,6 +255,20 @@
     s.list.forEach(function (j) { own += at(j) / s.list.length; });
     for (k = 0; k < 24; k++) { var u = Math.round(x + r * Math.cos(k * Math.PI / 12)), v = Math.round(y + r * Math.sin(k * Math.PI / 12)); if (u >= 0 && v >= 0 && u < W && v < H) { n++; dark += at(v * W + u) < (part || 0.75) * own; } }
     return dark > 0.6 * n;
+  }
+  // Модель лампы не видит, а место яркое и жёлтое. У огонька светлая середина, и вокруг ровно темнеет. У рыжего кота, доски на солнце и
+  // жёлтой листвы внутри рисунок, а край резкий: мерцать им незачем
+  function glows(px, s) {
+    var n = s.list.length, r = Math.max(1.5, Math.sqrt(n / Math.PI)), cx = 0, cy = 0, own = 0, v = [], hot = {}, sum = [0, 0, 0, 0], all = [0, 0, 0, 0], ends = [1.2, 1.6, 2.2, 3, 4.5], dark = 0, full = 0, inner = 0, ups = 0, top = 0, x, y, k, t;
+    function at(j) { return 0.3 * px[4 * j] + 0.59 * px[4 * j + 1] + 0.11 * px[4 * j + 2]; }
+    s.list.forEach(function (j) { cx += j % W / n; cy += (j / W | 0) / n; own += at(j) / n; v.push(at(j)); hot[j] = 1; });
+    v.sort(function (a, b) { return b - a; }); v = v.slice(0, Math.max(1, Math.round(0.08 * n))); v.forEach(function (a) { top += a / v.length; }); if (top < 203) { return false; }
+    for (y = Math.max(0, Math.floor(cy - 4.5 * r)); y <= Math.min(H - 1, cy + 4.5 * r); y++) { for (x = Math.max(0, Math.floor(cx - 4.5 * r)); x <= Math.min(W - 1, cx + 4.5 * r); x++) {
+      var d = Math.hypot(x - cx, y - cy) / r, l = at(y * W + x); if (d < 0.8) { inner++; dark += l < 0.55 * own; full += hot[y * W + x] || 0; } for (k = 0; k < 4; k++) { if (d > ends[k] && d <= ends[k + 1]) { sum[k] += l / own; all[k]++; } }
+    } }
+    for (k = 0; k < 24; k++) { var was = -1; for (t = 0; t < 3.2; t += Math.max(0.12, 1 / r)) { x = Math.round(cx + r * t * Math.cos(k * Math.PI / 12)); y = Math.round(cy + r * t * Math.sin(k * Math.PI / 12)); if (x < 0 || y < 0 || x >= W || y >= H) { break; } var now = at(y * W + x); if (was >= 0) { ups += Math.max(0, now - was) / own / 24; } was = now; } }
+    sum = sum.map(function (a, k) { return all[k] ? a / all[k] : 0; });
+    return full > 0.7 * inner && dark <= 0.05 * inner && ups < 0.25 && sum[0] < 0.9 && sum[1] < sum[0] && sum[2] < sum[1] && sum[3] < Math.min(0.66, sum[2] + 0.02);
   }
   function disc(px, sky, night, yellow) {                    // луна или солнце: самый ровный светлый круг на небе. Порог яркости пробуем разный: по луне идут тени и тучи
     var i, v = [], lum = new Float32Array(N), m = new Uint8Array(N), mid, best = null, warm = 0, n = 0;
@@ -424,6 +438,7 @@
       (e.off ? unsure : sure).push(e); return e;
     }
     var bolt = sky && bolts(image, sky), night = sky && starry(px, sky, bolt), orb = null, bit = sky || place(a, b, 'sky', 0.003), light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night);      // день или ночь, видно и по клочку неба
+    if (who) { light.lights = light.lights.filter(function (l) { return !who.people.some(function (h) { return Math.hypot(l.at[0] / 100 * W / H - h.at[0], l.at[1] / 100 - h.at[1]) < 1.2 * h.size; }); }); }      // лицо у камина тоже яркое и жёлтое, но оно не свеча
     if (sky) {
       orb = sky.ok && (disc(px, sky, night.night) || night.night && disc(px, sky, true, true));
       sky.thin = thin(px, sky, bolt); sky.relief = relief(px, sky, bolt ? sky.thin.mask.map(function (v, i) { return v || bolt[i]; }) : sky.thin.mask);      // мачты, провода и молния не в счёт: они не облака и стоят
