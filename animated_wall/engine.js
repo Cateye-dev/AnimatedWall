@@ -26,8 +26,13 @@
   window.livelyWallpaperPlaybackChanged = function (text) {
     var was = paused;
     paused = !!JSON.parse(text).IsPaused;
-    if (was && !paused) { last = performance.now(); next(); }
+    if (was && !paused) { rewind(10800); last = performance.now(); next(); }
   };
+  // Видеокарта помнит время только с семью знаками: через несколько суток дождь пошёл бы рывками. Поэтому часы отматываем, лучше всего пока обоев никто не видит
+  function rewind(limit) {
+    var back = time - 40; if (time < limit) { return; }
+    time = 40; stirred -= back; souls.forEach(function (o) { o.until -= back; o.wink -= back; o.asked -= back; });
+  }
 
   // ---- общая часть шейдера ----
   function f(x) { x = Number(x) || 0; return x === Math.floor(x) ? x + '.' : String(+x.toFixed(5)); }
@@ -620,7 +625,7 @@
     next();
     var real = Math.max(now - last, 0), dt = Math.min(real / 1000, 0.1), q;
     if (real < 1000 / STEPS[step][0] - 4) { return; }        // экран частый, а нам столько кадров не нужно: видеокарте легче
-    last = now; time += dt * s.speed; if (souls.length) { live(dt * s.speed); } FX.forEach(function (e) { e.gone = (e.gone || 0) + dt * s.speed * force(e); });      // gone: сколько уже проплыло
+    rewind(real > 1500 ? 10800 : 86400); last = now; time += dt * s.speed; if (souls.length) { live(dt * s.speed); } FX.forEach(function (e) { e.gone = (e.gone || 0) + dt * s.speed * force(e); });      // gone: сколько уже проплыло
     if (real < 200) { frames++; spent += real; gap = spent / frames; if (clock && frames === 600) { frames = 300; spent /= 2; } }
     bass += (heard - bass) * (1 - Math.exp(-9 * dt)); heard *= Math.exp(-3 * dt);
     while (asked.length && gl.getQueryParameter(asked[0], gl.QUERY_RESULT_AVAILABLE)) {

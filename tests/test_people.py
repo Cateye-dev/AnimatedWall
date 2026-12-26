@@ -38,7 +38,7 @@ class Person(unittest.TestCase):
             effects = scene.clean({'effects': cls.found['effects']})[1]
             cls.effects, masks = scene.fit(b, effects, GIRL, cls.found['who'])
             html = scene.page('Девушка', cls.effects, masks)
-            cls.wink = html.count(WINK)
+            cls.wink, cls.html = html.count(WINK), html
             files = {'/index.html': ('text/html; charset=utf-8', html.replace(WINK, 'wink: 41').encode('utf-8')), '/background.jpg': ('image/jpeg', GIRL.read_bytes())}
             cls.page = cdp.Page(b, files, W, H)
             cls.page.before_load(live.CLOCK)
@@ -109,6 +109,29 @@ class Person(unittest.TestCase):
         self.assertGreater(after, 0.95 * was)
         self.assertLess(change(self.open, self.shut, (540, 250, 645, 330)), 0.4)       # рот и подбородок стоят
         self.assertLess(iris(self.asked)[0], 0.08 * was)                               # сдвинули ползунок «Моргание», и сразу видно, что он делает
+
+    def test_runs_for_days(self):
+        """Видеокарта не помнит большое время точно, поэтому после паузы часы начинаются сначала. И девушка моргает дальше."""
+        spy = '''(() => { const p = WebGL2RenderingContext.prototype, one = p.uniform1f, three = p.uniform1fv; window.seen = { time: 0, shut: 0 };
+          p.uniform1f = function (at, v) { seen.time = Math.max(seen.time, v); one.call(this, at, v); };
+          p.uniform1fv = function (at, v) { if (v.length === 3) { seen.shut = Math.max(seen.shut, ...v); } three.call(this, at, v); }; })()'''
+        files = {'/index.html': ('text/html; charset=utf-8', self.html.replace('time = 40,', 'time = 20000,').encode()), '/background.jpg': ('image/jpeg', GIRL.read_bytes())}
+        with cdp.Browser(EDGE) as b:
+            page = cdp.Page(b, files, W, H)
+            page.before_load(live.CLOCK)
+            page.open()
+            page.pump(1)
+            page.js(spy)
+            for i, e in enumerate(self.effects, 1):
+                page.js(f"livelyPropertyListener('fx{i}', {int(e['type'] == 'blink')})")
+            page.js('__awStep(100, false)')
+            self.assertGreater(page.js('seen.time'), 20000)                            # у человека на глазах картинка не прыгает
+            for paused in ('true', 'false'):
+                page.js(f"livelyWallpaperPlaybackChanged('{{\"IsPaused\": {paused}}}')")
+            page.js('seen.time = seen.shut = 0; __awStep(6500, false)')
+            self.assertLess(page.js('seen.time'), 60)
+            self.assertGreater(page.js('seen.shut'), 0.9)
+            self.assertEqual(page.errors, [])
 
 
 @unittest.skipUnless(EDGE, 'нужен Edge')
