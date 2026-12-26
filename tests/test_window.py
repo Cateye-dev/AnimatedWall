@@ -425,6 +425,13 @@ class RealWindow(unittest.TestCase):
         self.assertNotIn('error', out, out.get('error'))
         return out
 
+    def alive(self, moves, least):
+        """Обои из картинки двигаются. На серверах GitHub видеокарты нет, и движок ставит неподвижный кадр: так и задумано."""
+        if hidden.SERVER:
+            self.assertLess(moves, 0.0005)
+        else:
+            self.assertGreater(moves, least)
+
     def test_pause_keeps_the_picture(self):
         """Новый размер стирает холст, а на паузе его некому нарисовать: обои не должны стать чёрными."""
         for title, (seen, moves) in self.run_window('resting').items():
@@ -435,8 +442,9 @@ class RealWindow(unittest.TestCase):
         out = self.run_window('usual')
         self.assertEqual(out['start'][1:], ['Создать', 2])                             # на первом листе видны обе прежние работы
         self.assertIn('start', out['start'][0])
+        self.assertGreater(out['Море точек']['moves'], 0.002)
+        self.alive(out['Проба']['moves'], 0.002)
         for title in ('Море точек', 'Проба'):
-            self.assertGreater(out[title]['moves'], 0.002, title)
             self.assertLess(out[title]['still'], 0.0005, title)
             self.assertGreater(out[title]['on_pause'], 0.002, title)                   # ползунок виден в деле и на паузе
             self.assertGreater(out[title]['wide_on_pause'], 0.9, title)                # и во весь экран обои на месте, а не чёрный лист
@@ -469,7 +477,7 @@ class RealWindow(unittest.TestCase):
         self.assertEqual((out['made'], out['title']), ({'Звёзды': 1, 'Луна': 1, 'Море': 1}, ['Lake Bled from the mountain', 'Картинка: Ann Lee, CC BY-SA 4.0']))
         self.assertEqual((out['words'][1], out['after_words']), (0, out['made'] | {'Море': 0, 'Птицы': 1}))
         self.assertEqual((out['mood'][1], out['after_mood']), (0, out['after_words'] | {'Сердечки': 1}))                       # «романтично» в списке слов нет: поняла модель
-        self.assertGreater(out['moves'], 0.0005)
+        self.alive(out['moves'], 0.0005)
 
     def test_second_start_opens_the_file_in_the_first_window(self):
         out = self.run_window('twice')
@@ -512,6 +520,7 @@ class RealWindow(unittest.TestCase):
         self.assertEqual(out.returncode, 1, out.stderr)
         self.assertIn('Microsoft Edge WebView2', out.stdout)                          # на каком языке, решает Windows
 
+    @unittest.skipIf(hidden.SERVER, 'без видеокарты каждая настройка рисуется минутами')
     def test_every_setting_changes_the_picture(self):
         out = self.run_window('settings')
         for title, seen in out.items():
