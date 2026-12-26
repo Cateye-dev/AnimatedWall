@@ -63,7 +63,9 @@ const meet = {
     $('enters').hidden = !!this.picked && !now?.sends; // честно: здесь Enter нажимает человек
   },
   address(own) {
-    const field = make('input', { type: 'text', value: own ? menu.site : '', placeholder: 'https://', spellcheck: false, autocomplete: 'off', ariaLabel: words.bAddress });
+    const wrong = this.is === 'wrong';                 // не подошло: пусть поправит, а не вписывает заново
+    const field = make('input', { type: 'text', value: wrong ? this.typed : own ? menu.site : '', placeholder: 'https://', spellcheck: false, autocomplete: 'off', ariaLabel: words.bAddress });
+    field.classList.toggle('wrong', wrong);
     field.oninput = () => field.classList.remove('wrong');
     field.onkeydown = e => { if (e.key === 'Enter') { this.go(field); } };
     field.onpaste = () => setTimeout(() => this.go(field));
@@ -71,7 +73,13 @@ const meet = {
   },
   async go(field) {                                    // открыть сайт, адрес которого вписали
     const chats = await ask('site', field.value);
-    if (!chats) { field.classList.add('wrong'); this.hear({ is: 'wrong', why: chats === false ? words.bSilent : words.bWrong }); return; }
+    if (this.picked !== 'other') { return; }           // пока там отвечали, человек выбрал другой чат
+    if (!chats) {
+      this.typed = field.value;
+      this.hear({ is: 'wrong', why: chats === false ? words.bSilent : words.bWrong });
+      $('cards').querySelector('input').focus();
+      return;
+    }
     menu.take(chats);
     this.picked = chats.chat;
     this.start();

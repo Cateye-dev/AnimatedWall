@@ -328,7 +328,7 @@ class First(Play):
         self.assertEqual((out['ready']['wait'], out['ready']['next'][1]), ('Чат готов', False))
         self.assertGreater(out['place'][0], out['ready']['moved'][0])                                                    # окно стояло посередине и уступило место чату
         self.assertEqual(out['ready']['moved'][2], out['ready']['chat'][0])
-        self.assertEqual((out['wrong']['wait'], out['wrong']['next'][1]), ('Это не похоже на адрес сайта', True))
+        self.assertEqual((out['wrong']['wait'], out['wrong']['next'][1], out['wrong']['field']), ('Это не похоже на адрес сайта', True, ['просто слова', True, True]))
         self.assertEqual((out['own']['wait'], out['own']['chat'], out['own']['enters'], out['own']['windows']), ('Чат готов', 'other', False, 1))
         self.assertEqual((out['chatgpt']['enters'], out['chatgpt']['windows']), (True, 1))
         self.assertEqual((out['one']['title'], out['one']['homes'], out['one']['both']), ('Нашла, куда ставить обои', ['Lively установлена'], 'Новые обои будут добавляться в Lively.'))

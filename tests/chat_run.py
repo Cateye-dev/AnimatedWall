@@ -536,7 +536,7 @@ def first(h):
     pick(3)
     h.js('const f = $("cards").querySelector("input"); f.value = "просто слова"; f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }))')
     h.wait('meet.is === "wrong"')
-    out['wrong'] = sheet()
+    out['wrong'] = sheet() | {'field': h.js('const f = $("cards").querySelector("input"); return [f.value, f.classList.contains("wrong"), document.activeElement === f]')}
     h.js(f'const f = $("cards").querySelector("input"); f.value = {json.dumps(site.url.replace('127.0.0.1', 'localhost'))}; f.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter" }}))')
     h.wait('meet.is === "ready"', 25)
     out['own'] = sheet() | {'chat': h.program.maker.chat.id, 'windows': chat_windows()}
