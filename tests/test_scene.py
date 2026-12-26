@@ -376,6 +376,44 @@ class Engine(unittest.TestCase):
                       ('twinkle', (0, 0, 50, 55), {}), ('fire', (55, 60, 75, 85), {}), ('lightning', (52, 2, 68, 42), {}),
                       ('light', (80, 20, 84, 30), {'kind': 'candle', 'at': [82, 25], 'size': 5})])
 
+    def test_stars_blink_whole_and_clouds_do_not(self):
+        """Звезда мерцает целиком, а край облака рядом не рябит. И в первую минуту, и когда обои идут второй час."""
+        img = Image.new('RGB', (W, H), (14, 22, 50))
+        clouds = Image.new('L', (W, H))
+        for n in range(7):
+            ImageDraw.Draw(clouds).ellipse((130 * n, 250 + n % 3 * 30, 130 * n + 190, 330 + n % 2 * 40), fill=170)
+        img.paste((190, 205, 235), mask=clouds.filter(ImageFilter.GaussianBlur(3)))
+        stars = [(round(x * H / 46), round(y * H / 46)) for x in range(3, 80, 5) for y in (3, 9, 15)]      # ровно там, где у движка свой ритм
+        for x, y in stars:
+            img.paste((250, 248, 240), (x - 1, y - 1, x + 2, y + 2))
+        with tempfile.TemporaryDirectory() as folder, cdp.Browser(EDGE) as b:
+            background, start = Path(folder, 'background.jpg'), 'time = 40,'
+            img.save(background, quality=95)
+            data = {'effects': [{'type': 'stars', 'name': 'Звёзды', 'falling': False, 'area': [[0, 0], [100, 0], [100, 80], [0, 80]]}]}
+            html = scene.page('Звёзды', *scene.bake(EDGE, scene.clean(data)[1], background))
+            self.assertEqual(html.count(start), 1)
+            for clock in ('40', '4000'):
+                page = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', html.replace(start, f'time = {clock},').encode()), '/background.jpg': ('image/jpeg', background.read_bytes())}, W, H)
+                page.before_load(live.CLOCK)
+                page.open()
+                page.pump(1)
+                bright = 0
+                for _ in range(4):
+                    shots = []
+                    for value in (0, 1):
+                        page.js(f"livelyPropertyListener('fx1', {value}); for (let i = 0; i < 20; i++) {{ __awStep(33, false); }}")
+                        shots.append(page.picture().convert('RGB'))
+                    change = ImageChops.difference(*shots).convert('L')
+                    self.assertLess(change.crop((0, 220, W, 400)).getextrema()[1], 8, clock)
+                    for x, y in stars:
+                        least, most = change.crop((x - 1, y - 1, x + 2, y + 2)).getextrema()
+                        if most > 40:
+                            bright += 1
+                            self.assertGreater(least, 0.3 * most, (clock, x, y))
+                self.assertEqual(page.errors, [])
+                self.assertGreater(bright, 20, clock)
+                page.close()
+
 
 if __name__ == '__main__':
     unittest.main()

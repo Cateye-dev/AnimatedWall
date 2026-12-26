@@ -51,6 +51,9 @@
     // цвет: свечение ярких мест, насыщенность тусклого, глубже тени, чуть темнее по краям
     'vec4 look(vec3 c, vec2 u, vec2 s) { vec3 b = soft(u) * .55 + wide(u) * .45; c += max(b - .22, 0.) * .5 * juice * (1. - c * .6); float l = lum(c), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); c = mix(vec3(l), c, 1. + juice * .38 * (1. - sat));' +
       'c = clamp(c, 0., 1.); c = mix(c, c * c * (3. - 2. * c), juice * .3); vec2 e = s - .5; c *= 1. - juice * .5 * dot(e, e); return vec4(c + (h4(gl_FragCoord.xy).r - .5) / 255., 1.); }',
+    // мерцание: у каждого места свой ритм, у соседних он перетекает один в другой. Умножать время на шум нельзя: чем дольше идут обои, тем мельче от этого рябь
+    'float pulse(vec2 q, float slow, float more) { vec2 i = floor(q), t = fract(q); t = t * t * t * (t * (t * 6. - 15.) + 10.); vec4 a = h4(i), b = h4(i + vec2(1., 0.)), c = h4(i + vec2(0., 1.)), d = h4(i + 1.);' +
+      'vec4 r = sin(T * (slow + more * vec4(a.x, b.x, c.x, d.x)) + 6.283 * vec4(a.y, b.y, c.y, d.y)); return mix(mix(r.x, r.y, t.x), mix(r.z, r.w, t.x), t.y); }',
     'float flick(float k) { return (n1(vec2(T * 2.3, k)) - .5) * 1.1 + (n1(vec2(T * 6.1, k + 40.)) - .5) * .6 + (n1(vec2(T * .5, k + 80.)) - .5) * .7; }'
     ].join('\n');
   }
@@ -183,8 +186,10 @@
         'c *= 1. + m * k * ((g - .47) * 1.5 + .16 * sin(T * .55) + beat * .3);';
     },
     stars: function (e) {                                    // мерцают звёзды самой картинки, изредка падает новая
-      return 'vec3 hp = max(pic(uv) - lod(uv, 3.2), 0.); float a = smoothstep(.02, .1, lum(hp)), ph = n1(p * 46.) * 25. + n1(p * 9.) * 9., tw = .5 + .5 * sin(T * (1.1 + 1.6 * n1(p * 31. + 5.)) + ph);' +
-        'c += hp * a * max(k * (tw * tw * 3.4 - .85), -1.) * m; live = max(live, a * m);' + (!e.fresh ? '' :
+      // вокруг звезды темнее со всех сторон, а у края облака хотя бы с одной не темнее: он не мерцает. Гаснет звезда не до конца, иначе от крупной остаётся кольцо
+      return 'vec3 hp = max(pic(uv) - lod(uv, 3.2), 0.); float a = smoothstep(.02, .1, lum(hp)); if (a > 0.) { vec2 w = vec2(.007 / A, 0.), h = vec2(0., .007); float l = L + 1.;' +
+        'a *= smoothstep(.02, .1, lum(pic(uv)) - max(max(lum(lod(uv + w, l)), lum(lod(uv - w, l))), max(lum(lod(uv + h, l)), lum(lod(uv - h, l)))));' +
+        'float tw = .5 + .5 * pulse(p * 46., 1.1, 1.6); c += hp * a * max(k * (tw * tw * 3.1 - .55), -.6) * m; live = max(live, a * m); }' + (!e.fresh ? '' :
         // звёзд на картинке не было: ярких мало, слабых много, к горизонту и рядом со светом их не видно
         '{ vec3 sum = vec3(0.); for (int i = 0; i < 3; i++) { float fi = float(i), z = 24. + fi * 27.; vec2 q = p * z + fi * 17.; vec4 h = h4(floor(q) + fi * 53.); vec2 o = fract(q) - .5 - (h.xy - .5) * .8; float dd = length(o) / z * FINE, big = pow(h.z, 7.);' +
         'sum += mix(vec3(.78, .87, 1.), vec3(1., .9, .78), h.y) * exp(-dd * dd / (.5 + 1.5 * big)) * (.22 + .78 * big) * (.78 + .22 * sin(T * (.7 + 2.2 * h.w) + h.x * 40.)) * step(.3, h.w); }' +
@@ -193,8 +198,8 @@
         'c += vec3(.85, .93, 1.) * step(0., al) * exp(-al * 14.) * exp(-ac * ac * 1200000.) * sin(t * 3.14) * 1.4 * k * m; } }');
     },
     twinkle: function () {                                   // огни города, гирлянда, окна: дрожат те, что на картинке уже есть. У каждого огня свой ритм
-      return 'vec3 hp = max(pic(uv) - lod(uv, 5.), 0.); float a = smoothstep(.05, .3, lum(hp)), id = n1(p * 10.) * 40. + n1(p * 23.) * 6.;' +
-        'float tw = sin(T * (.6 + 1.1 * n1(p * 6. + 5.)) + id) * .5 + (n1(vec2(T * 2.6, id)) - .5) * .9; c += hp * a * max(tw * .75 * k + beat * .5, -.8) * m; live = max(live, a * m);';
+      return 'vec3 hp = max(pic(uv) - lod(uv, 5.), 0.); float a = smoothstep(.05, .3, lum(hp));' +
+        'float tw = pulse(p * 26., .6, 1.1) * .5 + pulse(p * 26. + 9., 3., 4.) * .3; c += hp * a * max(tw * .75 * k + beat * .5, -.8) * m; live = max(live, a * m);';
     },
     sway: function (e) {                                     // ветки, трава, ткань: у опоры стоят, дальше качаются. Это отдельный слой, фон за ними не шевелится
       if (e.people) { return wind(e); }
