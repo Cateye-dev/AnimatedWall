@@ -128,7 +128,8 @@ class Adapter(unittest.TestCase):
 @unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
 class Cage(unittest.TestCase):
     """Чужая страница заперта, но настройки, звук, пауза и частота кадров до неё доходят. Сама она отвечает сообщением."""
-    ASK = '''window.addEventListener('message', function (e) { if (e.data[0] === 'property' && e.data[1] === 'ask') {
+    ASK = '''window.addEventListener('mousemove', function (e) { got.push(['mouse', e.clientX, e.clientY]); });
+    window.addEventListener('message', function (e) { if (e.data[0] === 'property' && e.data[1] === 'ask') {
       var can = {}; ['open', 'RTCPeerConnection', 'WebTransport'].forEach(function (n) { can[n] = typeof window[n]; });
       try { can.storage = !!localStorage; } catch (x) { can.storage = false; }
       try { can.parent = !!parent.document; } catch (x) { can.parent = false; }
@@ -163,9 +164,9 @@ class Cage(unittest.TestCase):
             p.js(f"wallpaperPropertyListener.applyUserProperties({json.dumps(wengine.project(w)['general']['properties'])}); undefined")
             p.js('wallpaperPropertyListener.applyGeneralProperties({fps: 20}); undefined')
             self.ask(p)                # настройки дождались рамку, а звук идёт без остановки, старый ей не нужен
-            p.js('__sound(new Array(128).fill(0.4)); undefined')
+            p.js('__sound(new Array(128).fill(0.4)); document.getElementById("wall").contentWindow.postMessage(["mouse", 30, 40], "*"); undefined')
             told = self.ask(p)
-            self.assertEqual([x for x in told['got'] if x[0] != 'ask'], [['speed', 1], ['dotColor', '#FF8800'], ['music', True]])
+            self.assertEqual([x for x in told['got'] if x[0] != 'ask'], [['speed', 1], ['dotColor', '#FF8800'], ['music', True], ['mouse', 30, 40]])
             self.assertEqual((told['bands'], told['paused']), (128, None))
             self.assertEqual(told['can'], {'open': 'undefined', 'RTCPeerConnection': 'undefined', 'WebTransport': 'undefined',
                                            'storage': False, 'parent': False})

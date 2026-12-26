@@ -381,6 +381,8 @@ class RealWindow(unittest.TestCase):
         self.assertGreater(times, 15)
         self.assertGreaterEqual(low, 0)
         self.assertTrue(0.4 < high <= 1, high)
+        self.assertAlmostEqual(out['mouse'][0], 0, delta=5)                            # мышка на ползунке справа, и обои это знают
+        self.assertAlmostEqual(out['mouse'][1], 0, delta=0.003)
         self.assertIn('код обращается в интернет', out['dangerous'][0])
         self.assertEqual(out['dangerous'][1], 'Море точек')
         self.assertEqual(out['strangers'], [])

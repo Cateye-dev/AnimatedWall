@@ -98,10 +98,10 @@ class Hands:
         self.js(f'const all = (await ask("begin")).recent; show(await ask("open", all.find(x => x.title === {json.dumps(title)}).id))')
         self.wait('preview.ready')
 
-    def click(self, which):
+    def click(self, which, kinds=('mouseMoved', 'mousePressed', 'mouseReleased')):
         """Нажать настоящей мышью в середину: так видно, не закрывает ли кнопку что-нибудь прозрачное."""
         x, y = self.js(f'const r = document.querySelector({json.dumps(which)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]')
-        for kind in ('mouseMoved', 'mousePressed', 'mouseReleased'):
+        for kind in kinds:
             what = json.dumps({'type': kind, 'x': x, 'y': y, **({} if kind == 'mouseMoved' else {'button': 'left', 'clickCount': 1})})
             self._async(lambda: self.window.core.CallDevToolsProtocolMethodAsync('Input.dispatchMouseEvent', what))
 
@@ -147,6 +147,11 @@ def usual(h):
     h.js('''window.bands = []; const real = preview.send; preview.send = function (name, value) { if (name === 'audio') { bands.push(value); } real.call(this, name, value); };
       $('sound').click(); await new Promise(r => setTimeout(r, 1500)); $('sound').click();''')
     out['sound'] = h.js('return [bands.length, new Set(bands.map(b => b.length)).size, bands[0].length, Math.min(...bands.flat()), Math.max(...bands.flat()), Math.max(...bands.at(-1))]')
+    h.js('window.went = []; const real = preview.send; preview.send = function (...m) { if (m[0] === "mouse") { went.push(m.slice(1)); } real.apply(this, m); }')
+    h.click('.knob [type=range]', ('mouseMoved',))
+    h.wait('went.length')
+    out['mouse'] = h.js('''const r = preview.frame.getBoundingClientRect(), knob = document.querySelector('.knob [type=range]').getBoundingClientRect();
+      return [went.at(-1)[0] - screen.width, went.at(-1)[1] / screen.width - (knob.top + knob.height / 2 - r.top) / r.width]''')
     h.drop(ROOT / 'tests' / 'samples' / 'leak.html')
     h.wait('$("hint").classList.contains("trouble")')
     out['dangerous'] = h.js('return [$("hint").textContent, $("title").textContent]')

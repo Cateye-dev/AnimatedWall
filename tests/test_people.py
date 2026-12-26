@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image, ImageChops, ImageDraw, ImageStat
 
@@ -56,12 +57,13 @@ class Person(unittest.TestCase):
             cls.open = cls.shoot('blink', 900)
             cls.shut = min((cls.shoot('blink', at) for at in range(1040, 1240, 33)), key=lambda f: iris(f)[0])
             cls.again = cls.shoot('blink', 1800)
+            cls.asked = min((cls.shoot('blink', at, value=1.5) for at in range(1880, 2110, 33)), key=lambda f: iris(f)[0])
 
     @classmethod
-    def shoot(cls, on, at, mouse=None):
+    def shoot(cls, on, at, mouse=None, value=1):
         """Кадр в это мгновение, когда включено только одно движение."""
         for i, e in enumerate(cls.effects, 1):
-            cls.page.js(f"livelyPropertyListener('fx{i}', {int(bool(on) and on in (e['type'], e.get('kind')))})")
+            cls.page.js(f"livelyPropertyListener('fx{i}', {value if on and on in (e['type'], e.get('kind')) else 0})")
         while cls.now < at:
             if mouse:
                 cls.page.js(f"dispatchEvent(new MouseEvent('mousemove', {{ clientX: {mouse[0] * W}, clientY: {mouse[1] * H} }}))")
@@ -106,6 +108,7 @@ class Person(unittest.TestCase):
         self.assertLess(now, 0.08 * was)
         self.assertGreater(after, 0.95 * was)
         self.assertLess(change(self.open, self.shut, (540, 250, 645, 330)), 0.4)       # рот и подбородок стоят
+        self.assertLess(iris(self.asked)[0], 0.08 * was)                               # сдвинули ползунок «Моргание», и сразу видно, что он делает
 
 
 @unittest.skipUnless(EDGE, 'нужен Edge')
@@ -141,6 +144,17 @@ class FromBehind(unittest.TestCase):
         self.assertFalse(any(h['eyes'] for h in found['who']['people']))
         names = [e['name'] for e in found['effects']]
         self.assertEqual((names[0], [n for n in names if n in ('Взгляд за мышкой', 'Моргание')]), ('Дыхание', []))
+
+
+@unittest.skipUnless(EDGE, 'нужен Edge')
+class Trouble(unittest.TestCase):
+    def test_the_rest_comes_alive_anyway(self):
+        """Персонажей найти не вышло, например не хватило памяти. Небо и вода всё равно оживают, а причина видна в журнале."""
+        broken = '<script>awPeople = async function () { throw Error("мало памяти"); };</script><script src="/look.js">'
+        with mock.patch.object(look, 'PAGE', look.PAGE.replace('<script src="/look.js">', broken)), cdp.Browser(EDGE) as b:
+            found = look.see(b, GIRL)
+        self.assertEqual((found['who'], found['seen']['trouble']), (None, 'мало памяти'))
+        self.assertEqual([e['name'] for e in found['effects']], ['Звёзды', 'Луна', 'Вода'])
 
 
 class Words(unittest.TestCase):

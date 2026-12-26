@@ -14,7 +14,10 @@
   var props = JSON.parse(document.getElementById('aw-settings').textContent).properties, s = {}, name;
   for (name in props) { s[name] = props[name].value; }
   var heard = 0, bass = 0, paused = false, time = 40, last = 0;
-  window.livelyPropertyListener = function (key, value) { if (key in s) { s[key] = value; if (resting) { still(); } } };
+  window.livelyPropertyListener = function (key, value) {
+    if (!(key in s)) { return; } var was = s[key]; s[key] = value; if (resting) { still(); }
+    if (was !== value) { souls.forEach(function (o) { if (o.blink && key === 'fx' + (o.blink.i + 1) && o.wink - time > 0.3 && !(time - o.asked < 1)) { o.wink = time + 0.1; o.asked = time; } }); }      // сдвинули «Моргание»: сразу видно, что оно делает
+  };
   window.livelyAudioListener = function (bands) {
     var sum = 0, i;
     for (i = 0; i < 10; i++) { sum += bands[i] || 0; }

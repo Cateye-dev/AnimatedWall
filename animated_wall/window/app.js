@@ -85,13 +85,13 @@ const preview = {
     const { frame, wall } = this;
     setTimeout(() => frame.classList.add('seen'), 250);
     setTimeout(() => { if (this.frame === frame && this.old) { this.old.remove(); this.old = null; } }, 800);
-    if (wall.raw) { setTimeout(() => { if (this.frame === frame) { this.shoot(); } }, 1500); }
+    if (wall.raw) { setTimeout(() => { if (this.frame === frame) { this.shoot(6000); } }, 1500); }      // на слабом компьютере первые кадры идут долго, а снимка здесь никто не ждёт
   },
   // Снимок с движением и с тем, что настроил человек: он станет обложкой обоев
-  async shoot() {
+  async shoot(patience = 800) {
     const { wall, frame } = this;
     if (!this.ready || !wall.own) { return; }
-    const shot = await new Promise(done => { this.shot = done; this.send('shot'); setTimeout(done, 800, ''); });
+    const shot = await new Promise(done => { this.shot = done; this.send('shot'); setTimeout(done, patience, ''); });
     if (this.frame !== frame || !shot) { return; }
     const got = await ask('snap', wall.page, shot);
     if (!got || now.wall !== wall) { return; }
@@ -119,6 +119,13 @@ const preview = {
   },
 };
 addEventListener('message', e => preview.hear(e));
+// Мышка на ползунке, а персонаж всё равно должен за ней смотреть: иначе не видно, что настраиваешь
+addEventListener('pointermove', e => {
+  if (!preview.ready) { return; }
+  const r = preview.frame.getBoundingClientRect(), k = preview.wall.own ? 1 : screen.width / r.width;
+  const put = (at, size) => Math.round(Math.min(size - 1, Math.max(0, at)) * k);
+  preview.send('mouse', put(e.clientX - r.left, r.width), put(e.clientY - r.top, r.height));
+});
 new ResizeObserver(() => preview.fit()).observe($('screen'));
 
 function sound(on) {

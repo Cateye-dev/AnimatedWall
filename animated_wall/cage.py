@@ -28,6 +28,7 @@ INSIDE = '''(function () {
     if (what === 'playback' && typeof livelyWallpaperPlaybackChanged === 'function') { livelyWallpaperPlaybackChanged(a); }
     if (what === 'fps' && window.awFrameRate) { window.awFrameRate(a); }
     if (what === 'show' && window.awShow) { window.awShow(a); }
+    if (what === 'mouse') { var under = document.elementFromPoint(a, b) || document.documentElement; ['pointermove', 'mousemove'].forEach(function (name) { under.dispatchEvent(new MouseEvent(name, { clientX: a, clientY: b, bubbles: true })); }); }
     if (what === 'shot' && window.awShot) { window.awShot(function (url) { home.postMessage(['shot', url], '*'); }); }
   });
   window.addEventListener('load', function () { home.postMessage('ready', '*'); });

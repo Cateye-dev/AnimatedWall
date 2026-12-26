@@ -388,7 +388,9 @@
   function ready() {                                         // считаем на всех ядрах, кроме одного: компьютер человека не должен замереть
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1; ort.env.wasm.wasmPaths = '/';
   }
-  function people(image, a, b, urls, hints) { return awPeople(image, grow(a.figure.map(function (v, i) { return (v + b.figure[i]) / 2; }), a.w, a.h), urls, hints); }
+  async function people(image, a, b, urls, hints) {          // не вышло, например не хватило памяти: небо, вода и огонь оживут и без этого, а причина уйдёт в журнал
+    try { return await awPeople(image, grow(a.figure.map(function (v, i) { return (v + b.figure[i]) / 2; }), a.w, a.h), urls, hints); } catch (e) { return { people: [], trouble: String(e && e.message || e).slice(0, 200) }; }
+  }
   function lively(who) {                                     // движения человека. Точное место каждого masks.js возьмёт у people.js
     var out = [], seen = who ? who.people : [], face = seen.some(function (h) { return h.eyes.length; });
     if (seen.length) { out.push({ type: 'breath', name: 'Дыхание' }); }
@@ -458,7 +460,7 @@
     function about(p) { return p && { share: +p.share.toFixed(3), sure: +p.sure.toFixed(3), argue: +p.argue.toFixed(3) }; }
     lively(who).reverse().forEach(function (e) { (e.off ? unsure : sure).unshift(e); });      // человек на картинке главный: его ползунки первые
     return { effects: sure.concat(unsure), spares: more.list, who: who && who.people.length ? { people: who.people, maps: who.maps } : null,
-      seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean), people: who ? who.people.map(function (h) { return [+(h.sure || 0).toFixed(2), +h.size.toFixed(3), h.eyes.length]; }) : [] },
+      seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean), people: who ? who.people.map(function (h) { return [+(h.sure || 0).toFixed(2), +h.size.toFixed(3), h.eyes.length]; }) : [], trouble: who && who.trouble || '' },
       ms: { load: Math.round(t1 - t0), look: Math.round(t2 - t1), people: Math.round(t3 - t2), rest: Math.round(performance.now() - t3) } };
   };
 })();
