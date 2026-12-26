@@ -131,7 +131,7 @@ class Maker:
         saved = self.library.new(settings.title or path.stem, number)
         if background:
             wall.save_background(background, saved.folder / wall.BACKGROUND)
-        saved.add(answer.html, settings.items, cover)
+        saved.add(answer.html, settings.items, cover, about=settings.about)
         return saved
 
     def attach(self, path, what=''):
@@ -279,7 +279,7 @@ class Maker:
             def ask(number, new):
                 return (prompts.edit_new(what, html, saved.number, number) if new else prompts.edit(what, number)), None
             made = self.good_code(job, talk, talk.get(job, ask, wall.find_answer), ask, saved.background)
-        saved.add(made.html, made.settings.items, made.cover, own, what, made.markup, self.left(saved, made))
+        saved.add(made.html, made.settings.items, made.cover, own, what, made.markup, self.left(saved, made), about=made.settings.about)
         self.remember(saved, talk)
         return saved
 
@@ -294,7 +294,7 @@ class Maker:
             return prompts.markup(saved.description, number), grid
         made = self.good_markup(job, talk, talk.get(job, ask, scene.find), ask, saved.background)
         grid.unlink(missing_ok=True)
-        saved.add(made.html, made.settings.items, made.cover, True, tr('Спросить у чата'), made.markup, self.left(saved, made))
+        saved.add(made.html, made.settings.items, made.cover, True, tr('Спросить у чата'), made.markup, self.left(saved, made), about=made.settings.about)
         self.remember(saved, talk)
         return saved
 
@@ -337,7 +337,8 @@ class Maker:
                 except (cdp.CdpError, OSError) as e:
                     job.go_on()
                     raise Trouble(tr('движение не подогналось под картинку: {}', e)) from e
-                answer = wall.Answer(scene.page(title or tr('Живая картинка'), *baked), own=True)
+                about = wall.line(got.answer.get('about'), wall.ABOUT)
+                answer = wall.Answer(scene.page(title or tr('Живая картинка'), *baked, about=about), own=True)
                 job.step('try')
                 report, settings, cover = job.check(answer, background)
                 if report.ok:
@@ -360,7 +361,7 @@ class Maker:
     def keep(self, talk, made, what, picture=None):
         title = made.settings.title or what[:40] or tr('Живые обои')
         saved = self.library.new(title, made.number, picture, description=' '.join(what.split()))
-        saved.add(made.html, made.settings.items, made.cover, made.markup is not None, markup=made.markup)
+        saved.add(made.html, made.settings.items, made.cover, made.markup is not None, markup=made.markup, about=made.settings.about)
         talk.about = saved.id
         self.remember(saved, talk)
         return saved

@@ -309,7 +309,7 @@ class Together(Play):
         self.assertEqual(out['spares'], ['Дождь', 'Туман', 'Светлячки'])
         self.assertEqual((rows, spares, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман')]], ['Дождь', 'Светлячки'], 1))
         self.assertEqual(wish, 'Пусть идёт снег, а кот спит')                          # добавила туман, а непрошенное слово не стёрла
-        self.assertEqual(out['sent'], [True, False, 0])
+        self.assertEqual((out['sent'], out['library']), ([True, False, 0], ['preview.jpg', True]))          # картинка в обеих программах нынешняя
         self.assertEqual(out['edited']['hint'], READY)
         self.assertEqual([kind for kind, _ in out['given']], ['stars', 'light', 'water', 'snow', 'fog'])
         self.assertLessEqual(max(points for _, points in out['given']), 24)            # чату места называем коротко
@@ -322,8 +322,8 @@ class Together(Play):
     def test_offline(self):
         """Без чата: простые слова, удалить и вернуть."""
         out = self.play('offline')
-        self.assertEqual(out['opens'], [['chat', 2, 'Чат: ChatGPT'], ['web', 4, 'Чат: ChatGPT'], ['own', 6, 'Без интернета']])      # щелчок по панели и скрепка
-        self.assertEqual((out['draft']['opened'], out['draft']['tab']), (7, 'web'))
+        self.assertEqual(out['opens'], [['chat', 1, 'Чат: ChatGPT', False], ['web', 3, 'Чат: ChatGPT', True], ['own', 5, 'Без интернета', True]])      # щелчок по панели, а где нужна картинка, ещё и скрепка
+        self.assertEqual((out['draft']['opened'], out['draft']['tab']), (6, 'web'))
         gone, back = out['cleared'], out['picture_back']
         self.assertEqual((gone['body'], gone['hint'], gone['undo']), ('start', 'Убрала картинку.', True))
         self.assertEqual((back['body'], back['undo']), ('start draft', False))
@@ -380,7 +380,7 @@ class First(Play):
         self.assertEqual(out['chosen'], [False, 'Чат не нужен', ''])
         start, made = out['start'], out['made']
         self.assertEqual((start['tab'], start['next'], start['dots']), ('own', 'Выбрать картинку', 3))
-        self.assertEqual((made['body'], made['hint']), ('tune', 'Ожило вот что: звёзды, луна, море. Лишнее выключи справа.'))
+        self.assertEqual((made['body'], made['hint']), ('tune', 'Ожило вот что: звёзды, луна, море. Лишнее выключи галочкой.'))
         self.assertEqual((out['windows'], out['asked'], out['met'], out['mark']), (0, 0, True, True))
 
     def test_from_the_first_start_to_a_wallpaper(self):
@@ -404,7 +404,7 @@ class First(Play):
         self.assertEqual((out['none']['title'], out['none']['homes'], out['none']['next'][0]),
                          ('Нужна программа для обоев', ['Lively бесплатная, из Microsoft Store Установить', 'Wallpaper Engine платная, из Steam Открыть Steam'], 'Пропустить'))
         self.assertEqual((out['two']['homes'], out['two']['both'], out['two']['next']),
-                         (['Lively установлена', 'Wallpaper Engine установлена'], 'Новые обои будут добавляться сразу в обе.', ['Дальше', False]))
+                         (['Wallpaper Engine установлена', 'Lively установлена'], 'Новые обои будут добавляться в Wallpaper Engine. Lively можно отметить при экспорте.', ['Дальше', False]))
         g = out['g']
         self.assertEqual((g['text'], g['tip'], g['hint'], g['dots']), ('Снегопад ночью, под музыку сильнее.', True, 'Возьми пример или напиши своё.', 3))
         self.assertEqual(g['examples'], [['Снегопад', 'true'], ['Звёздное небо', 'false'], ['Волны под музыку', 'false']])

@@ -27,6 +27,7 @@ WINEVENTPROC = WINFUNCTYPE(None, W.HANDLE, W.DWORD, W.HWND, W.LONG, W.LONG, W.DW
 # библиотека: функция: (что возвращает, типы аргументов)
 SIGNATURES = {
     'user32': {
+        'AllowSetForegroundWindow': (W.BOOL, [W.DWORD]),
         'AttachThreadInput': (W.BOOL, [W.DWORD, W.DWORD, W.BOOL]),
         'BringWindowToTop': (W.BOOL, [W.HWND]),
         'CallWindowProcW': (LRESULT, [P, W.HWND, W.UINT, W.WPARAM, W.LPARAM]),
@@ -118,6 +119,9 @@ SIGNATURES = {
         'OpenProcess': (W.HANDLE, [W.DWORD, W.BOOL, W.DWORD]),
         'QueryFullProcessImageNameW': (W.BOOL, [W.HANDLE, W.DWORD, W.LPWSTR, P]),
     },
+    'ntdll': {
+        'NtQueryInformationProcess': (W.LONG, [W.HANDLE, ctypes.c_int, P, W.ULONG, P]),
+    },
     'shell32': {
         'SHGetKnownFolderPath': (HRESULT, [P, W.DWORD, W.HANDLE, P]),
     },
@@ -134,7 +138,7 @@ SIGNATURES = {
     },
 }
 
-user32 = gdi32 = kernel32 = shell32 = ole32 = oleaut32 = dwmapi = None
+user32 = gdi32 = kernel32 = ntdll = shell32 = ole32 = oleaut32 = dwmapi = None
 
 
 def _load(name):
@@ -151,8 +155,8 @@ def _load(name):
 
 
 if IS_WINDOWS:
-    user32, gdi32, kernel32, shell32, ole32, oleaut32, dwmapi = (
-        _load(name) for name in ('user32', 'gdi32', 'kernel32', 'shell32', 'ole32', 'oleaut32', 'dwmapi'))
+    user32, gdi32, kernel32, ntdll, shell32, ole32, oleaut32, dwmapi = (
+        _load(name) for name in ('user32', 'gdi32', 'kernel32', 'ntdll', 'shell32', 'ole32', 'oleaut32', 'dwmapi'))
 
 
 class GUID(ctypes.Structure):

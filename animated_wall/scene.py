@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from .lang import tr
+from .wall import line
 
 ENGINE = Path(__file__).with_name('engine.js')
 MASKS = Path(__file__).with_name('masks.js')
@@ -144,7 +145,7 @@ def sensible(effects):
 def clean(data):
     """Проверенная разметка: (название, эффекты, замечания). Всё, чего нет в нашем списке, отбрасываем."""
     notes, raw = [], data.get('effects') if isinstance(data, dict) else None
-    title = ' '.join(str((data or {}).get('title') or '').split())[:128]
+    title = line((data or {}).get('title'), 128)
     if not isinstance(raw, list):
         return title, [], ['в разметке нет списка effects']
     raw = [e for e in raw if isinstance(e, dict)]
@@ -290,8 +291,8 @@ def fit(browser, effects, background):
     return better, found['masks']
 
 
-def page(title, effects, masks, picture='background.jpg'):
-    """Готовый HTML-файл обоев. effects и masks: то, что вернула bake()."""
+def page(title, effects, masks, picture='background.jpg', about=''):
+    """Готовый HTML-файл обоев. effects и masks: то, что вернула bake(). about: что на обоях, словами чата."""
     props = {'speed': {'type': 'slider', 'text': tr('Скорость'), 'value': 1, 'min': 0.1, 'max': 3, 'step': 0.1}}
     for i, e in enumerate(effects, 1):
         props[f'fx{i}'] = {'type': 'slider', 'text': e['name'], 'value': 0 if e.get('off') else 1, 'min': 0, 'max': 2, 'step': 0.05}
@@ -304,7 +305,7 @@ def page(title, effects, masks, picture='background.jpg'):
 <head>
 <meta charset="utf-8">
 <script type="application/json" id="aw-settings">
-{in_page({'title': title, 'properties': props})}
+{in_page({'title': title, **({'about': about} if about else {}), 'properties': props})}
 </script>
 <style>
 html, body {{ margin: 0; height: 100%; overflow: hidden; background: #000 url("{picture}") center / cover no-repeat; }}

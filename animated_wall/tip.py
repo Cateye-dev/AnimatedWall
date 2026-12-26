@@ -1,4 +1,5 @@
-"""Подсказка поверх окна чата, лист Г: «2 из 2. Чат ответил? Нажми «Копировать»».
+"""Подсказка поверх чужого окна: «2 из 2. Чат ответил? Нажми «Копировать»» над чатом и что нажать при публикации над
+Wallpaper Engine.
 
 Это маленькое полупрозрачное окошко. Мышь проходит сквозь него, фокус оно не берёт, лежит прямо над окном чата и уходит
 вместе с ним под другие окна. Само окно чата мы не меняем.
@@ -12,6 +13,7 @@ from .winapi import gdi32, user32
 
 BACK, EDGE, TEXT, ACCENT = '#211b16', '#e3c89c', '#f1e8da', '#e3c89c'            # те же, что в window/colors.css
 ABOVE, ASIDE = 168, 30                                 # отступы от низа и правого края окна чата: там поле для текста
+LOW = 56                                               # то же для подсказки посередине
 EVERY = 0.1                                            # как часто смотрим, где окно чата
 
 
@@ -69,9 +71,10 @@ def draw(count, text, k=1.0):
 class Tip(threading.Thread):
     """Живёт, пока не позовут close() или пока не закроют окно чата."""
 
-    def __init__(self, over, count, text):
+    def __init__(self, over, count, text, low=False):
+        """over: окно, над которым висеть. low: у самого низа посередине, а не над полем для просьбы."""
         super().__init__(daemon=True, name='tip')
-        self.over, self.count, self.text = over, count, text
+        self.over, self.count, self.text, self.low = over, count, text, low
         self.done, self.hwnd, self.size = threading.Event(), None, (0, 0)
         self.start()
 
@@ -127,6 +130,8 @@ class Tip(threading.Thread):
         """Встать над окном чата. Оно свёрнуто или слишком маленькое: спрятаться."""
         left, top, right, bottom = desktop.visible_rect(self.over)
         x, y = right - round(ASIDE * k) - self.size[0], bottom - round(ABOVE * k) - self.size[1]
+        if self.low:
+            x, y = (left + right - self.size[0]) // 2, bottom - round(LOW * k) - self.size[1]
         if user32.IsIconic(self.over) or x < left or y < top:
             user32.ShowWindow(self.hwnd, 0)
             return

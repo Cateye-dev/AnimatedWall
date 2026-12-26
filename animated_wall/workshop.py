@@ -5,17 +5,19 @@
 """
 import json
 import re
+import time
 
 from . import lang, wengine
 from .lang import tr
+from .tip import Tip
 
 LONGEST = {'title': 128, 'story': 8000}                # больше Steam не берёт
-SIDE = 1024                                            # обложка квадратная, до 1024 точек и до 1 МБ
+SIDE, WEIGHT = 1024, 1_000_000                         # обложка квадратная, до 1024 точек и до 1 МБ
+LEAD, AWAY = 600, 20                                   # столько секунд висят подсказки и столько ждём следующее окно
 LABELS = {                                             # подпись: (ключ в словаре Wallpaper Engine, как она звучит по-английски)
     'editor': ('ui_browse_details_btn_open_in_editor', 'Open in Editor'),
     'menu': ('ui_editor_filemenu_provider', 'Workshop'),
     'item': ('ui_editor_filemenu_prepare_for_publishing', 'Share Wallpaper on Workshop'),
-    'file': ('ui_editor_workshop_options_preview_import_file', 'Import file'),
     'publish': ('ui_editor_publish_modal_button_publish', 'Publish')}
 
 # Жанр по словам описания, берём первый подошедший. Сверху те, что говорят о самом стиле, снизу самые общие
@@ -43,7 +45,7 @@ ABOUT = {genre: re.compile(rf'\b(?:{words})\b', re.I) for genre, words in {
     'Relaxing': r'уют\w*|камин\w*|кафе|кофе\w*|комнат\w*|спокойн\w*|co[sz]y|fireplaces?|caf[eé]|coffee|rooms?|relax\w*|calm',
     'Nature': r'снег\w*|снеж\w*|снегопад\w*|метел\w*|дожд\w*|цвет(?:ы|ок|ков|ами|ущ\w+)|дерев\w*|лист(?:ья|ьев|опад\w*)|трав\w*|неб(?:о|а|е)|'
               r'облак\w*|зв[её]зд\w*|сакур\w*|snow\w*|rain\w*|flowers?|trees?|lea(?:f|ves)|grass|sk(?:y|ies)|clouds?|stars?|starry|sakura',
-    'Abstract': r'узор\w*|частиц\w*|точ(?:ки|ек|ками)|волн\w*|лини(?:и|й|ями)|абстракт\w*|фрактал\w*|геометр\w*|градиент\w*|пузыр\w*|'
+    'Abstract': r'узор\w*|частиц\w*|точ(?:ки|ек|ками)|волн\w*|лини(?:и|й|ями)|абстрак[тц]\w*|фрактал\w*|геометр\w*|градиент\w*|пузыр\w*|'
                 r'patterns?|particles?|dots?|waves?|lines?|abstract\w*|fractals?|geometr\w+|gradients?|bubbles?'}.items()}
 
 
@@ -51,10 +53,11 @@ def guess(text):
     return next((genre for genre, words in ABOUT.items() if words.search(text)), 'Unspecified')
 
 
-def story(description):
-    """Описание для всех, если человек не написал своё. Что обои сделал ИИ, говорим честно."""
-    text = description.strip()
-    return text + ('' if text[-1:] in '.!?…' else '.') + (' ' if text else '') + tr('Сделано с ИИ в Animated Wall.')
+def story(about):
+    """Описание для всех, если человек не написал своё: что на обоях, словами чата. Просьбе человека там не место, а без слов
+    чата остаётся одна подпись: Wallpaper Engine описания не требует."""
+    text = about.strip()
+    return text + ('' if text[-1:] in '.!?…' else '.') + (' ' if text else '') + tr('Сделано в Animated Wall.')
 
 
 def language(engine):
@@ -92,11 +95,38 @@ def genres(engine):
 
 
 def cover(saved):
-    """Квадратная обложка нынешней версии. Лежит у нас, а не в папке проекта: та целиком уходит в Workshop."""
+    """Квадратная обложка нынешней версии. Из неё и картинка обоев в библиотеке Wallpaper Engine."""
     image, path = saved.cover(), saved.folder / 'cover.jpg'
     side = min(image.size)
     left, top = (image.width - side) // 2, (image.height - side) // 2
     image = image.crop((left, top, left + side, top + side))
     image.thumbnail((SIDE, SIDE))
-    image.save(path, 'JPEG', quality=92)
+    for quality in (92, 84, 72, 50):
+        image.save(path, 'JPEG', quality=quality, comment=wengine.OURS)
+        if path.stat().st_size < WEIGHT:
+            break
     return path
+
+
+def lead(engine, going):
+    """Подсказки над самой Wallpaper Engine: что нажать в библиотеке, а потом в редакторе. Наше окно с шагами она закрывает собой.
+    going() вернёт False, когда подсказки уже не нужны."""
+    names, tip, over = labels(engine), None, 0
+    seen = start = time.monotonic()
+    first = tr('1 из 2.'), tr('Нажми «{}»', names['editor'])
+    second = tr('2 из 2.'), tr('Меню «{}», «{}», потом «{}»', names['menu'], names['item'], names['publish'])
+    try:
+        while going() and time.monotonic() - start < LEAD:
+            now, editor = wengine.window()
+            if now != over:
+                if tip:
+                    tip.close()
+                tip, over = now and Tip(now, *(second if editor else first), low=True), now
+            if now:
+                seen = time.monotonic()
+            elif time.monotonic() - seen > AWAY:
+                break
+            time.sleep(0.3)
+    finally:
+        if tip:
+            tip.close()

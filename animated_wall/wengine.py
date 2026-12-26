@@ -1,21 +1,25 @@
 """Экспорт в Wallpaper Engine: найти программу, собрать папку проекта, включить.
 
-project.json пишем строго по справке Wallpaper Engine: за неверные значения при публикации блокируют аккаунт Steam.
-Поля preview, version, workshopid и workshopurl принадлежат самой программе, их не трогаем.
+project.json пишем строго по справке Wallpaper Engine: за неверные вид, жанр и возраст при публикации блокируют аккаунт
+Steam. Поля version, workshopid и workshopurl принадлежат самой программе, их не трогаем. Поле preview по справке пишет
+тоже она, когда человек публикует обои. Но до этого в её библиотеке вместо обоев пустая картинка, поэтому кладём свою, в
+том же виде и под тем же именем. Как только человек сделал в редакторе другую, больше к ней не прикасаемся.
 """
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import winreg
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import files
+from . import desktop, files
 from .cage import caged, frames
 from .processes import find_process
 from .wall import protected, with_head
+from .winapi import user32
 
 GENRES = ('Abstract', 'Animal', 'Anime', 'Cartoon', 'CGI', 'Cyberpunk', 'Fantasy', 'Game', 'Girls', 'Guys',
           'Landscape', 'Medieval', 'Memes', 'MMD', 'Music', 'Nature', 'Pixel art', 'Relaxing', 'Retro', 'Sci-Fi',
@@ -25,7 +29,9 @@ OWN_KEYS = {'volume', 'rate', 'alignment', 'alignmentposition', 'alignmentx', 'a
             'cameraparallax', 'schemecolor', 'audioprocessing', 'alignmentfliph'}      # заняты самой программой
 KINDS = {'slider': 'slider', 'color': 'color', 'checkbox': 'bool'}
 ADAPTER = Path(__file__).with_name('adapter.js')
+PREVIEW, OURS = 'preview.jpg', b'Animated Wall'          # картинка обоев для библиотеки и пометка внутри неё: она наша
 STEAM_ID = '431960'
+OPENING, AGAIN = 25, 4                                 # столько секунд ждём её окно, и через столько просим ещё раз
 
 
 @dataclass
@@ -154,8 +160,19 @@ def folder(engine, name):
     return engine.folder / 'projects' / 'myprojects' / name
 
 
-def make_folder(engine, name, wall):
-    """Папка обоев среди проектов человека. Повторный вызов обновляет ту же папку."""
+def ours(path):
+    """Эту картинку можно менять: её положили мы, а не человек в редакторе. Или её ещё нет."""
+    from PIL import Image
+    try:
+        with Image.open(path) as image:
+            return image.info.get('comment') == OURS
+    except OSError:
+        return True
+
+
+def make_folder(engine, name, wall, cover=None):
+    """Папка обоев среди проектов человека. Повторный вызов обновляет ту же папку. cover: картинка для библиотеки, файл от
+    workshop.cover()."""
     place = folder(engine, name)
     place.mkdir(parents=True, exist_ok=True)
     try:
@@ -164,7 +181,11 @@ def make_folder(engine, name, wall):
         old = None
     files.write_text(place / 'index.html', page(wall))
     files.copy_background(wall.background, place)
-    files.write_json(place / 'project.json', project(wall, old))
+    about = project(wall, old)
+    if cover and ours(place / str(about.get('preview') or PREVIEW)):
+        shutil.copyfile(cover, place / PREVIEW)
+        about['preview'] = PREVIEW
+    files.write_json(place / 'project.json', about)
     return place
 
 
@@ -199,9 +220,40 @@ def apply(engine, wall):
     send(engine, f'applyProperties -properties RAW~({json.dumps(values)})~END -monitor 0')
 
 
-def show():
-    """Открыть окно самой Wallpaper Engine так же, как её ярлык."""
-    os.startfile(f'steam://rungameid/{STEAM_ID}')
+def show(engine, folder):
+    """Выбрать обои из папки folder и открыть окно Wallpaper Engine. True: оно перед человеком.
+
+    Через Steam она запускается сразу в значок у часов, без окна. В справке команды для окна нет, -showbrowse взята из её
+    собственного запускатора."""
+    user32.AllowSetForegroundWindow(0xFFFFFFFF)        # окно откроет другая программа: разрешаем ей выйти вперёд
+    if engine.exe:
+        turn_on(engine, folder)
+        wait_running()
+    else:                                              # её ещё ни разу не открывали: пусть сначала поставится
+        os.startfile(f'steam://rungameid/{STEAM_ID}')
+    now = time.monotonic()
+    end, ask = now + OPENING, now
+    while now < end:
+        if engine.exe and now >= ask:                  # если она только запускается, первую просьбу может не услышать
+            browse(engine)
+            ask = now + AGAIN
+        found, editor = window()
+        if found and not editor:                       # редактор мог остаться открытым с прошлого раза, а нужна библиотека
+            return True
+        time.sleep(0.25)
+        now = time.monotonic()
+    return False
+
+
+def browse(engine):
+    subprocess.Popen([str(engine.exe), '-showbrowse'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x00000008, close_fds=True)
+
+
+def window():
+    """Верхнее окно Wallpaper Engine из открытых и не свёрнутых и редактор ли это. С виду библиотека и редактор для Windows
+    одинаковы, но это два процесса, и второй она запускает с ключом -window editor."""
+    found = next((h for h in desktop.windows() if desktop.window_class(h) == 'WPEUI' and not user32.IsIconic(h)), 0)
+    return found, bool(found) and '-window editor' in desktop.command_line(desktop.window_pid(found))
 
 
 def current(engine):

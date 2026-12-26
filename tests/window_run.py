@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from animated_wall import app, cage, desktop, export, lang, live, lively, pages, single, wengine
+from animated_wall import app, cage, desktop, export, lang, live, lively, pages, single, wengine, workshop
 from animated_wall.library import Library
 from animated_wall.program import Program
 from animated_wall.winapi import user32
@@ -348,7 +348,10 @@ def share(h):
     h.open('Море точек')
     h.program.saved.put('speed', 2.5)
     h.js('$("next").click()')
-    out['both'] = ready()
+    out['first'] = ready()
+    h.js('$("place-lively").click()')
+    h.wait('share.to.length === 2 && share.found.to.length === 2')
+    out['both'], out['ticks'] = ready(), [h.program.library.choices['to']]
     out['done'] = press()
     out['told'] = list(p.told)
     out['files'] = sorted(str(f.relative_to(h.program.library.home)).replace('\\', '/') for name in ('lively', 'engine') for f in (h.program.library.home / name).rglob('*') if f.is_file())
@@ -371,7 +374,7 @@ def share(h):
     out['asks_back'] = ready()
     h.js('$("next").click()')
     h.wait('!$("choice").hidden')
-    out['again'] = press('$("choice").children[0].click()')
+    out['again'] = press('$("choice").children[1].click()')
     out['told_again'] = list(p.told)
     out['remembered'] = h.program.library.choices['show_in']
     # передумал: включать в другой
@@ -382,6 +385,7 @@ def share(h):
     h.js('$("place-engine").click()')
     h.wait('share.found.on === "lively"')
     out['one'] = sheet()
+    out['ticks'].append(h.program.library.choices['to'])
     h.js('$("place-lively").click()')
     h.wait('$("next").disabled')
     out['none'] = sheet()
@@ -397,39 +401,77 @@ def share(h):
     p.stands['lively'] = True
     h.wait('share.found.places.length', 6)
     out['found'] = sheet()
+    out['ticks'].append(Library(h.program.library.home).choices['to'])
     return out
 
 
 def post(h):
-    """Лист 7: поля заполнены, человек их правит, проект уходит в Wallpaper Engine."""
+    """Лист 7: поля заполнены, человек их правит, проект уходит в Wallpaper Engine, а над её окнами висит, что нажать."""
     home = h.program.library.home
-    p, copied, opened = Programs(home), [], []
-    desktop.clipboard_set_text = lambda text, *_: copied.append(str(text)) or True
-    wengine.show = lambda: opened.append(True)
+    p, opened, gate, results, windows, tips = Programs(home), [], threading.Event(), [True, False], [], []
+
+    def show(engine, folder):
+        opened.append(folder.name)
+        gate.wait(10)
+        gate.clear()
+        return results.pop(0)
+
+    class Tip(workshop.Tip):
+        def __init__(self, *args, **more):
+            super().__init__(*args, **more)
+            tips.append(self)
+    wengine.show, workshop.Tip = show, Tip
+    wengine.window = lambda: (windows[-1], len(windows) > 1) if windows else (0, False)
+
+    def stand():                                       # окно Wallpaper Engine понарошку
+        windows.append(user32.CreateWindowExW(0, 'Static', 'x', 0x10CF0000, 60, 60, 1200, 800, None, None, None, None))
+        end = time.monotonic() + 5
+        while not (len(tips) == len(windows) and tips[-1].hwnd and user32.GetWindow(windows[-1], 3) == tips[-1].hwnd) and time.monotonic() < end:
+            time.sleep(0.05)
+        return [tips[-1].count, tips[-1].text, bool(user32.IsWindowVisible(tips[-1].hwnd)), user32.GetWindow(windows[-1], 3) == tips[-1].hwnd]
 
     def sheet():
         return h.js('return { title: $("s-title").value, story: $("s-story").value, genre: $("s-genre").selectedOptions[0].textContent, age: $("s-rating").selectedOptions[0].textContent, '
                     'steps: [...$("s-steps").children].map(li => li.innerText), next: [$("next").textContent, $("next").disabled], hint: $("hint").textContent, '
-                    'cover: $("s-cover").naturalWidth, name: $("title").textContent, back: $("back").checkVisibility(), copy: $("s-copy").textContent }')
+                    'cover: $("s-cover").naturalWidth, name: $("title").textContent, back: $("back").checkVisibility(), safe: $("s-where").textContent }')
+
+    def press():                                       # что видно, пока окно открывается, и чем кончилось
+        h.js('$("next").click()')
+        h.wait('$("hint").textContent === words.sOpening')
+        before = sheet()
+        gate.set()
+        h.wait('$("hint").textContent !== words.sOpening')
+        after = sheet()
+        return [before['hint'], before['next'][1]], [after['hint'], after['next'][1]]
+    put = 'const put = (id, value, name) => { $(id).value = value; $(id).dispatchEvent(new Event(name)); }; '
     h.open('Море точек')
     h.js('$("next").click()')
     h.wait('on("export") && share.found')
     h.js('$("workshop").click()')
     h.wait('on("post") && $("s-cover").complete && $("s-cover").naturalWidth')
     out = {'filled': sheet()}
-    h.js('const put = (id, value, name) => { $(id).value = value; $(id).dispatchEvent(new Event(name)); }; put("s-title", "", "input")')
+    h.js(put + 'put("s-title", "", "input")')
     out['empty'] = sheet()
-    h.js('const put = (id, value, name) => { $(id).value = value; $(id).dispatchEvent(new Event(name)); }; '
-         'put("s-title", "Тихие точки", "input"); put("s-genre", "Relaxing", "change"); put("s-story", "Просто точки.", "input"); $("s-copy").click(); $("next").click()')
-    h.wait('$("s-copy").textContent === words.sCopied')
-    time.sleep(0.3)
-    out['changed'], out['copied'], out['opened'] = sheet(), [str(Path(x).relative_to(home)) for x in copied], opened
+    h.js(put + 'put("s-rating", "Mature", "change")')
+    out['adult'] = sheet()['safe']
+    h.js(put + 'put("s-title", "Тихие точки", "input"); put("s-genre", "Relaxing", "change"); put("s-rating", "Everyone", "change"); put("s-story", "Просто точки.", "input")')
+    out['opening'], out['shown'] = press()
+    out['changed'] = sheet()
     project = json.loads((wengine.folder(p.engine, h.program.saved.id) / 'project.json').read_text(encoding='utf-8'))
     out['project'] = {k: project[k] for k in ('title', 'description', 'tags', 'contentrating')}
     out['files'] = sorted(f.name for f in wengine.folder(p.engine, h.program.saved.id).iterdir())
+    out['tips'] = [stand(), stand()]                   # сначала её библиотека, потом редактор
     h.js('$("back").click()')
     h.wait('on("export") && share.found && preview.ready')
     out['back'] = [h.js('return $("title").textContent'), h.js('return $("next").textContent')]
+    time.sleep(0.6)
+    out['tips_after'] = [bool(user32.IsWindow(t.hwnd)) for t in tips]
+    h.js('$("workshop").click()')
+    h.wait('on("post")')
+    _, out['failed'] = press()                         # окно так и не открылось
+    out['opened'] = opened
+    h.js('$("back").click()')
+    h.wait('on("export") && share.found && preview.ready')
     p.stands.update(engine=False)
     h.wait('$("workshop").disabled', 5)
     return out

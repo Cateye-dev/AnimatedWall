@@ -133,8 +133,7 @@
     </div>
     <div class="square">
       <img id="s-cover" alt="" draggable="false">
-      <p><b data-word="sCover"></b><span data-word="sWhere"></span></p>
-      <button id="s-copy" class="plain"></button>
+      <p><b data-word="sCover"></b><span id="s-where"></span></p>
     </div>
   </div>
   <div class="left">
@@ -157,16 +156,17 @@
       <div id="shield"></div>
       <p id="leave"></p>
     </div>
-    <div id="tools">
-      <button id="sound" class="plain" aria-pressed="false"><svg><use href="#i-sound"/></svg><span data-word="sound"></span></button>
-      <button id="pause" class="plain" aria-pressed="false"><svg><use href="#i-pause"/></svg><span></span></button>
-      <button id="full" class="plain"><svg><use href="#i-full"/></svg><span data-word="full"></span></button>
-      <div class="menu" id="spares">
-        <button class="plain" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-plus"/></svg><span data-word="add"></span></button>
-        <div role="menu" hidden></div>
-      </div>
-    </div>
   </section>
+
+  <div id="tools">
+    <button id="sound" class="plain" aria-pressed="false"><svg><use href="#i-sound"/></svg><span data-word="sound"></span></button>
+    <button id="pause" class="plain" aria-pressed="false"><svg><use href="#i-pause"/></svg><span></span></button>
+    <button id="full" class="plain"><svg><use href="#i-full"/></svg><span data-word="full"></span></button>
+    <div class="menu" id="spares">
+      <button class="plain" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-plus"/></svg><span data-word="add"></span></button>
+      <div role="menu" hidden></div>
+    </div>
+  </div>
 
   <aside id="tuning">
     <h2 data-word="settings"></h2>

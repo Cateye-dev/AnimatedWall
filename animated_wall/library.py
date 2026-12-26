@@ -33,6 +33,7 @@ CHOICES = {
     'chat': 'chatgpt', 'other': '',                    # какой чат и адрес своего, если выбран «Другой»
     'claude_sends': False,         # нажимать ли Enter в Claude самим
     'tab': 'chat',                 # с чего начали в прошлый раз: chat из слов, web из картинки через чат, own из неё же без интернета
+    'to': [],                      # в какие программы человек кладёт обои: lively и engine. Пусто: он ещё не выбирал
     'show_in': ''}                 # где включать обои, когда программы для них запущены обе: lively или engine
 
 
@@ -40,6 +41,7 @@ CHOICES = {
 class Version:
     n: int
     asked: str = ''                # что человек попросил
+    about: str = ''                # что на обоях вышло, словами чата: пойдёт в описание для всех
     own: bool = False              # живая картинка на нашем движке: чужого кода в ней нет
     looked: bool = False           # что на ней движется, нашла сама программа, а не чат
     raw: bool = False              # на снимке пока сама картинка, без движения: настоящий снимок пришлёт окно
@@ -162,11 +164,12 @@ class Saved:
 
     def add(self, html, settings, cover, own=False, asked='', markup=None, spares=None, **about):
         """Новая версия. То, что человек уже настроил, остаётся: правка просит изменить одно, а остальное сохранить.
-        about: looked и raw, как в Version."""
+        about: about, looked и raw, как в Version."""
         n = max((v.n for v in self.versions), default=0) + 1
         values = {}
         if self.versions:
             old = self.version()
+            about['about'] = about.get('about') or old.about
             before = dict(zip(places(old.settings, old.own), old.settings))
             for key, s in zip(places(settings, own), settings):
                 was = before.get(key)
@@ -180,7 +183,7 @@ class Saved:
             write_json(place / 'markup.json', markup)
         if spares:
             write_json(place / 'spares.json', spares)
-        v = Version(n, asked, own, settings=settings, values=values, **about)
+        v = Version(n, asked, own=own, settings=settings, values=values, **about)
         if cover:
             v.glow = save_cover(cover, place)
         self.versions.append(v)
@@ -196,7 +199,8 @@ class Saved:
         if name not in names or len(effects) >= scene.MAX_EFFECTS:
             raise KeyError(f'нечего добавить: {name}')
         i, rest = names.index(name), [k for k in range(len(names)) if names[k] != name]
-        html = scene.page(title, [*effects, spares['effects'][i]], scene.strip((masks, len(effects), range(len(effects))), (spares['masks'], len(names), [i])))
+        html = scene.page(title, [*effects, spares['effects'][i]], scene.strip((masks, len(effects), range(len(effects))), (spares['masks'], len(names), [i])),
+                          about=v.about)
         _, settings = check.check_text(wall.Answer(html, own=True))
         markup, place = self.markup(), self.place(v.n)
         if markup:
@@ -266,8 +270,8 @@ class Saved:
         """Нынешняя версия для экспорта: начальные значения такие, какие выбрал человек."""
         v = self.version()
         return Wall(self.number, self.title, self.html(), [replace(s, value=v.value(s)) for s in v.settings],
-                    self.story or workshop.story(self.description), self.background,
-                    self.genre or workshop.guess(f'{self.title}. {self.description}'), self.rating, v.own)
+                    self.story or workshop.story(v.about), self.background,
+                    self.genre or workshop.guess(f'{self.title}. {self.description}. {v.about}'), self.rating, v.own)
 
     def tell(self, name, value):
         """Человек поправил то, что увидят в Steam Workshop. False: так нельзя, осталось прежнее."""

@@ -222,6 +222,15 @@ class Asked(Home):
             self.assertIn('error', self.ask('put', 'speed', 'быстро'))
         self.assertEqual(self.ask('put', 'speed', 9)['value'], 3)                       # после всего этого программа жива
 
+    def test_only_real_choices_are_kept(self):
+        kept = lambda: {k: self.library.choices[k] for k in ('to', 'show_in', 'language', 'chat', 'claude_sends', 'met')}
+        usual = kept()
+        for name, value in (('to', ['engine', 'C:/']), ('to', 'engine'), ('to', [['engine']]), ('show_in', ['engine']), ('language', []), ('chat', {}), ('claude_sends', 1), ('met', True), ('no', 1)):
+            self.assertNotIn('error', self.ask('choose', name, value), name)
+        self.assertEqual(kept(), usual)
+        self.ask('choose', 'to', ['lively', 'engine'])
+        self.assertEqual((usual['to'], kept()['to']), ([], ['lively', 'engine']))
+
     def test_sheet(self):
         now = self.ask('begin')['value']
         self.assertEqual([c['id'] for c in now['chats']], ['chatgpt', 'gemini', 'claude'])
@@ -425,19 +434,24 @@ class RealWindow(unittest.TestCase):
     def test_workshop(self):
         out = self.run_window('post')
         filled = out['filled']
-        self.assertEqual((filled['title'], filled['story'], filled['genre'], filled['age']), ('Море точек', 'Сделано с ИИ в Animated Wall.', 'Abstract', 'Для всех'))
+        self.assertEqual((filled['title'], filled['story'], filled['genre'], filled['age']), ('Море точек', 'Сделано в Animated Wall.', 'Abstract', 'Для всех'))
         self.assertEqual((filled['next'], filled['hint'], filled['back']), (['Открыть Wallpaper Engine', False], 'Всё заполнено. Последние нажатия в Wallpaper Engine.', True))
         self.assertEqual([s.split('\n')[0] for s in filled['steps']],
-                         ['Открой в редакторе проект «Море точек»', 'Меню «Workshop», пункт «Share Wallpaper on Workshop»', 'Выбери обложку и нажми «Publish»'])
+                         ['Нажми «Open in Editor»', 'Меню «Workshop», пункт «Share Wallpaper on Workshop»', 'Проверь и нажми «Publish»'])
         self.assertEqual((filled['cover'], out['empty']['next'][1], out['empty']['hint']), (960, True, 'Впиши название.'))
         self.assertEqual(out['project'], {'title': 'Тихие точки', 'description': 'Просто точки.', 'tags': ['Relaxing'], 'contentrating': 'Everyone'})
         self.assertIn('«Тихие точки»', out['changed']['steps'][0])
-        self.assertEqual((out['copied'], out['opened'], out['files']), ([str(Path('walls', 'animated-wall-more-tochek-7k2m', 'cover.jpg'))], [True], ['index.html', 'project.json']))
-        self.assertEqual(out['back'], ['Тихие точки', 'Экспортировать в обе'])
+        self.assertEqual((filled['safe'], out['adult']), ('Уже в проекте. Другую можно сделать в редакторе.', 'Обложка должна подходить всем, даже если обои для взрослых. Другую можно сделать в редакторе.'))
+        self.assertEqual((out['opened'], out['files']), (['animated-wall-more-tochek-7k2m'] * 2, ['index.html', 'preview.jpg', 'project.json']))
+        self.assertEqual((out['opening'], out['shown'], out['failed']), (['Открываю Wallpaper Engine…', True], ['Wallpaper Engine открыта. Осталось три нажатия в ней.', False],
+                                                                       ['Не получилось: окно Wallpaper Engine не открылось. Щёлкни два раза по её значку у часов', False]))
+        self.assertEqual(out['tips'], [['1 из 2.', 'Нажми «Open in Editor»', True, True], ['2 из 2.', 'Меню «Workshop», «Share Wallpaper on Workshop», потом «Publish»', True, True]])
+        self.assertEqual(out['tips_after'], [False, False])                            # ушли с листа: подсказок нет
+        self.assertEqual(out['back'], ['Тихие точки', 'Экспортировать в Wallpaper Engine'])
 
     def test_language(self):
         out = self.run_window('speaks')
-        self.assertEqual([out[k]['next'] for k in ('start', 'start_en', 'tune', 'tune_en', 'export')], ['Создать', 'Create', 'Экспорт', 'Export', 'Экспортировать в обе'])
+        self.assertEqual([out[k]['next'] for k in ('start', 'start_en', 'tune', 'tune_en', 'export')], ['Создать', 'Create', 'Экспорт', 'Export', 'Экспортировать в Wallpaper Engine'])
         self.assertEqual([out[k]['head'] for k in ('start', 'start_en')], ['Настройки', 'Settings'])
         self.assertEqual((out['start_en']['lang'], out['start_en']['chat']), ('en', 'Chat: ChatGPT'))
         self.assertEqual([(out[k]['speed'], out[k]['title']) for k in ('tune', 'tune_en')], [('2,5', 'Море точек'), ('2.5', 'Море точек')])        # обои открыты те же
@@ -446,27 +460,29 @@ class RealWindow(unittest.TestCase):
 
     def test_export(self):
         out = self.run_window('share')
-        both = out['both']
+        first, both = out['first'], out['both']
+        self.assertEqual((first['hint'], first['next'], first['checked'], first['workshop']), ('Обои добавятся в Wallpaper Engine.', 'Экспортировать в Wallpaper Engine', [True, False], True))
         self.assertEqual((both['hint'], both['next'], both['checked'], both['workshop']), ('Обои добавятся в обе программы.', 'Экспортировать в обе', [True, True], True))
-        self.assertEqual(both['rows'], ['Lively установлена', 'Wallpaper Engine сейчас запущена обои включатся здесь'])
+        self.assertEqual(both['rows'], ['Wallpaper Engine сейчас запущена обои включатся здесь', 'Lively установлена'])
         self.assertEqual((out['done']['hint'], out['done']['next']), ('Готово, обои на рабочем столе.', 'Посмотреть'))
         self.assertEqual(len(out['told']), 1)                                          # включили только в одной программе
         self.assertRegex(out['told'][0], r'^engine openWallpaper -file ".*animated-wall-more-tochek-7k2m\\project\.json"$')
         names = {f.split('/', 1)[0] + '/' + f.rsplit('/', 1)[1] for f in out['files']}
         self.assertEqual(names, {'lively/index.html', 'lively/LivelyInfo.json', 'lively/LivelyProperties.json', 'lively/thumbnail.jpg', 'lively/preview.jpg',
-                                 'engine/index.html', 'engine/project.json'})
+                                 'engine/index.html', 'engine/preview.jpg', 'engine/project.json'})
         self.assertEqual(out['speed'], [2.5, 2.5])                                     # с теми значениями, которые выбрал человек
         self.assertTrue(out['looked'])
         self.assertEqual(out['back'], [False, 'Экспорт', 'Нравится? Забирай на рабочий стол.', True])
-        self.assertEqual((out['asks']['hint'], out['asks']['choice'], out['asks']['next']), ('Где включить обои на рабочем столе?', ['Lively', 'Wallpaper Engine'], False))
+        self.assertEqual((out['asks']['hint'], out['asks']['choice'], out['asks']['next']), ('Где включить обои на рабочем столе?', ['Wallpaper Engine', 'Lively'], False))
         self.assertEqual((out['asks_back']['choice'], out['asks_back']['next']), (False, 'Экспортировать в обе'))
         self.assertEqual(out['again']['hint'], 'Готово, обои на рабочем столе.')
         self.assertEqual(out['told_again'], ['lively setwp --file C:\\Lively\\wallpapers\\animated-wall-more-tochek-7k2m',
                                              'lively setprop --property lively_default_settings_reload=true'])         # обновили: прежние значения сброшены
         self.assertEqual(out['remembered'], 'lively')
-        self.assertEqual(out['moved']['rows'], ['Lively сейчас запущена включить здесь', 'Wallpaper Engine сейчас запущена обои включатся здесь'])
+        self.assertEqual(out['moved']['rows'], ['Wallpaper Engine сейчас запущена обои включатся здесь', 'Lively сейчас запущена включить здесь'])
         self.assertEqual((out['one']['hint'], out['one']['next']), ('Обои добавятся в Lively.', 'Экспортировать в Lively'))
-        self.assertEqual((out['none']['hint'], out['none']['next']), ('Отметь, куда добавить обои.', False))
+        self.assertEqual((out['none']['hint'], out['none']['next'], out['one']['workshop'], out['none']['workshop']), ('Отметь, куда добавить обои.', False, True, True))       # Workshop от галочек не зависит
+        self.assertEqual(out['ticks'], [['engine', 'lively'], ['lively'], ['lively']])   # отмеченное помним, и на диске тоже
         self.assertEqual((out['fails']['hint'], out['fails']['next']), ('Обои добавлены. Открой программу и выбери их в библиотеке.', 'Экспортировать'))
         self.assertEqual((out['nothing']['hint'], out['nothing']['next'], out['nothing']['workshop']), ('Установишь, и я увижу её сама.', False, False))
         self.assertIn('Установить', out['nothing']['rows'][1])

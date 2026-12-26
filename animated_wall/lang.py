@@ -49,7 +49,8 @@ EN = {
         'the model could not do it even after two fixes. Describe a simpler wallpaper or pick a stronger model',
 
     'Wallpaper Engine не нашлась': 'Wallpaper Engine is not found',
-    '2 из 2.': '2 of 2.',
+    '1 из 2.': '1 of 2.', '2 из 2.': '2 of 2.', 'Нажми «{}»': 'Press “{}”', 'Меню «{}», «{}», потом «{}»': 'Menu “{}”, “{}”, then “{}”',
+    'окно Wallpaper Engine не открылось. Щёлкни два раза по её значку у часов': 'the Wallpaper Engine window did not open. Double-click its icon near the clock',
     'Чат ответил? Нажми «Копировать»': 'Has the chat answered? Press “Copy”',
     'Чат ответил? Нажми «Копировать» или «Скачать»': 'Has the chat answered? Press “Copy” or “Download”',
 
@@ -93,7 +94,7 @@ EN = {
     # подписи внутри обоев
     'Живые обои': 'Live wallpaper',
     'Живая картинка': 'Living picture',
-    'Сделано с ИИ в Animated Wall.': 'Made with AI in Animated Wall.',
+    'Сделано в Animated Wall.': 'Made with Animated Wall.',
     'Вода': 'Water', 'Облака': 'Clouds', 'Звёзды': 'Stars', 'Дождь': 'Rain', 'Снег': 'Snow', 'Огонь': 'Fire', 'Свет': 'Light',
     'Пар': 'Steam', 'Туман': 'Fog', 'Ветки': 'Branches', 'Лучи': 'Rays', 'Молнии': 'Lightning', 'Огоньки': 'Glow', 'Огни': 'Lights',
     'Скорость': 'Speed', 'Сочность': 'Vividness', 'Под музыку': 'React to music',

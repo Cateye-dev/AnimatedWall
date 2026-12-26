@@ -8,6 +8,7 @@ from .lang import tr
 
 NUMBER_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'       # без похожих друг на друга знаков (0 и O, 1, I и L)
 BACKGROUND = 'background.jpg'
+ABOUT = 300                                            # знаков в описании обоев от чата, больше не бывает
 BACKGROUND_MAX = (3840, 2160)                          # больше экрана фон не нужен: только греет компьютер
 
 SAMPLES = ('Как начинается правильный ответ:', 'How a correct answer starts:')        # после этой строки в нашей просьбе стоит образец
@@ -101,9 +102,15 @@ class Setting:
 @dataclass
 class Settings:
     title: str = ''
+    about: str = ''                                    # что на обоях, одним предложением: пойдёт в описание для всех
     items: list = field(default_factory=list)
     problems: list = field(default_factory=list)       # из-за этого обои не взять: пишем в чат
     notes: list = field(default_factory=list)          # мелочи, поправили сами
+
+
+def line(value, most):
+    """Подпись из ответа чата: одной строкой и не длиннее most."""
+    return ' '.join(str(value or '').split())[:most]
 
 
 def number(value):
@@ -149,7 +156,7 @@ def read_settings(html):
     except (KeyError, TypeError):
         out.problems.append(tr('в блоке настроек aw-settings нет раздела properties'))
         return out
-    out.title = ' '.join(str(data.get('title') or '').split())[:128]
+    out.title, out.about = line(data.get('title'), 128), line(data.get('about'), ABOUT)
     if not out.title:
         out.notes.append('у обоев нет названия')
     for name, p in props.items():

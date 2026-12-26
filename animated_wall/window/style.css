@@ -96,10 +96,15 @@ body {
   --beside: max(var(--edge-gap), (100vw - var(--high) * var(--shape) - var(--side) - var(--edge-gap)) / 2);      /* поля по бокам в широком окне */
 }
 main {
-  flex: 1; min-height: 0; display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) var(--side);
-  gap: 18px var(--edge-gap); padding: 16px var(--beside) 18px;
+  flex: 1; min-height: 0; display: grid; gap: 18px var(--edge-gap); padding: 16px var(--beside) 18px;
+  grid-template: "stage side" auto "tools side" auto "strip strip" auto "ask ask" minmax(0, 1fr) / minmax(0, 1fr) var(--side);
 }
-#strip, #begin, #change { grid-column: 1 / -1; }
+.start main { grid-template: "stage side" auto "strip strip" auto "ask ask" minmax(0, 1fr) / minmax(0, 1fr) var(--side); }
+#stage { grid-area: stage; }
+#tools { grid-area: tools; }
+#strip { grid-area: strip; }
+aside { grid-area: side; }
+#begin, #change { grid-area: ask; }
 
 /* --- просмотр --- */
 
@@ -126,9 +131,9 @@ main {
 #steps .now svg { color: var(--accent); stroke-width: 3; animation: wait 1.4s steps(4) infinite; }
 @keyframes wait { from { clip-path: inset(0 75% 0 0); } to { clip-path: inset(0 -25% 0 0); } }
 .work #steps { display: flex; position: relative; }
-.work #empty, .work #tools, .work #again, .work:not(.asks) #next, .work #another, .work #back, .work #chip, .work #clear, body:not(.draft) #clear, body:not(.work) #stop { display: none; }
+.work #empty, .work #again, .work:not(.asks) #next, .work #another, .work #back, .work #chip, .work #clear, body:not(.draft) #clear, body:not(.work) #stop { display: none; }
 .work #cover { opacity: .2; }                           /* обои, с которыми идёт работа, видны за шагами */
-.work #knobs > *, .work #places > *, .work #workshop, .work #begin, .work #change, .work #strip, .work .menu { opacity: .5; }
+.work #tools, .work #knobs > *, .work #places > *, .work #workshop, .work #begin, .work #change, .work #strip, .work header .menu { opacity: .5; }
 #cover, #screen iframe, #shield { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
 #cover { object-fit: cover; }
 #screen iframe { opacity: 0; transition: opacity .35s; }
@@ -139,13 +144,14 @@ main {
 .draft:not(.work) #cover { cursor: pointer; }
 #chip { position: absolute; top: 14px; left: 14px; max-width: calc(100% - 72px); overflow: hidden; padding: 5px 13px; border-radius: 99px; background: rgb(12 10 8 / 72%); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 #leave { position: absolute; bottom: 6%; left: 50%; padding: 8px 16px; border-radius: 99px; background: rgb(0 0 0 / 60%); color: #fff; transform: translateX(-50%); opacity: 0; transition: opacity .5s; }
-#tools { display: flex; gap: 8px; margin-top: 12px; }
+#tools { display: flex; gap: 8px; margin-top: -6px; }
 #spares > div { top: auto; right: auto; bottom: calc(100% + 7px); left: 0; min-width: 150px; }
 #spares > div button { padding: 0 14px; }
 
 .wide { background: #000; }
 .wide > :not(main), .wide main > :not(#stage), .wide #tools { display: none; }
 .wide main { display: block; padding: 0; }
+.wide #stage { container-type: normal; }
 .wide #screen { width: 100vw; height: 100vh; border-radius: 0; box-shadow: none; }
 .wide #screen::after { display: none; }
 .wide #shield { cursor: none; }
@@ -195,7 +201,7 @@ input[type=checkbox]:checked::before { opacity: 1; }
 #export { gap: 9px; }
 #export h2 { margin: 0; }
 #export h2 + #workshop { margin-top: 0; }
-#places { flex: 1; min-height: 0; display: grid; grid-auto-rows: 1fr; overflow: hidden auto; margin-bottom: 7px; border: 1px solid var(--thin); border-radius: 14px; background: var(--card); }
+#places { flex: 0 1 auto; min-height: 0; display: grid; grid-auto-rows: minmax(86px, auto); overflow: hidden auto; margin-bottom: 7px; border: 1px solid var(--thin); border-radius: 14px; background: var(--card); }
 .place { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; align-items: center; gap: 1px 13px; padding: 10px 16px; }
 .place + .place { border-top: 1px solid var(--thin); }
 .place input { grid-row: 1 / 3; }
@@ -239,7 +245,8 @@ textarea:focus { border-color: var(--accent); outline: none; }
 #begin, #change { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 #begin .field, #change textarea { flex: 1; }
 .field { position: relative; min-height: 48px; }
-.field textarea { height: 100%; padding-left: 50px; }
+.field textarea { height: 100%; }
+.field:not(:has(#clip[hidden])) textarea { padding-left: 50px; }
 #clip { position: absolute; top: 7px; left: 8px; width: 34px; height: 34px; padding: 0; }
 #clip svg { width: 19px; height: 19px; }
 #change { gap: 9px; }
@@ -352,7 +359,7 @@ h1 { margin: 0; font-size: clamp(21px, 2.7vw, 32px); font-weight: 600; line-heig
 .form { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .form label { font-weight: 600; }
 .form :is(input, textarea, select) { width: 100%; margin-bottom: clamp(6px, 1.4vh, 13px); padding: 0 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: 15px; }
-.form :is(input, select) { height: 42px; }
+.form :is(input, select) { flex: none; height: 42px; }
 .form :is(input, textarea) { user-select: text; cursor: text; }
 .form textarea { flex: 0 1 132px; min-height: 76px; padding: 10px 13px; line-height: 1.45; resize: none; }
 .form :is(input, textarea, select):focus { border-color: var(--accent); outline: none; }
@@ -361,7 +368,7 @@ h1 { margin: 0; font-size: clamp(21px, 2.7vw, 32px); font-weight: 600; line-heig
 .form p { display: grid; gap: 7px; min-width: 0; }
 .form option { background: var(--pop); }
 .square { display: flex; align-items: center; gap: 16px; }
-.square img { flex: none; width: clamp(84px, 15vh, 128px); aspect-ratio: 1; border-radius: 12px; object-fit: cover; }
+.square img { flex: none; width: clamp(84px, 40vh - 150px, 250px); aspect-ratio: 1; border-radius: 12px; object-fit: cover; }
 .square p { flex: 1; gap: 1px; }
 .square span { color: var(--soft); }
 .left { align-self: start; padding: clamp(14px, 2.4vh, 22px) clamp(16px, 2vw, 24px); border: 1px solid var(--thin); border-radius: 16px; background: var(--card); }
@@ -387,6 +394,44 @@ h1 { margin: 0; font-size: clamp(21px, 2.7vw, 32px); font-weight: 600; line-heig
   .card { padding: 12px 11px; }
   .card b { font-size: 14px; }
   .card span { font-size: 13px; }
+}
+/* Высокое окно, обычно рядом с чатом: просмотр во всю ширину, настройки под ним в несколько столбцов, поле просьбы в строку */
+@media (max-aspect-ratio: 27/20) and (min-width: 800px) {
+  body { --beside: var(--edge-gap); --slot: clamp(92px, 15vh, 210px); }
+  main, .start main {
+    row-gap: 14px; align-content: space-between;
+    grid-template: "stage stage" minmax(0, calc((100vw - 2 * var(--edge-gap)) / var(--shape))) "tools strip" auto "side side" auto "ask ask" auto / auto minmax(0, 1fr);
+  }
+  .start main { grid-template: "stage" minmax(0, calc((100vw - 2 * var(--edge-gap)) / var(--shape))) "strip" auto "ask" minmax(min-content, 1fr) / minmax(0, 1fr); }
+  #stage { container-type: size; }
+  #screen { width: min(100cqw, 100cqh * var(--shape)); }
+  .tune { --slot: 86px; }
+  .tune span.slot { display: none; }
+  #strip > div:first-child { min-width: 0; }
+  #tools { align-items: center; margin-top: 0; }
+
+  aside { contain: none; }
+  aside > h2 { display: none; }
+  .start #tuning, #export h2 { display: none; }
+  #export { flex-direction: row; gap: 14px; }
+  #places { flex: 1; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0; }
+  .place + .place { border-top: 0; border-left: 1px solid var(--thin); }
+  #workshop { width: auto; height: auto; padding-inline: 28px; }
+  #knobs { flex: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 34px; max-height: 16vh; padding: 6px 18px; }
+  .knob { flex-wrap: nowrap; min-height: 40px; padding: 3px 0; }
+  .knob > label { flex: 0 1 40%; }
+  .knob > label:has(+ input:is([type=checkbox], [type=color])) { flex: 1; }
+  .knob input[type=range] { flex: 1; order: 1; min-width: 60px; }
+  .knob input[type=text] { order: 2; }
+
+  #change { flex-direction: row; align-items: center; gap: 16px; }
+  #change h2 { flex: none; flex-direction: column; align-items: flex-start; gap: 3px; }
+  #begin .field { flex: 1 0 84px; max-height: 190px; }
+  #change textarea { height: auto; max-height: 112px; field-sizing: content; }
+  .field textarea { min-height: 84px; }
+
+  .form textarea { flex-basis: 116px; }
+  .square img { width: clamp(84px, 40vh - 110px, 340px); }
 }
 @media (max-height: 760px) {
   body { --edge-gap: 16px; --rest: 276px; }

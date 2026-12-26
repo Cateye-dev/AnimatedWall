@@ -4,7 +4,7 @@ RULES = '''Code requirements
 1. One complete HTML file in a single code block, right in the message. Do not open a separate code panel, do not attach it as a file, do not shorten anything.
 2. First line: {mark}. Last line: </html>.
 3. Nothing from the internet: no libraries, no fonts, no images, no requests.
-4. Put the settings in <head>: <script type="application/json" id="aw-settings">. Inside are title (the name of the wallpaper) and properties: from 3 to 8 settings that really change the picture. Types: slider (value, min, max, step), color ("#RRGGBB"), checkbox. Names in Latin letters, starting with a lowercase one; labels (text) in the language of the description. Any value from min to max works without errors.
+4. Put the settings in <head>: <script type="application/json" id="aw-settings">. Inside are title (the name of the wallpaper), about (one sentence: what the wallpaper shows) and properties: from 3 to 8 settings that really change the picture. Types: slider (value, min, max, step), color ("#RRGGBB"), checkbox. Names in Latin letters, starting with a lowercase one; labels (text) in the language of the description. Any value from min to max works without errors.
 5. Declare ordinary global functions, the script is not a module:
    livelyPropertyListener(name, value): a setting has changed;
    livelyAudioListener(bands): 128 numbers from 0 to 1, the sound of the computer;
@@ -21,6 +21,7 @@ How a correct answer starts:
 <meta charset="utf-8">
 <script type="application/json" id="aw-settings">
 {{ "title": "Snow over the lake",
+  "about": "A mountain lake at night with snow slowly falling over it.",
   "properties": {{
     "speed": {{ "type": "slider", "text": "Speed", "value": 1, "min": 0.1, "max": 3, "step": 0.1 }},
     "moon": {{ "type": "color", "text": "Moon", "value": "#F4F1E0" }},
@@ -67,11 +68,11 @@ Rules
 1. area: a polygon [[x, y], ...], from 4 to 24 points exactly along the edge. Several separate places: a list of polygons.
 2. Outline everything that stands in front of the area (furniture, rocks, people, branches) in except, with the same kind of polygons.
 3. Take what I ask for and add what would move by itself in such a picture. From 2 to 8 motions in total. Do not add what is not in the picture and what I did not ask for.
-4. name: a short label for the slider, in the language of the description.
+4. title: the name of the wallpaper, about: one sentence on what it shows, name: a short label for the slider. All in the language of the description.
 5. Answer: one JSON code block right in the message, with no explanations and no comments.
 
 What the answer looks like. Write {number} in place of NUMBER
-{{ "animated-wall": "NUMBER", "title": "Rainy evening",
+{{ "animated-wall": "NUMBER", "title": "Rainy evening", "about": "A cafe in the evening: rain behind the window, a candle on the table.",
   "effects": [
     {{ "type": "rain", "name": "Rain", "glass": true, "area": [[55.5, 6], [83, 9], [83, 43], [55.5, 47]], "except": [[[70, 36], [78, 34], [79, 45], [70, 46]]] }},
     {{ "type": "light", "name": "Candle", "kind": "candle", "at": [12, 64.5], "size": 1.8, "color": "#FFC98A" }} ] }}'''

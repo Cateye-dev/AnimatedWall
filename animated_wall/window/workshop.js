@@ -16,7 +16,6 @@ const post = {
     this.list('genre', about.genres);
     this.list('rating', Object.entries(words.sAges));
     $('s-cover').src = about.cover;
-    $('s-copy').textContent = words.sCopy;
     this.steps();
     $('next').textContent = words.sOpen;
     this.check();
@@ -34,6 +33,7 @@ const post = {
     const empty = !$('s-title').value.trim();
     $('s-title').classList.toggle('wrong', empty);
     $('next').disabled = empty;
+    $('s-where').textContent = $('s-rating').value === 'Everyone' ? words.sWhere : words.sSafe;
     hint(empty ? words.sNoTitle : words.sHint);
   },
   save(name) {
@@ -47,9 +47,16 @@ const post = {
   },
   done() { return Promise.all([...this.late.keys()].map(name => this.save(name))); },
   async go() {
+    $('next').disabled = true;
+    hint(words.sOpening);
     await this.done();
     const trouble = await ask('to_engine');
-    if (trouble) { hint(words.trouble + trouble, true); }
+    if (trouble) { this.opened(trouble); }
+  },
+  opened(trouble) {                                    // её окно открылось или нет
+    if (!on('post')) { return; }
+    $('next').disabled = false;
+    hint(trouble ? words.trouble + trouble : words.sOpened, !!trouble);
   },
   async close() {
     await this.done();
@@ -59,6 +66,6 @@ const post = {
 for (const name of ['title', 'story']) {
   $('s-' + name).oninput = () => { post.check(); post.steps(); post.write(name); };
 }
-for (const name of ['genre', 'rating']) { $('s-' + name).onchange = () => post.save(name); }
-$('s-copy').onclick = () => ask('copy_cover').then(done => { if (done) { $('s-copy').textContent = words.sCopied; } });
+for (const name of ['genre', 'rating']) { $('s-' + name).onchange = () => { post.check(); post.save(name); }; }
 $('workshop').onclick = () => post.open();
+news.engine = trouble => post.opened(trouble);

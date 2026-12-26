@@ -1,10 +1,13 @@
 """Папки для Lively и Wallpaper Engine."""
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from animated_wall import cage, files, lively, wall, wengine
+from animated_wall import cage, desktop, export, files, lively, wall, wengine
 from animated_wall.walls import Wall
 
 HERE = Path(__file__).parent
@@ -70,6 +73,76 @@ class EngineProject(unittest.TestCase):
         html = cage.caged('<!doctype html><html><head></head><body>"></iframe><script>evil()</script></body></html>')
         self.assertEqual(html.count('</iframe>'), 1)
         self.assertNotIn('<script>evil()', html)
+
+
+class EngineFolder(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.engine = wengine.Engine(self.home, self.home / 'wallpaper64.exe')
+
+    def picture(self, name, color, comment=b''):
+        from PIL import Image
+        Image.new('RGB', (64, 64), color).save(self.home / name, 'JPEG', comment=comment)
+        return self.home / name
+
+    def test_library_picture_is_ours_until_the_person_makes_another(self):
+        """Без картинки в библиотеке Wallpaper Engine вместо обоев перечёркнутый значок."""
+        read = lambda: json.loads((place / 'project.json').read_text(encoding='utf-8'))
+        red, blue = self.picture('red.jpg', 'red', wengine.OURS), self.picture('blue.jpg', 'blue', wengine.OURS)
+        place = wengine.make_folder(self.engine, 'x', lake(), red)
+        self.assertEqual((read()['preview'], (place / 'preview.jpg').read_bytes()), ('preview.jpg', red.read_bytes()))
+        wengine.make_folder(self.engine, 'x', lake(), blue)                            # новая версия обоев
+        self.assertEqual((place / 'preview.jpg').read_bytes(), blue.read_bytes())
+        shot = self.picture('x.jpg', 'green').read_bytes()                             # человек снял свою в редакторе
+        (place / 'preview.jpg').write_bytes(shot)
+        wengine.make_folder(self.engine, 'x', lake(), red)
+        self.assertEqual((read()['preview'], (place / 'preview.jpg').read_bytes()), ('preview.jpg', shot))
+        files.write_json(place / 'project.json', read() | {'preview': 'preview.gif'})  # или записал живую
+        (place / 'preview.gif').write_bytes(shot)
+        wengine.make_folder(self.engine, 'x', lake(), red)
+        self.assertEqual((read()['preview'], (place / 'preview.jpg').read_bytes()), ('preview.gif', shot))
+
+    def test_window_opens_even_if_the_engine_is_still_starting(self):
+        told, seen = [], [(0, False), (0x55, True), (0x55, True), (0x55, True), (0x77, False)]              # с прошлого раза открыт редактор
+        with mock.patch.multiple(wengine, turn_on=lambda *a: told.append('turn'), running=lambda: True, browse=lambda e: told.append('browse'),
+                                 window=lambda: seen.pop(0) if seen else (0, False), AGAIN=0.4, OPENING=1.2):
+            self.assertTrue(wengine.show(self.engine, self.home))
+            self.assertEqual((told[:2], told.count('browse') > 1), (['turn', 'browse'], True))                          # попросили ещё раз
+            self.assertFalse(wengine.show(self.engine, self.home))                     # не дождались: так и скажем
+
+    def test_editor_is_told_from_the_library(self):
+        """Снаружи окна одинаковы, разница в ключах, с которыми запущен процесс."""
+        started = [subprocess.Popen([sys.executable, '-c', 'input()', '-window', name], stdin=subprocess.PIPE) for name in ('browsewallpapers', 'editor')]
+        try:
+            for p, editor in zip(started, (False, True)):
+                with mock.patch.multiple(desktop, windows=lambda: [5, 7], window_class=lambda h: 'WPEUI' if h == 7 else 'Edit', window_pid=lambda h: p.pid):
+                    self.assertEqual(wengine.window(), (7, editor))
+            with mock.patch.multiple(desktop, windows=lambda: [5], window_class=lambda h: 'Edit'):
+                self.assertEqual(wengine.window(), (0, False))
+            self.assertEqual(desktop.command_line(0), '')
+        finally:
+            for p in started:
+                p.communicate(b'\n')
+
+
+class Places(unittest.TestCase):
+    def found(self, *stands):
+        app, engine = lively.Lively(True, '', Path(), Path(), ''), wengine.Engine(Path(), Path('wallpaper64.exe'))
+        with mock.patch.object(lively, 'find', lambda: app if 'lively' in stands else None), mock.patch.object(wengine, 'find', lambda: engine if 'engine' in stands else None):
+            return export.places()
+
+    def test_only_wallpaper_engine_is_marked_at_first(self):
+        both = self.found('engine', 'lively')
+        self.assertEqual([p.id for p in both], ['engine', 'lively'])
+        self.assertEqual(export.marked(both), ['engine'])
+        self.assertEqual(export.marked(self.found('lively')), ['lively'])
+        self.assertEqual(export.marked([]), [])
+
+    def test_the_choice_is_remembered(self):
+        both = self.found('engine', 'lively')
+        self.assertEqual(export.marked(both, ['lively']), ['lively'])
+        self.assertEqual(export.marked(both, ['lively', 'engine']), ['engine', 'lively'])
+        self.assertEqual(export.marked(self.found('engine'), ['lively']), ['engine'])  # ту, что он выбирал, убрали с компьютера
 
 
 class LivelyFolder(unittest.TestCase):

@@ -287,7 +287,7 @@ function sheet(name, working = false) {
   document.body.classList.remove('start', 'tune', 'draft', 'asks', 'export', 'first', 'post');
   document.body.classList.add(name);
   document.body.classList.toggle('work', working);
-  for (const part of ['tuning', 'export', 'strip', 'begin', 'change', 'chat']) { $(part).inert = working; }
+  for (const part of ['tools', 'tuning', 'export', 'strip', 'begin', 'change', 'chat']) { $(part).inert = working; }
   if (working) { menu.open(false); }
   $('next').disabled = false;
   $('tip').hidden = $('undo').hidden = true;
@@ -340,6 +340,7 @@ function start(which) {                                // лист 1, а с ка
   for (const [id, way] of [['scratch', 'chat'], ['picture', 'web'], ['local', 'own']]) { $(id).setAttribute('aria-selected', tab === way); }
   $('what').value = texts[side()] = texts[side()] || (picked ? picked.what : '');
   $('what').placeholder = mine ? words.whatPicture : words.whatScratch;
+  $('clip').hidden = !mine;                            // словами: картинка тут ни при чём
   $('empty').querySelector('p').textContent = mine ? words.emptyPicture : words.empty;
   picture(picked && picked.picture, picked && (mine ? picked.name : words.downloaded));
   $('screen').title = !picked || mine ? words.choose : '';
@@ -424,11 +425,11 @@ function tune(wall, soft = false) {                    // лист 5
 /* --- лист 6: какие программы для обоев есть на этом компьютере --- */
 
 const share = {
-  off: new Set(), found: null, result: null,           // с каких программ сняли галочку, что нашлось, чем кончился экспорт
+  to: null, found: null, result: null,                 // какие программы отмечены, что нашлось, чем кончился экспорт
 
   open(result = null) {
     this.result = result;
-    this.found = null;
+    this.found = this.to = null;                       // отметит программа: как в прошлый раз
     document.body.classList.add('export');
     $('next').disabled = true;
     this.look();
@@ -442,14 +443,19 @@ const share = {
   // Программу могут поставить или открыть, пока лист на экране: смотрим каждые две секунды
   async look() {
     clearTimeout(this.timer);
-    const found = await ask('places', [...this.off]);
-    if (!on('export') || on('work')) { return; }
-    if (this.found && found.places.length !== this.found.places.length) { this.result = null; }
+    const mine = this.last = {}, found = await ask('places', this.to);
+    if (mine !== this.last || !on('export') || on('work')) { return; }      // пока ждали, спросили ещё раз: этот ответ устарел
+    if (this.found && found.places.length !== this.found.places.length) {
+      this.found = this.to = this.result = null;       // поставили или убрали программу: отмечаем заново
+      this.look();
+      return;
+    }
+    this.to = found.to;
     if (JSON.stringify(found) !== JSON.stringify(this.found)) { this.found = found; this.draw(); }
     this.timer = setTimeout(() => this.look(), 2000);
   },
   draw() {
-    const { places, on: here, choice } = this.found, chosen = places.filter(p => !this.off.has(p.id));
+    const { places, on: here, choice } = this.found, chosen = this.chosen();
     $('places').className = places.length ? '' : 'none';
     $('places').replaceChildren(...places.map(p => this.row(p, here, choice && chosen.length > 1)), ...(places.length ? [] : this.offers()));
     $('workshop').disabled = !places.some(p => p.id === 'engine');
@@ -457,6 +463,7 @@ const share = {
     $('next').disabled = !chosen.length;
     this.say(chosen, places);
   },
+  chosen() { return this.found.places.filter(p => this.to.includes(p.id)); },
   say(chosen, places) {                                // подсказка и главная кнопка
     const one = text => text.replace('{name}', chosen[0].name);
     if (this.result) {
@@ -468,8 +475,13 @@ const share = {
     }
   },
   row(p, here, choice) {
-    const box = make('input', { type: 'checkbox', id: 'place-' + p.id, checked: !this.off.has(p.id) });
-    box.onchange = () => { this.off[box.checked ? 'delete' : 'add'](p.id); this.result = null; this.look(); };
+    const box = make('input', { type: 'checkbox', id: 'place-' + p.id, checked: this.to.includes(p.id) });
+    box.onchange = () => {
+      this.to = this.to.filter(id => id !== p.id).concat(box.checked ? p.id : []);
+      this.result = null;
+      ask('choose', 'to', this.to);
+      this.look();
+    };
     const about = make('span', {}, p.running ? words.running : p.ready ? words.installed : words.unopened);
     const row = make('div', { className: 'place' }, box, make('label', { htmlFor: box.id }, make('b', { textContent: p.name }), about));
     if (here === p.id) { row.append(make('em', { textContent: words.turnHere })); } else if (here && choice && p.ready) {
@@ -492,7 +504,7 @@ const share = {
     $('next').disabled = true;                         // пока снимаем обложку, второе нажатие лишнее
     await preview.shoot();                             // обложка в программе для обоев будет такой, какими обои стали сейчас
     if (!on('export') || on('work')) { return; }       // пока снимали, человек вернулся назад
-    const chosen = this.found.places.filter(p => !this.off.has(p.id)), ids = chosen.map(p => p.id);
+    const chosen = this.chosen(), ids = chosen.map(p => p.id);
     if (!this.found.choice || this.found.on || chosen.length < 2) { ask('export', ids); return; }
     hint(words.whichTurn);
     $('choice').replaceChildren(...chosen.map(p => {

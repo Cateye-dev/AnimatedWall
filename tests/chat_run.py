@@ -11,9 +11,9 @@ import re
 import time
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
-from animated_wall import browser, chats, desktop, job, live, lively, making, talk
+from animated_wall import browser, chats, desktop, job, live, lively, making, talk, wengine
 from animated_wall.talk import Talk
 from animated_wall.winapi import user32
 
@@ -415,6 +415,8 @@ def alive(h):
     programs = Programs(h.program.library.home)        # обложка в программе для обоев: снимок нынешнего вида, а не сама картинка
     h.js('$("next").click()')
     h.wait('on("export") && share.found && !$("next").disabled')
+    h.js('$("place-lively").click()')                  # сначала отмечена только Wallpaper Engine
+    h.wait('share.chosen().length === 2 && !$("next").disabled')
     h.js('now.old = true; $("next").click()')          # после работы страница получит новый now
     h.wait('!now.old && !on("work") && share.result', 30)
     sent = lively.folder(programs.app, h.program.saved.id)
@@ -422,6 +424,9 @@ def alive(h):
     ours, now, picture = (small(x) for x in (sent / 'preview.jpg', cover, io.BytesIO(first)))
     out['sent'] = [live.difference(ours, now) < 0.01 < live.difference(ours, picture), h.program.saved.version().raw,
                    json.loads((sent / 'LivelyProperties.json').read_text(encoding='utf-8'))['fx1']['value']]
+    square = lambda path: ImageOps.fit(Image.open(path).convert('RGB'), (96, 96))
+    library = wengine.folder(programs.engine, h.program.saved.id)
+    out['library'] = [json.loads((library / 'project.json').read_text(encoding='utf-8'))['preview'], live.difference(square(library / 'preview.jpg'), square(cover)) < 0.01]
     h.js('$("back").click()')
     h.wait('!on("export") && preview.ready')
     h.js('$("chat").click(); $("chats").querySelector("button").click()')              # сделали без чата, а поправить просим его
@@ -623,9 +628,10 @@ def offline(h):
     out = {'opens': []}
     for tab in ('scratch', 'picture', 'local'):
         h.click('#' + tab)
-        for place in ('#empty', '#clip'):
+        clip = h.js('return $("clip").checkVisibility()')
+        for place in ('#empty', '#clip')[:1 + clip]:
             h.click(place)
-        out['opens'].append(h.js('return [tab, window.opened, $("chat").textContent.trim()]'))
+        out['opens'].append(h.js('return [tab, window.opened, $("chat").textContent.trim()]') + [clip])
     lake = ROOT / 'tests' / 'samples' / 'lake' / 'background.jpg'
     h.js('$("picture").click()')
     h.drop(lake)

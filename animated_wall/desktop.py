@@ -9,7 +9,7 @@ import time
 from ctypes import wintypes as W
 from pathlib import Path
 
-from .winapi import GUID, MONITORENUMPROC, WNDENUMPROC, dwmapi, gdi32, kernel32, ole32, shell32, user32
+from .winapi import GUID, MONITORENUMPROC, WNDENUMPROC, dwmapi, gdi32, kernel32, ntdll, ole32, shell32, user32
 
 CF_UNICODETEXT, CF_HDROP, CF_DIB = 13, 15, 8
 FOLDER_DOWNLOADS = '{374DE290-123F-4565-9164-39C4925E467B}'
@@ -93,6 +93,23 @@ def process_path(pid):
     try:
         buf, size = ctypes.create_unicode_buffer(1024), W.DWORD(1024)
         return buf.value if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ''
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def command_line(pid):
+    """Строка, которой запущен процесс, вместе с ключами. Не узнали: пустая."""
+    h = kernel32.OpenProcess(0x1000, False, pid)                       # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ''
+    try:
+        size = W.ULONG()
+        ntdll.NtQueryInformationProcess(h, 60, None, 0, ctypes.byref(size))                # ProcessCommandLineInformation: сколько места нужно
+        buf = ctypes.create_string_buffer(size.value + 2)
+        if ntdll.NtQueryInformationProcess(h, 60, buf, size, None) or size.value < 16:
+            return ''
+        length, _, text = struct.unpack_from('HH4xQ', buf)             # UNICODE_STRING: сама строка лежит следом в этом же буфере
+        return ctypes.wstring_at(text, length // 2)
     finally:
         kernel32.CloseHandle(h)
 

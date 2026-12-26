@@ -5,7 +5,7 @@
 import os
 from dataclasses import dataclass
 
-from . import lively, wengine
+from . import lively, wengine, workshop
 from .job import Trouble
 from .lang import tr
 
@@ -33,11 +33,17 @@ def get(id):
 def places():
     found = []
     app, engine = lively.find(), wengine.find()
-    if app:
-        found.append(Place('lively', 'Lively', app, bool(lively.running_path())))
     if engine:
         found.append(Place('engine', 'Wallpaper Engine', engine, wengine.running(), bool(engine.exe)))
+    if app:
+        found.append(Place('lively', 'Lively', app, bool(lively.running_path())))
     return found
+
+
+def marked(found, remembered=()):
+    """Куда класть обои, пока человек не решил сам: туда же, куда в прошлый раз, а в первый только в Wallpaper Engine."""
+    ids = [p.id for p in found]
+    return [i for i in ids if i in remembered] or [i for i in ids if i == 'engine'] or ids
 
 
 def where(chosen, remembered=''):
@@ -61,7 +67,8 @@ def put(job, saved, chosen, on):
         if home.folder(p.program, saved.id).exists():
             old.add(p.id)
         try:
-            folders[p.id] = lively.make_folder(p.program, saved.id, wall, saved.cover()) if p.id == 'lively' else wengine.make_folder(p.program, saved.id, wall)
+            folders[p.id] = (lively.make_folder(p.program, saved.id, wall, saved.cover()) if p.id == 'lively'
+                             else wengine.make_folder(p.program, saved.id, wall, workshop.cover(saved)))
         except OSError as e:
             raise Trouble(tr('не могу записать обои в папку {}: {}', p.name, e.strerror or e)) from e
     if not on:

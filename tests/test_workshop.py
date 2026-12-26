@@ -26,12 +26,12 @@ class Texts(unittest.TestCase):
             self.assertEqual(workshop.guess(text), genre, text)
         self.assertLessEqual(set(workshop.ABOUT), set(wengine.GENRES))                 # других Steam не примет
 
-    def test_story_says_who_made_it(self):
-        for text, whole in (('Ночное озеро', 'Ночное озеро. Сделано с ИИ в Animated Wall.'), (' Идёт снег! ', 'Идёт снег! Сделано с ИИ в Animated Wall.'),
-                            ('', 'Сделано с ИИ в Animated Wall.')):
+    def test_story_says_where_it_was_made(self):
+        for text, whole in (('Ночное озеро', 'Ночное озеро. Сделано в Animated Wall.'), (' Идёт снег! ', 'Идёт снег! Сделано в Animated Wall.'),
+                            ('', 'Сделано в Animated Wall.')):
             self.assertEqual(workshop.story(text), whole)
         lang.use('en')
-        self.assertEqual(workshop.story('A lake'), 'A lake. Made with AI in Animated Wall.')
+        self.assertEqual(workshop.story('A lake'), 'A lake. Made with Animated Wall.')
 
 
 class Ready(Home):
@@ -48,7 +48,7 @@ class Ready(Home):
         (self.engine.folder / 'config.json').write_text(json.dumps({'?installdirectory': 'C:/', 'Home': {'general': {'user': {'language': language}}}}), encoding='utf-8')
 
     def test_buttons_are_named_as_in_wallpaper_engine(self):
-        usual = {'editor': 'Open in Editor', 'menu': 'Workshop', 'item': 'Share Wallpaper on Workshop', 'file': 'Import file', 'publish': 'Publish'}
+        usual = {'editor': 'Open in Editor', 'menu': 'Workshop', 'item': 'Share Wallpaper on Workshop', 'publish': 'Publish'}
         self.assertEqual(workshop.labels(self.engine), usual)                          # ни настроек, ни словаря
         self.words('de-de', ui_editor_publish_modal_button_publish='Veröffentlichen')
         self.speaks('de-de')
@@ -66,10 +66,14 @@ class Ready(Home):
         self.assertIn(('Sci-Fi', 'Sci-Fi'), workshop.genres(self.engine))
 
     def test_what_the_person_wrote_goes_to_the_project(self):
-        saved = self.library.new('Озеро', '7K2M', description='Ночное озеро')
-        saved.add('<html></html>', [], Image.new('RGB', (960, 540), '#335577'))
+        saved, picture = self.library.new('Озеро', '7K2M', description='Сделай мне ночное озеро, чтоб красиво'), Image.new('RGB', (960, 540), '#335577')
+        saved.add('<html></html>', [], picture)
         p = wengine.project(saved.wall())
-        self.assertEqual((p['title'], p['description'], p['tags'], p['contentrating']), ('Озеро', 'Ночное озеро. Сделано с ИИ в Animated Wall.', ['Landscape'], 'Everyone'))
+        self.assertEqual((p['title'], p['description'], p['tags'], p['contentrating']), ('Озеро', 'Сделано в Animated Wall.', ['Landscape'], 'Everyone'))       # просьба в чат не для всех
+        saved.add('<html></html>', [], picture, about='Ночь, озеро и луна')            # что вышло, чат сказал сам
+        self.assertEqual(wengine.project(saved.wall())['description'], 'Ночь, озеро и луна. Сделано в Animated Wall.')
+        saved.add('<html></html>', [], picture)                                        # в этой версии промолчал: обои те же
+        self.assertEqual(wengine.project(saved.wall())['description'], 'Ночь, озеро и луна. Сделано в Animated Wall.')
         for name, value in (('title', ' Тихое озеро '), ('story', 'Снято <b>мной</b>'), ('genre', 'Relaxing'), ('rating', 'Mature')):
             self.assertTrue(saved.tell(name, value))
         for name, value in (('title', '  '), ('title', 'x' * 129), ('story', 'x' * 8001), ('genre', 'Снег'), ('rating', 'Все'), ('number', 'AAAA'), ('folder', 'C:/')):
@@ -78,13 +82,13 @@ class Ready(Home):
         p = wengine.project(again.wall(), {'workshopid': '123', 'preview': 'preview.jpg'})
         self.assertEqual((p['title'], p['description'], p['tags'], p['contentrating'], p['workshopid'], p['preview']),
                          ('Тихое озеро', 'Снято <b>мной</b>', ['Relaxing'], 'Mature', '123', 'preview.jpg'))                # чужие поля не тронули
-        self.assertEqual(again.description, 'Ночное озеро')                            # просьбам в чат описание для всех не мешает
+        self.assertEqual(again.description, 'Сделай мне ночное озеро, чтоб красиво')                            # просьбам в чат описание для всех не мешает
 
     def test_cover_is_square_and_light(self):
         saved = self.dots()
         path = workshop.cover(saved)
         with Image.open(path) as image:
-            self.assertEqual((image.size, image.format), ((540, 540), 'JPEG'))
+            self.assertEqual((image.size, image.format, image.info['comment']), ((540, 540), 'JPEG', wengine.OURS))
         self.assertLess(path.stat().st_size, 1_000_000)
         self.assertEqual(path.parent, saved.folder)
 

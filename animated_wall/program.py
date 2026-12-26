@@ -43,6 +43,7 @@ class Program:
         self.saved = self.library.open(first) if first and not self.first else None
         self.job = self.thread = None                  # работа, которая идёт прямо сейчас, и её поток
         self.maker = Maker(self.library, lambda: self.window)
+        self.led = None                                # чьи подсказки висят над окнами Wallpaper Engine
         self.drafts = {'chat': None, 'own': None}      # картинки, из которых обои ещё не сделали: от чата и своя
         self.tab = self.library.choices['tab']         # из чего делаем: chat, web или own, как в library.CHOICES
         self.back = None                               # вернуть то, что человек только что удалил
@@ -122,7 +123,7 @@ class Program:
     @for_page
     def begin(self):
         """Страница загрузилась: что ей показать. met: человек здесь уже был, знакомиться не надо."""
-        choices = self.library.choices
+        choices, self.led = self.library.choices, None
         return {'language': lang.now, 'languages': list(LANGUAGES.items()), 'met': choices['met'] or bool(self.first or self.saved),
                 'claude_sends': choices['claude_sends'], **self.chats(), **self.sheet()}
 
@@ -148,7 +149,7 @@ class Program:
     @for_page
     def leave(self):
         """Новые обои. Прежние уже сохранены."""
-        self.saved, self.drafts = None, {'chat': None, 'own': None}
+        self.saved, self.led, self.drafts = None, None, {'chat': None, 'own': None}
         return self.sheet()
 
     @for_page
@@ -215,9 +216,10 @@ class Program:
     @for_page
     def choose(self, name, value):
         """Человек выбрал чат, язык или что-то ещё из library.CHOICES. Возвращает чаты: от выбора зависит, кто жмёт Enter."""
-        good = {'chat': value in CHATS or value == OTHER and self.library.choices['other'], 'claude_sends': isinstance(value, bool),
-                'show_in': value in SHOW_IN, 'language': value in LANGUAGES}
-        if good.get(name):
+        good = {'chat': lambda: value in list(CHATS) or value == OTHER and self.library.choices['other'], 'claude_sends': lambda: isinstance(value, bool),
+                'show_in': lambda: value in SHOW_IN, 'to': lambda: isinstance(value, list) and all(v in SHOW_IN for v in value),
+                'language': lambda: value in list(LANGUAGES)}
+        if name in good and good[name]():
             self.library.choose(**{name: value})
             if name == 'language':
                 lang.use(value)
@@ -266,22 +268,25 @@ class Program:
         return bool(self.saved) and self.saved.tell(name, value)
 
     @for_page
-    def copy_cover(self):
-        """Путь к обложке в буфер: в окне выбора файла его проще вставить, чем искать папку."""
-        return bool(self.saved) and bool(desktop.clipboard_set_text(workshop.cover(self.saved)))
-
-    @for_page
     def to_engine(self):
-        """Записать проект и открыть Wallpaper Engine. Возвращает '' или что не вышло."""
+        """Записать проект, выбрать эти обои в Wallpaper Engine и открыть её окно. Возвращает, что не вышло. Пусто: пробуем, а
+        чем кончилось, скажет новость engine."""
         engine = wengine.find()
         if not self.saved or not engine:
             return tr('Wallpaper Engine не нашлась')
         try:
-            wengine.make_folder(engine, self.saved.id, self.saved.wall())
-            wengine.show()
+            folder = wengine.make_folder(engine, self.saved.id, self.saved.wall(), workshop.cover(self.saved))
         except OSError as e:
             log.exception('проект не записался')
             return tr('не могу записать обои в папку {}: {}', 'Wallpaper Engine', e.strerror or e)
+
+        def run():
+            shown = wengine.show(engine, folder)
+            self.tell('engine', '' if shown else tr('окно Wallpaper Engine не открылось. Щёлкни два раза по её значку у часов'))
+            if shown:
+                workshop.lead(engine, lambda: self.led is run)
+        self.led = run                                 # нажали ещё раз или ушли с листа: прежние подсказки уже не нужны
+        threading.Thread(target=run, daemon=True).start()
         return ''
 
     # --- знакомство ---
@@ -484,12 +489,13 @@ class Program:
     # --- экспорт ---
 
     @for_page
-    def places(self, off=()):
-        """Лист 6: какие программы для обоев стоят и где обои включатся. off: с каких человек снял галочку. choice: это
-        решает он сам, и если on пустое, пора спросить."""
+    def places(self, to=None):
+        """Лист 6: какие программы для обоев стоят и где обои включатся. to: какие человек отметил, None: лист только открылся.
+        choice: где включать, решает он сам, и если on пустое, пора спросить."""
         found = export.places()
-        on, choice = export.where([p for p in found if p.id not in off], self.library.choices['show_in'])
-        return {'places': [{'id': p.id, 'name': p.name, 'running': p.running, 'ready': p.ready} for p in found],
+        to = export.marked(found, self.library.choices['to']) if to is None else [p.id for p in found if p.id in to]
+        on, choice = export.where([p for p in found if p.id in to], self.library.choices['show_in'])
+        return {'places': [{'id': p.id, 'name': p.name, 'running': p.running, 'ready': p.ready} for p in found], 'to': to,
                 'on': on.id if on else '', 'choice': choice}
 
     @for_page
