@@ -251,18 +251,28 @@ def fallen(h):
 
     def drawing():
         return set(h.window.ui(lambda: [p.ProcessId for p in h.window.core.Environment.GetProcessInfos() if str(p.Kind) == 'Renderer']))
-    before, out = drawing(), {}
-    h.open('Море точек')
-    time.sleep(0.5)
-    for name in ('once', 'twice'):
+    def fall():
+        h.js('now.old = true')                         # лист сменится: пропадёт
         for pid in drawing() - before:
             Process.GetProcessById(pid).Kill()
-        time.sleep(2.5)
-        out[name] = h.js('return [preview.ready, $("hint").textContent, $("cover").hidden]')
+
+    def look():
+        return h.js('return [preview.ready, $("hint").textContent, $("cover").hidden]')
+    before, out = drawing(), {}
+    h.open('Море точек')
+    fall()
+    h.wait('!now.old && preview.ready', 20)
+    out['once'] = look()
+    fall()
+    h.wait('!preview.ready', 20)
+    time.sleep(2)                                      # третий раз не открывает
+    out['twice'] = look()
     h.open('Проба')
     out['next'] = h.js('return [preview.ready, $("hint").textContent]')
     Process.GetProcessById(int(h.window.ui(lambda: h.window.core.BrowserProcessId))).Kill()
-    time.sleep(3)
+    end = time.monotonic() + 20
+    while not h.window.restart and time.monotonic() < end:
+        time.sleep(0.05)
     return out | {'restart': h.window.restart}
 
 
