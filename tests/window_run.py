@@ -452,8 +452,8 @@ def busy(h):
     """Пока мы открыты, запускается окно с той же папкой WebView2, но другими ключами: так бывает, когда прошлый запуск ещё
     закрывается. Оно должно дождаться нас, а не остаться невидимым навсегда."""
     second = subprocess.Popen([sys.executable, '-W', 'ignore', '-m', 'tests.window_run', 'alive', str(h.program.library.home)],
-                              stdout=subprocess.PIPE, text=True, encoding='utf-8')
-    time.sleep(4)
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
+    next((line for line in second.stderr if 'попытка' in line), None)                   # один раз у него уже не вышло, теперь уходим
     return {'second': second}
 
 
@@ -466,7 +466,8 @@ def main(scenarios):
     if scenario != 'alive':
         app.ARGS += ' --mute-audio'
     sys.stdout.reconfigure(encoding='utf-8')
-    logging.basicConfig(level=logging.CRITICAL if scenarios is globals() else logging.ERROR)
+    sys.stderr.reconfigure(encoding='utf-8')
+    logging.basicConfig(level=logging.WARNING if scenario == 'alive' else logging.CRITICAL if scenarios is globals() else logging.ERROR)
     out, done = {}, threading.Event()
 
     def work(window):
