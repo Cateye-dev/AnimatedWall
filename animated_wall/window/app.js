@@ -733,7 +733,7 @@ news.window = state => {
 news.sheet = show;
 news.fell = why => { preview.fall(); failed(why); };
 news.work = work;
-news.picture = cover => { now = { ...now, wall: null, seen: cover }; start('own'); };     // своя картинка легла на место: её видно за шагами
+news.picture = cover => { now = { ...now, wall: null, seen: find.taken && now.seen || cover }; start('own'); };      // картинка легла на место: её видно за шагами. Готовую и так видно, большая ещё не открылась
 
 news.chat = state => meet.hear(state);
 

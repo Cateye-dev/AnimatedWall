@@ -297,7 +297,7 @@ class Asked(Home):
 
     def test_ready_picture_keeps_its_author(self):
         """«Взять готовую»: сама скачала, автора запомнила. Не скачалась: возвращаемся к находкам."""
-        about = {'source': 'Openverse', 'title': 'Lake', 'author': 'Ann', 'licence': 'CC BY 4.0', 'terms': 'https://by', 'page': 'https://x.org/lake', 'free': True}
+        about = {'source': 'WordPress', 'title': 'Lake', 'author': 'Ann', 'licence': 'CC BY 4.0', 'terms': 'https://by', 'page': 'https://x.org/lake', 'free': True}
 
         def take(key, target, going):
             target.parent.mkdir(parents=True, exist_ok=True)

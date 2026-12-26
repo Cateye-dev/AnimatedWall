@@ -15,9 +15,9 @@ candles, the lamps and the moon by itself and shows the picture alive about ten 
 add rain, snow, stars or fog with one press. Or ask in your own words: “falling petals”, “a flock of birds far away”, “northern
 lights”, “slower”. No chat, no account, and the picture never leaves your computer.
 
-**From a ready picture.** Do not have one? Press “Find a picture” and search Wikimedia Commons, Openverse and three museums. Such
-pictures may be changed and shared. Animated Wall writes down the author and the license, and they go to the Steam Workshop
-together with the wallpaper.
+**From a ready picture.** Do not have one? Press “Find a picture”: the best photos of Wikimedia Commons, the photos of WordPress
+and paintings from three museums. Such pictures may be changed and shared. Animated Wall writes down the author and the license,
+and they go to the Steam Workshop together with the wallpaper.
 
 **A drawn character comes alive too.** They breathe, blink and look after your mouse, and the wind moves their hair and clothes.
 The program finds the eyes and the hair by itself, and every movement has its own slider. A large face that looks at you works

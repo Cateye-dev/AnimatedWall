@@ -16,8 +16,8 @@ EfficientViT-Seg was trained on the ADE20K data set. Its pictures are for non-co
 this repository or of the program. The authors of the two models for drawn faces do not say which pictures they were trained
 on and provide them "as is". The table next to USER2-small (`words/table.bin`) is ours: `tools/words.py` makes it.
 
-Pictures from the "Find a picture" sheet are not part of the program either. They come from Openverse, Wikimedia Commons, the
-Art Institute of Chicago, the Cleveland Museum of Art and The Met, and only when a person asks for them. Wallhaven and Pixabay
+Pictures from the "Find a picture" sheet are not part of the program either. They come from Wikimedia Commons, the WordPress
+Photo Directory, the Art Institute of Chicago, the Cleveland Museum of Art and The Met, and only when a person asks for them. Wallhaven and Pixabay
 are off until the person turns them on. The author, the license and the link stay with every wallpaper made from them.
 
 The built program for Windows also contains these components. The license texts of everything are in the `licenses` folder next

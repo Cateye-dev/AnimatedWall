@@ -223,12 +223,13 @@ class Maker:
     @staticmethod
     def title(draft, names):
         """Как назвать обои, которые сделала сама программа: по описанию, по имени файла или по тому, что нашлось."""
-        first = re.split(r'(?<=\w)[.!?:;\n]', draft.what.strip(), maxsplit=1)[0]
-        if len(first) > 40:
-            first = first[:41].rsplit(None, 1)[0].rstrip(' ,')
-        stem = ' '.join(re.sub(r'[_\-+.]+', ' ', Path(draft.name).stem).split())
+        def short(text, longest):                      # не посреди слова
+            return text if len(text) <= longest else text[:longest + 1].rsplit(None, 1)[0].rstrip(' ,')
+        first = short(re.split(r'(?<=\w)[.!?:;\n]', draft.what.strip(), maxsplit=1)[0], 40)
+        name = draft.name if draft.source else re.sub(r'[_\-+.]+', ' ', Path(draft.name).stem)      # у готовой картинки это название, а не файл
+        name = short(' '.join(name.split()), 60)
         found = ', '.join(names[:3])
-        return (first if not draft.own else '') or ('' if NO_NAME.fullmatch(stem) else stem[:60]) or found.capitalize() or tr('Живая картинка')
+        return (first if not draft.own else '') or ('' if NO_NAME.fullmatch(name) else name) or found.capitalize() or tr('Живая картинка')
 
     def create(self, job, what, code=False):
         """С нуля. Чат сам решает: для узора сразу пишет код, для сцены сначала рисует картинку. code: картинка точно не

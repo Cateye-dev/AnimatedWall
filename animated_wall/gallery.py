@@ -9,6 +9,7 @@ import html
 import io
 import json
 import logging
+import random
 import re
 import ssl
 import threading
@@ -18,6 +19,7 @@ import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 from dataclasses import dataclass
+from datetime import date
 from urllib.parse import quote, urlencode, urlsplit
 
 from . import cdp, foreign, look
@@ -27,7 +29,7 @@ from .lang import tr
 log = logging.getLogger(__name__)
 WHO = 'AnimatedWall/1.2 (+https://github.com/Cateye-dev/AnimatedWall)'      # кто спрашивает: Википедия и музеи просят представляться
 WIDE, TALL = 1920, 1000                                # меньше на экране видно мыло
-SHAPE, CANVAS = (1.4, 2.7), 1.2                        # во сколько раз картинка шире, чем выше. Живопись почти квадратная, ей можно и меньше
+SHAPE, CANVAS = (1.3, 2.7), 1.2                        # во сколько раз картинка шире, чем выше. Живопись почти квадратная, ей можно и меньше
 SOFT = 0.65                                            # своё собрание человек подключил сам: оттуда берём и помельче, размер видно на карточке
 SMALL, BIG = 6_000_000, 80_000_000                     # байт: больше такого не качаем
 PREVIEW = (560, 420)
@@ -35,6 +37,7 @@ PLENTY = 400                                           # столько мале
 PATIENCE = 4                                           # секунд ждём своей очереди к службе
 REST = 8                                               # секунд держим модель в памяти, когда смотреть больше не на что
 FIRST = 3                                              # секунд ждём, чтобы лучшие собрания оказались выше остальных
+ENOUGH = 24                                            # столько карточек за раз хватает: запасное собрание бережём для следующего
 UNSAFE = re.compile(r'\b(?:nud(?:e|es|ity|ist)|naked|topless|erotic\w*|porn\w*|sex\w*|nsfw|hentai|ecchi|bondage|fetish|genital\w*|penis|vagina|breasts?|corpse|gore|execution)\b', re.I)
 
 
@@ -72,10 +75,10 @@ def proper(url):
         raise Silence(f'странный адрес: {url[:80]}')
 
 
-def fetch(url, most=SMALL, patience=15, going=lambda: True, **headers):
+def fetch(url, most=SMALL, patience=15, going=lambda: True):
     """Байты по этому адресу. going(): нужны ли они ещё."""
     proper(url)
-    request = urllib.request.Request(url, headers={'User-Agent': WHO, **{k.replace('_', '-'): v for k, v in headers.items()}})
+    request = urllib.request.Request(url, headers={'User-Agent': WHO, 'AIC-User-Agent': WHO} if urlsplit(url).hostname.endswith('artic.edu') else {'User-Agent': WHO})      # музей в Чикаго просит представиться ещё раз
     parts, size = [], 0
     try:
         with opener().open(request, timeout=patience) as answer:
@@ -159,6 +162,11 @@ def plain(text, longest=120):
     return text if len(text) <= longest else text[:longest].rsplit(' ', 1)[0].rstrip(' ,.;:') + '…'
 
 
+def person(text):
+    """Имя автора без приписок: «User:Ggia» это Ggia, а «Ann This file was uploaded with Commonist .» это Ann."""
+    return plain(re.sub(r'^User:|\s*\bThis (?:file|photo|image|picture|work)\b.*|\s*\(talk\).*', '', plain(text, 400)), 60)
+
+
 # --- что ищем ---
 
 # Тема или то, что должно ожить: словами собраний, по-английски. Следующая страница берёт следующие слова, и картинки не однообразны
@@ -169,6 +177,44 @@ TOPICS = {
     'art': ('landscape painting', 'seascape painting', 'river painting'), 'anime': ('anime landscape', 'anime', 'anime sky')}
 ALIVE = {'water': ('lake', 'river', 'sea', 'waterfall'), 'sky': ('clouds', 'sunset', 'sky'), 'stars': ('starry sky', 'milky way', 'night sky'),
          'fire': ('campfire', 'fireplace', 'candle')}
+
+# То же самое полками лучших снимков Викимедиа. START: с чего лист начинается
+START = 'lakes', 'sunsets', 'waterfalls', 'fog', 'mountains', 'forests', 'coasts', 'sunrises', 'snow'
+SHELVES = {
+    'nature': ('lakes', 'forests', 'waterfalls', 'fog', 'watercourses', 'landscapes', 'rainbows'),
+    'sea': ('coasts', 'lighthouses', 'the Atlantic Ocean', 'the Pacific Ocean', 'islands', 'beaches'),
+    'mountains': ('mountains', 'the Alps', 'the Alps in Switzerland', 'the Himalayas', 'volcanoes'),
+    'city': ('cityscapes', 'skylines', 'light trails'),
+    'space': ('nebulae in the Milky Way', 'galaxies', 'the Milky Way', 'the Moon', 'Mars'),
+    'winter': ('snow', 'ice', 'Antarctica', 'Greenland'),
+    'water': ('lakes', 'waterfalls', 'reflections', 'coasts', 'bodies of water', 'watercourses'),
+    'sky': ('sunsets', 'clouds', 'sunrises', 'crepuscular rays', 'Cumulonimbus', 'Cirrus', 'rainbows'),
+    'stars': ('the Milky Way', 'nebulae in the Milky Way', 'galaxies', 'aurora borealis'),
+    'fire': ('volcanism', 'fire')}
+# Слова, которые полки называют по-своему
+ALSO = {word: names for words, names in (
+    ('sea ocean seascape', SHELVES['sea']), ('coast shore', ('coasts', 'beaches')), ('city town cityscape skyscrapers', SHELVES['city']), ('street', ('cityscapes', 'light trails')),
+    ('space astronomy', SHELVES['space']), ('planet', ('Earth from space', 'Mars', 'the Moon')), ('stars starry', SHELVES['stars']), ('sky', SHELVES['sky']),
+    ('night', ('twilights', 'the Milky Way', 'light trails')), ('evening', ('sunsets', 'twilights')), ('morning', ('sunrises', 'fog')), ('foggy', ('fog',)),
+    ('river stream', ('watercourses',)), ('water', SHELVES['water']), ('winter frozen', SHELVES['winter']), ('storm', ('Cumulonimbus', 'lightning', 'water waves')),
+    ('nature', SHELVES['nature']), ('landscape valley hills', ('landscapes', 'lakes', 'mountains')), ('cliffs cliff', ('coasts',)), ('waves wave surf', ('water waves',)), ('meadow field', ('landscapes', 'flowers')), ('jungle woods', ('forests',)),
+    ('nebula', ('nebulae in the Milky Way', 'Orion Nebula')), ('ship sailing', ('ships', 'sailing ships', 'sailboats')), ('car', ('automobiles',)), ('train', ('rail transport',)),
+    ('fire campfire', SHELVES['fire']), ('roses', ('Rosa',)), ('fox', ('Vulpes vulpes',)), ('deer', ('Cervidae',)), ('bear', ('Ursus arctos',)), ('wolf', ('Canidae',)), ('tiger', ('Panthera tigris',)),
+    ('lion', ('Panthera leo',)), ('whale dolphin', ('Cetacea',)), ('turtle', ('Testudines',)), ('butterfly', ('Lepidoptera', 'Papilio machaon'))) for word in words.split()}
+# Одно такое слово предмета не называет
+VAGUE = set('a an and at big black blue bright by calm cozy dark empty from golden green in near new of old on orange pink purple red small the to under white with yellow'.split())
+
+
+def forms(word):
+    """Это слово в одном числе и во многом."""
+    return {word, word + 's', word + 'es', re.sub('y$', 'ies', word), re.sub('s$', '', word)}
+
+
+def guesses(words):
+    """Как могла бы называться полка с этими словами: «lighthouse» это lighthouses, «iceland» это Iceland и landscapes in Iceland, «milky way» это the Milky Way."""
+    text, name = ' '.join(words), ' '.join(words).title()
+    many = [text[:-1] + 'ies' if re.search('[^aeiou]y$', text) else text + 'es' if re.search('(?:s|x|ch|sh)$', text) else text + 's']
+    return [text, *many, name, f'the {name}', f'landscapes in {name}'][:5 if len(words) == 1 else 4]
 
 
 @dataclass
@@ -194,6 +240,7 @@ class Source:
     id = name = ''
     pace = Pace((60, 60))
     each = 24                                          # картинок на странице
+    spare = False                                      # показываем, только когда у остальных нашлось мало
 
     def __init__(self):
         self.json = functools.lru_cache(50)(self.json)      # о том же самом второй раз не спрашиваем
@@ -220,43 +267,41 @@ class Source:
                 log.info('%s: запись не читается: %r', self.id, e)
         return [f for f in out if f]
 
-    def json(self, url, **headers):
+    def json(self, url):
         self.pace.turn()
         try:
-            return json.loads(fetch(url, **headers))
+            return json.loads(fetch(url))
         except ValueError as e:
             raise Silence(f'{self.id}: ответ не читается') from e
 
 
-class Commons(Source):
-    """Wikimedia Commons: снимки, которые отобрали сами авторы Википедии. Без слов это их собрание обоев."""
-    id, name = 'commons', 'Wikimedia Commons'
-    pace = Pace((30, 60))                              # вместе с Википедией
+class Wikimedia(Source):
+    """Викимедиа. Отказывает она вежливо: ответ как ответ, а внутри ошибка. Поиск у неё занят то и дело, тогда спрашиваем ещё раз,
+    чуть позже."""
+    id, name = 'wikimedia', 'Wikimedia Commons'
+    pace = Pace((100, 60))                             # поиск, подборки и Википедия вместе
+    AGAIN = 1, 1, 2, 4                                 # через столько секунд
     API = 'https://commons.wikimedia.org/w/api.php?'
-    BEST = 'incategory:"Featured pictures on Wikimedia Commons|Quality images|Commons featured widescreen desktop backgrounds"'
     SHOTS = (500, 3840)                                # ширина уменьшенных копий: Викимедиа отдаёт только круглые размеры
 
-    def __init__(self):
-        super().__init__()
-        self.next = {}                                 # откуда продолжать собрание обоев
+    def json(self, url):
+        for pause in (*self.AGAIN, 0):
+            answer = super().json(url)
+            trouble = str((answer.get('error') or {}).get('code', ''))
+            if not trouble:
+                return answer
+            log.info('%s: %s', urlsplit(url).hostname, trouble)
+            if 'busy' not in trouble or not pause:
+                raise Silence(f'{self.id}: {trouble}', 'busy' in trouble or trouble == 'ratelimited')
+            time.sleep(pause)
 
-    def page(self, ask, n):
-        words, deep = ask.turn(n)
-        if words:
-            want = {'generator': 'search', 'gsrsearch': f'{words} filemime:image/jpeg filew:>{WIDE - 1} {self.BEST}', 'gsrnamespace': 6, 'gsrlimit': self.each, 'gsroffset': deep * self.each}
-        else:
-            if n and n not in self.next:
-                return [], False
-            want = {'generator': 'categorymembers', 'gcmtitle': 'Category:Commons featured widescreen desktop backgrounds', 'gcmtype': 'file',
-                    'gcmsort': 'timestamp', 'gcmdir': 'desc', 'gcmlimit': self.each, **({'gcmcontinue': self.next[n]} if n else {})}
-        answer = self.json(self.API + urlencode({
-            'action': 'query', 'format': 'json', 'formatversion': 2, **want, 'prop': 'imageinfo', 'iiprop': 'url|size|mime|extmetadata',
-            'iiurlwidth': self.SHOTS[0], 'iiextmetadatafilter': 'LicenseShortName|LicenseUrl|Artist|ObjectName|Categories'}))
-        going = answer.get('continue', {})
-        if 'gcmcontinue' in going:
-            self.next[n + 1] = going['gcmcontinue']
-        pages = sorted(answer.get('query', {}).get('pages', []), key=lambda p: p.get('index', 0))
-        return self.all(pages), bool(going) or bool(ask.topic or ask.alive) and deep < 3
+    def ask(self, **what):
+        return self.json(self.API + urlencode({'action': 'query', 'format': 'json', 'formatversion': 2, **what}))
+
+    def pictures(self, **which):
+        """Снимки со всем, что о них надо знать: ([Found], есть ли ещё)."""
+        answer = self.ask(**which, prop='imageinfo', iiprop='url|size|mime|extmetadata', iiurlwidth=self.SHOTS[0], iiextmetadatafilter='LicenseShortName|LicenseUrl|Artist|Categories')
+        return self.all(sorted(answer.get('query', {}).get('pages', []), key=lambda p: p.get('index', 0))), 'continue' in answer
 
     def read(self, page):
         info = (page.get('imageinfo') or [{}])[0]
@@ -267,44 +312,114 @@ class Commons(Source):
         small, big = self.SHOTS
         full = info['thumburl'].replace(f'/{small}px-', f'/{big}px-') if info['width'] > big and f'/{small}px-' in info.get('thumburl', '') else info['url']
         licence = plain(meta.get('LicenseShortName')) or 'Wikimedia Commons'
-        return Found(self.name, page['title'], plain(name), plain(meta.get('Artist'), 60), licence, meta.get('LicenseUrl', '') or info['descriptionurl'], info['descriptionurl'],
+        return Found(self.name, page['title'], plain(name), person(meta.get('Artist')), licence, meta.get('LicenseUrl', '') or info['descriptionurl'], info['descriptionurl'],
                      info.get('thumburl') or info['url'], full, info['width'], info['height'], True, plain(meta.get('Categories', '').replace('|', ' '), 400))
+
+
+class Best(Wikimedia):
+    """Лучшие снимки Викимедиа: за каждый голосовали. Они стоят по полкам, «Featured pictures of lakes», и полка открывается всегда, даже
+    когда поиск занят."""
+    id = 'best'
+    each = 50                                          # про столько снимков можно спросить за раз
+    NAME = 'Category:Featured pictures of '
+
+    def suits(self, ask):
+        return ask.topic not in ('art', 'anime')
+
+    def page(self, ask, n):
+        titles = self.titles(ask)[n * self.each:]
+        if not titles:
+            return [], False
+        place = {title: i for i, title in enumerate(titles[:self.each])}
+        found, _ = self.pictures(titles='|'.join(place))
+        return sorted(found, key=lambda f: place.get(f.id, 0)), len(titles) > self.each
+
+    def titles(self, ask):
+        """Подходящие снимки по порядку. Тема и то, что должно ожить, обязательны, а из слов пусть совпадёт как можно больше."""
+        must = [SHELVES[x] for x in (ask.topic, *ask.alive) if x in SHELVES]
+        words = self.named(ask.words)
+        if not must and not ask.words:
+            must = [START]
+        names = list(dict.fromkeys(name for some in (*must, *words.values()) for name in some))
+        with ThreadPoolExecutor(3) as pool:
+            shelves = dict(zip(names, pool.map(self.shelf, names)))
+        order = {}                                     # с каждой полки по очереди, чтобы полная не заслонила остальные
+        for name, shelf in shelves.items():
+            late = 1000 * (f"landscapes in {name.removeprefix('the ')}" in shelves)      # у страны сначала пейзажи, а потом всё, что там сняли: самолёты, рыбы, люди
+            for title, i in shelf.items():
+                order[title] = min(i + late, order.get(title, i + late))
+
+        def on(title, some):
+            return any(title in shelves[name] for name in some)
+        fits = {t: sum(on(t, some) or bool(forms(w) & set(re.findall(r'\w+', t.lower()))) for w, some in words.items()) for t in order if all(on(t, some) for some in must)}
+        return sorted((t for t, n in fits.items() if n or not words), key=lambda t: (-fits[t], order[t], t))
+
+    def shelf(self, name):
+        """Что стоит на этой полке, каждый день в новом порядке: {название: каким по счёту}."""
+        answer = self.ask(list='categorymembers', cmtitle=self.NAME + name, cmtype='file', cmlimit=500)
+        titles = sorted(m['title'] for m in answer.get('query', {}).get('categorymembers', []))
+        random.Random(f'{date.today()} {name}').shuffle(titles)
+        return {title: i for i, title in enumerate(titles)}
+
+    def named(self, text):
+        """Полки для каждого слова: {слово: [названия]}. Свои знаем, об остальных спрашиваем разом: вдруг такая есть."""
+        words = list(dict.fromkeys(w for w in re.findall(r'\w+', text.lower()) if w not in VAGUE))[:5]
+        out = {w: list(ALSO.get(w, ())) for w in words}
+        maybe = {self.NAME + name: some for some in [*zip(words), *zip(words, words[1:])] for name in guesses(some)}
+        if maybe:
+            for page in self.ask(titles='|'.join(list(maybe)[:self.each]), prop='categoryinfo').get('query', {}).get('pages', []):
+                if page.get('categoryinfo', {}).get('files'):
+                    for w in maybe.get(page['title'], ()):
+                        out[w].append(page['title'][len(self.NAME):])
+        return out
+
+
+class Commons(Wikimedia):
+    """Поиск словами по снимкам, которые отобрали сами авторы Википедии."""
+    id = 'commons'
+    CHOSEN = 'incategory:"Featured pictures on Wikimedia Commons|Quality images"'
+
+    def suits(self, ask):
+        return bool(ask.words)
+
+    def page(self, ask, n):
+        words, deep = ask.turn(n)
+        found, more = self.pictures(generator='search', gsrsearch=f'{words} filemime:image/jpeg filew:>{WIDE - 1} {self.CHOSEN}', gsrnamespace=6, gsrlimit=self.each, gsroffset=deep * self.each)
+        return found, more or bool(ask.topic or ask.alive) and deep < 3
 
 
 def wikipedia(url):
     """Что ответила Википедия. Молчит: обойдёмся без неё."""
     try:
-        Commons.pace.turn()
-        return json.loads(fetch(url))
-    except (Silence, ValueError) as e:
+        return Wikimedia().json(url)
+    except Silence as e:
         log.warning('Википедия молчит: %s', e)
         return {}
 
 
-class Openverse(Source):
-    """Openverse: поиск по картинкам с открытыми лицензиями сразу во многих собраниях."""
-    id, name = 'openverse', 'Openverse'
-    pace = Pace((20, 60), (200, 86400))                # столько можно без ключа
-    each = 20
+class WordPress(Source):
+    """Фотографии, которые люди отдали всем через WordPress. Каждую смотрит модератор: лиц, надписей и взрослого там нет."""
+    id, name = 'wordpress', 'WordPress'
+    pace = Pace((30, 60))
+    spare = True                                       # снимки приятные, но попроще отборных
+    WIDE = 23                                          # так там записаны горизонтальные
 
     def suits(self, ask):
-        return bool(ask.turn(0)[0]) and ask.topic != 'anime'
+        return bool(ask.turn(0)[0]) and ask.topic not in ('art', 'anime')
 
     def page(self, ask, n):
         words, deep = ask.turn(n)
-        answer = self.json('https://api.openverse.org/v1/images/?' + urlencode({
-            'q': words[:200], 'page': deep + 1, 'page_size': self.each, 'aspect_ratio': 'wide', 'size': 'large', 'excluded_source': 'wikimedia',
-            **({'license_type': 'commercial,modification'} if ask.free else {}), **({'category': 'digitized_artwork'} if ask.topic == 'art' else {})}))
-        return self.all(answer.get('results')), answer.get('page_count', 0) > deep + 1
+        answer = self.json('https://wordpress.org/photos/wp-json/wp/v2/photos?' + urlencode({
+            'search': words, 'photo-orientations': self.WIDE, 'orderby': 'relevance', 'per_page': self.each, 'page': deep + 1, '_embed': 'wp:featuredmedia,author'}))
+        return self.all(answer), len(answer) == self.each
 
     def read(self, x):
-        if x.get('mature') or x.get('unstable__sensitivity') or x.get('filetype') in ('svg', 'gif', 'tif', 'tiff'):
-            return None
-        kind = str(x.get('license', ''))
-        licence = {'cc0': 'CC0', 'pdm': 'Public domain'}.get(kind) or f'CC {kind.upper()} {x.get("license_version") or ""}'.strip()
-        return Found(self.name, str(x['id']), plain(x.get('title')) or tr('Без названия'), plain(x.get('creator'), 60), licence, x.get('license_url') or '', x.get('foreign_landing_url') or '',
-                     x.get('thumbnail') or x['url'], re.sub(r'^http:', 'https:', x['url']), x.get('width') or 0, x.get('height') or 0, kind in ('by', 'by-sa', 'cc0', 'pdm'),
-                     ' '.join(str(t.get('name')) for t in x.get('tags') or [])[:400], x.get('category') == 'digitized_artwork')
+        photo = x['_embedded']['wp:featuredmedia'][0]
+        size = photo['media_details']
+        small = size['sizes'].get('medium_large') or size['sizes']['medium']
+        name = plain(x['title']['rendered']).rstrip(' ,.;:…') or tr('Без названия')
+        return Found(self.name, str(x['id']), name, person(x['_embedded']['author'][0]['name']), *NOBODYS, x['link'], small['source_url'], photo['source_url'], size['width'], size['height'],
+                     tags=plain(x['content']['rendered'], 400))
 
 
 class Museum(Source):
@@ -327,7 +442,7 @@ class Chicago(Museum):
     def page(self, ask, n):
         words, deep = self.words(ask, n)
         answer = self.json('https://api.artic.edu/api/v1/artworks/search?' + urlencode({
-            'q': words, 'query[term][is_public_domain]': 'true', 'page': deep + 1, 'limit': 40, 'fields': 'id,title,artist_title,image_id,thumbnail,is_public_domain,artwork_type_title'}), AIC_User_Agent=WHO)
+            'q': words, 'query[term][is_public_domain]': 'true', 'page': deep + 1, 'limit': 40, 'fields': 'id,title,artist_title,image_id,thumbnail,is_public_domain,artwork_type_title'}))
         return self.all(answer.get('data')), answer.get('pagination', {}).get('total_pages', 0) > deep + 1
 
     def read(self, x):
@@ -361,20 +476,19 @@ class Met(Museum):
     id, name = 'met', 'The Met'
     pace = Pace((40, 1), (600, 60))
     each = 12
-    API = 'https://collectionapi.metmuseum.org/public/collection/v1/'
+    API = 'https://collectionapi.metmuseum.org/public/collection/'
 
     def page(self, ask, n):
         words, deep = self.words(ask, n)
-        ids = self.json(self.API + 'search?' + urlencode({'departmentId': 11, 'hasImages': 'true', 'q': words})).get('objectIDs') or []
-        left = len(ids) - (deep + 1) * self.each
+        found = self.json(self.API + 'v1.1/search?' + urlencode({'departmentId': 11, 'hasImages': 'true', 'q': words, 'offset': deep * self.each, 'limit': self.each}))
 
         def one(number):
             try:
-                return self.json(f'{self.API}objects/{int(number)}')
+                return self.json(f'{self.API}v1/objects/{int(number)}')
             except Silence:                            # эту картину убрали
                 return {'isPublicDomain': False}
         with ThreadPoolExecutor(4) as pool:
-            return self.all(pool.map(one, ids[deep * self.each:(deep + 1) * self.each])), left > 0
+            return self.all(pool.map(one, found.get('objectIDs') or [])), found.get('total', 0) > (deep + 1) * self.each
 
     def read(self, x):
         if not x['isPublicDomain'] or not x['primaryImage'] or not x['primaryImageSmall']:
@@ -394,7 +508,7 @@ class Wallhaven(Source):
         words, deep = ask.turn(n)
         words = {'art': 'painting'}.get(ask.topic, words)
         answer = self.json('https://wallhaven.cc/api/v1/search?' + urlencode({
-            'q': words, 'categories': '010' if ask.topic == 'anime' else '110', 'purity': '100', 'atleast': f'{WIDE}x1080', 'ratios': '16x9,16x10,21x9',
+            'q': words, 'categories': '010' if ask.topic == 'anime' or 'anime' in words.split() else '100', 'purity': '100', 'atleast': f'{WIDE}x1080', 'ratios': '16x9,16x10,21x9',
             'sorting': 'relevance' if words else 'toplist', 'topRange': '1M', 'page': deep + 1}))
         return self.all(answer.get('data')), answer.get('meta', {}).get('last_page', 0) > deep + 1
 
@@ -438,7 +552,7 @@ class Gallery:
     def __init__(self, tell, key=lambda: ''):
         """key(): ключ Pixabay, если человек его вписал."""
         self.tell, self.key = tell, key
-        self.sources = [Commons(), Openverse(), Cleveland(), Met(), Chicago(), Wallhaven()]
+        self.sources = [Best(), Commons(), WordPress(), Cleveland(), Met(), Chicago(), Wallhaven()]
         self.found, self.shots, self.seen = {}, {}, set()      # по ключу карточки: Found и байты маленькой картинки. seen: что уже показали
         self.ask, self.turn, self.pages, self.busy = Ask(), 0, {}, False
         self.lock = threading.RLock()
@@ -471,13 +585,15 @@ class Gallery:
             self.busy, ask, asked = True, self.ask, dict(self.pages)
         jobs = {self.pool.submit(self.page, source, ask, n): source for source, n in asked.items()}
         wait(list(jobs)[:1], FIRST)                    # первое собрание самое отборное, пусть и стоит первым
-        order, troubles = [j for j in jobs if j.done()], []
+        order, troubles, got = [j for j in jobs if j.done()], [], 0
         order += [j for j in jobs if j not in order]
         for job in [*(j for j in order if j.done()), *as_completed([j for j in order if not j.done()])]:
             source, (cards, more, trouble) = jobs[job], job.result()
             with self.lock:
                 if turn != self.turn:
                     return
+                if source.spare and got >= ENOUGH:     # та же страница пригодится потом, ответ мы помним
+                    continue
                 if more:
                     self.pages[source] = asked[source] + 1
                 else:
@@ -485,6 +601,7 @@ class Gallery:
                 fresh = self.fresh(cards)
             if trouble:
                 troubles.append(trouble)
+            got += len(fresh)
             if fresh:
                 self.tell('finds', {'turn': turn, 'cards': [self.card(key) for key in fresh], 'more': True})
                 for key in fresh:
@@ -494,8 +611,8 @@ class Gallery:
                 return
             self.busy = False
             more = bool(self.pages)
-        self.tell('finds', {'turn': turn, 'cards': [], 'more': more, 'done': True,
-                            'trouble': '' if len(troubles) < len(jobs) or not jobs else 'busy' if any(t.busy for t in troubles) else 'net'})
+        silent = 'busy' if any(t.busy for t in troubles) else 'net' if jobs and len(troubles) == len(jobs) else ''
+        self.tell('finds', {'turn': turn, 'cards': [], 'more': more, 'done': True, 'trouble': '' if got else silent})
 
     @staticmethod
     def page(source, ask, n):
@@ -625,5 +742,5 @@ class Eyes:
 def credit(source):
     """Кто автор, для описания обоев: так просят лицензии. Адреса в конце строк, чтобы точка к ним не прилипла. source: Found.about()."""
     who = ', '.join(x for x in (tr('«{}»', source['title']), source['author'], source['page']) if x)
-    same = ' ' + tr('Обои под той же лицензией.') if 'BY-SA' in source['licence'] else ''
+    same = ' ' + tr('Обои под той же лицензией.') if re.search('BY-SA|GFDL|FAL|Free Art', source['licence']) else ''
     return '\n'.join([tr('Картинка: {}', who), tr('Лицензия: {}', f"{source['licence']}, {source['terms']}"), tr('Движение добавлено в Animated Wall.') + same])

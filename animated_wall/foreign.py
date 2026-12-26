@@ -67,8 +67,10 @@ def known(word):
 
 
 def wiki(word, ask):
-    """Как это слово зовут в английской Википедии. Не нашлось: пусто."""
-    answer = ask(WIKI + urlencode({'action': 'query', 'format': 'json', 'formatversion': 2, 'generator': 'search', 'gsrsearch': word, 'gsrlimit': 1,
-                                   'prop': 'langlinks', 'lllang': 'en'}))
-    links = [link for page in answer.get('query', {}).get('pages', []) for link in page.get('langlinks', [])]
-    return re.sub(r'\s*\(.*', '', links[0].get('title', '')).lower() if links else ''
+    """Как это слово зовут в английской Википедии. Статьи с таким названием нет: ищем похожую. Не нашлось: пусто."""
+    for how in ({'titles': word, 'redirects': 1}, {'generator': 'search', 'gsrsearch': word, 'gsrlimit': 1}):
+        answer = ask(WIKI + urlencode({'action': 'query', 'format': 'json', 'formatversion': 2, **how, 'prop': 'langlinks', 'lllang': 'en'}))
+        for page in answer.get('query', {}).get('pages', []):
+            for link in page.get('langlinks', []):
+                return re.sub(r'\s*\(.*', '', link.get('title', '')).lower()
+    return ''

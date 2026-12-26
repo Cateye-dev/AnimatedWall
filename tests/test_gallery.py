@@ -21,24 +21,26 @@ def picture(size=(640, 360), kind='JPEG'):
     return out.getvalue()
 
 
-COMMONS = {'batchcomplete': True, 'continue': {'gcmcontinue': 'file|next', 'continue': 'gcmcontinue||'}, 'query': {'pages': [
+COMMONS = {'batchcomplete': True, 'continue': {'gsroffset': 24, 'continue': 'gsroffset||'}, 'query': {'pages': [
     {'pageid': 2, 'ns': 6, 'title': 'File:Lake_Bled from the mountain.jpg', 'index': 2, 'imageinfo': [{
         'width': 6000, 'height': 3375, 'mime': 'image/jpeg', 'url': 'https://upload.wikimedia.org/wikipedia/commons/a/ab/Lake_Bled.jpg',
         'thumburl': 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Lake_Bled.jpg/500px-Lake_Bled.jpg', 'descriptionurl': 'https://commons.wikimedia.org/wiki/File:Lake_Bled.jpg',
         'extmetadata': {'LicenseShortName': {'value': 'CC BY-SA 4.0'}, 'LicenseUrl': {'value': 'https://creativecommons.org/licenses/by-sa/4.0'},
-                        'Artist': {'value': '<a href="//commons.wikimedia.org/wiki/User:Ann">Ann&nbsp;Lee</a>'}}}]},
+                        'Artist': {'value': '<a href="//commons.wikimedia.org/wiki/User:Ann">User:Ann&nbsp;Lee</a> This file was uploaded with Commonist .'}}}]},
     {'pageid': 1, 'ns': 6, 'title': 'File:Tall tower.jpg', 'index': 1, 'imageinfo': [{
         'width': 3000, 'height': 5000, 'mime': 'image/jpeg', 'url': 'https://upload.wikimedia.org/t.jpg', 'thumburl': 'https://upload.wikimedia.org/500px-t.jpg',
         'descriptionurl': 'https://commons.wikimedia.org/wiki/File:Tall.jpg', 'extmetadata': {}}]},
     {'pageid': 3, 'ns': 6, 'title': 'File:Map.svg', 'index': 3, 'imageinfo': [{'width': 3000, 'height': 2000, 'mime': 'image/svg+xml', 'url': 'x', 'descriptionurl': 'x'}]}]}}
-OPENVERSE = {'result_count': 60, 'page_count': 3, 'page_size': 20, 'page': 1, 'results': [
-    {'id': 'a1', 'title': 'Foggy lake', 'url': 'http://cdn.stocksnap.io/lake.jpg', 'foreign_landing_url': 'https://stocksnap.io/photo/a1', 'creator': 'Joe', 'license': 'cc0', 'license_version': '1.0',
-     'license_url': 'https://creativecommons.org/publicdomain/zero/1.0/', 'source': 'stocksnap', 'category': 'photograph', 'filetype': 'jpg', 'tags': [{'name': 'lake'}], 'mature': False,
-     'height': 3000, 'width': 5000, 'thumbnail': 'https://api.openverse.org/v1/images/a1/thumb/', 'unstable__sensitivity': []},
-    {'id': 'a2', 'title': 'Private lake', 'url': 'https://x.org/2.jpg', 'foreign_landing_url': 'https://x.org/2', 'creator': 'Kim', 'license': 'by-nc-nd', 'license_version': '2.0', 'license_url': 'https://creativecommons.org/licenses/by-nc-nd/2.0/',
-     'mature': False, 'height': 1200, 'width': 2000, 'thumbnail': 'https://api.openverse.org/v1/images/a2/thumb/'},
-    {'id': 'a3', 'title': 'Something', 'url': 'https://x.org/3.jpg', 'license': 'by', 'mature': True, 'height': 1200, 'width': 2000, 'thumbnail': 'https://x.org/3s.jpg'},
-    {'id': 'a4', 'title': 'Nude by the lake', 'url': 'https://x.org/4.jpg', 'license': 'by', 'license_version': '2.0', 'mature': False, 'height': 1200, 'width': 2000, 'thumbnail': 'https://x.org/4s.jpg'}]}
+SHELVES = {'lakes': ['File:Lake_Bled from the mountain.jpg', 'File:Tall tower.jpg'], 'mountains': ['File:Lake_Bled from the mountain.jpg', 'File:Map.svg'], 'fog': ['File:Map.svg']}
+
+
+def photo(number, text, size=(4032, 3024), author='Joe'):
+    sizes = {'medium': {'source_url': f'https://pd.w.org/{number}-300.jpg'}, 'medium_large': {'source_url': f'https://pd.w.org/{number}-768.jpg'}}
+    return {'id': number, 'link': f'https://wordpress.org/photos/photo/{number}/', 'title': {'rendered': f'{text},&hellip;'}, 'content': {'rendered': f'<p>{text}, with more words. </p>\n'},
+            '_embedded': {'author': [{'name': author}], 'wp:featuredmedia': [{'source_url': f'https://pd.w.org/{number}.jpg', 'media_details': {'width': size[0], 'height': size[1], 'sizes': sizes}}]}}
+
+
+WORDPRESS = [photo(1, 'Foggy lake'), photo(2, 'Tall lake', (3024, 4032)), {'id': 3}, photo(4, 'Nude by the lake')]
 CLEVELAND = {'info': {'total': 21}, 'data': [{'id': 135299, 'title': 'The Lake', 'share_license_status': 'CC0', 'url': 'https://clevelandart.org/art/1.1',
                                              'creators': [{'description': 'Jane Doe (American, 1850–1900)'}],
                                              'images': {'web': {'url': 'https://openaccess-cdn.clevelandart.org/1_web.jpg', 'width': '893', 'height': '700'},
@@ -57,25 +59,35 @@ class Net:
 
     def __init__(self, **changed):
         self.asked, self.answers = [], {
-            'commons.wikimedia.org': COMMONS, 'api.openverse.org': OPENVERSE, 'openaccess-api.clevelandart.org': CLEVELAND, 'api.artic.edu': CHICAGO,
-            'wallhaven.cc': WALLHAVEN, 'pixabay.com': PIXABAY, 'collectionapi.metmuseum.org': self.met, **changed}
+            'commons.wikimedia.org': self.commons, 'wordpress.org': WORDPRESS, 'openaccess-api.clevelandart.org': CLEVELAND, 'api.artic.edu': CHICAGO,
+            'wallhaven.cc': WALLHAVEN, 'pixabay.com': PIXABAY, 'collectionapi.metmuseum.org': self.met, 'ru.wikipedia.org': {}, **changed}
 
-    def met(self, path):
-        if '/search' in path:
+    def commons(self, url):
+        """Полки лучших снимков и поиск."""
+        ask = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        name = 'Category:Featured pictures of '
+        if ask.get('list') == 'categorymembers':
+            return {'query': {'categorymembers': [{'ns': 6, 'title': title} for title in SHELVES.get(ask['cmtitle'].removeprefix(name), [])]}}
+        if ask['prop'] == 'categoryinfo':
+            return {'query': {'pages': [{'ns': 14, 'title': title, **({'categoryinfo': {'files': len(SHELVES[title.removeprefix(name)])}} if title.removeprefix(name) in SHELVES else {'missing': True})}
+                                        for title in ask['titles'].split('|')]}}
+        return COMMONS
+
+    def met(self, url):
+        if '/search' in url:
             return {'total': 1, 'objectIDs': [436524]}
         return {'objectID': 436524, 'isPublicDomain': True, 'title': 'Sunflowers', 'artistDisplayName': 'Vincent van Gogh', 'objectURL': 'https://www.metmuseum.org/art/collection/search/436524',
                 'primaryImage': 'https://images.metmuseum.org/big.jpg', 'primaryImageSmall': 'https://images.metmuseum.org/small.jpg'}
 
-    def __call__(self, url, most=0, patience=0, going=lambda: True, **headers):
+    def __call__(self, url, most=0, patience=0, going=lambda: True):
         gallery.proper(url)
         self.asked.append(url)
-        host, path = urlsplit(url).hostname, urlsplit(url).path
-        answer = self.answers.get(host)
-        if answer is None or path.endswith(('.jpg', '.png', '/thumb/')):
+        answer = self.answers.get(urlsplit(url).hostname)
+        if answer is None or urlsplit(url).path.endswith(('.jpg', '.png')):
             return picture()
         if isinstance(answer, Exception):
             raise answer
-        return json.dumps(answer(path) if callable(answer) else answer).encode()
+        return json.dumps(answer(url) if callable(answer) else answer).encode()
 
     def query(self, host):
         return [{k: v[0] for k, v in parse_qs(urlsplit(u).query).items()} for u in self.asked if urlsplit(u).hostname == host]
@@ -91,7 +103,8 @@ class Case(unittest.TestCase):
             if value.get('done'):
                 ready.set()
         self.net = net or Net()
-        with mock.patch.object(gallery, 'fetch', self.net), mock.patch.object(gallery, 'FIRST', 0.2), mock.patch.object(gallery.Commons, 'pace', Pace((100, 1))):
+        with mock.patch.object(gallery, 'fetch', self.net), mock.patch.object(gallery, 'FIRST', 0.2), mock.patch.object(gallery.Wikimedia, 'pace', Pace((100, 1))), \
+                mock.patch.object(gallery.Wikimedia, 'AGAIN', (0.01, 0.01)):
             found = Gallery(tell, lambda: key)
             found.find(**ask)
             for n in range(rounds):
@@ -105,60 +118,118 @@ class Case(unittest.TestCase):
 
 
 class Search(Case):
+    def shelves(self):
+        """С каких полок взяли снимки."""
+        return [q['cmtitle'].removeprefix('Category:Featured pictures of ') for q in self.net.query('commons.wikimedia.org') if q.get('list') == 'categorymembers']
+
     def test_first_look_is_the_best_of_wikimedia(self):
         found, cards, end = self.search()
         self.assertEqual([(c['title'], c['author'], c['licence'], c['source'], c['size']) for c in cards], [('Lake Bled from the mountain', 'Ann Lee', 'CC BY-SA 4.0', 'Wikimedia Commons', '6000×3375')])
         self.assertEqual({urlsplit(u).hostname for u in self.net.asked}, {'commons.wikimedia.org', 'upload.wikimedia.org'})
-        self.assertEqual(self.net.query('commons.wikimedia.org')[0]['gcmtitle'], 'Category:Commons featured widescreen desktop backgrounds')
-        self.assertEqual((end['more'], end['trouble'], self.previews), (True, '', {'1': True}))
+        self.assertEqual(sorted(self.shelves()), sorted(gallery.START))
+        self.assertEqual((end['more'], end['trouble'], self.previews), (False, '', {'1': True}))
         lake = found.found['1']
         self.assertEqual(lake.full, 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Lake_Bled.jpg/3840px-Lake_Bled.jpg')      # не 30 мегабайт, а сколько нужно экрану
         self.assertEqual(found.shots['1'][:2], b'\xff\xd8')
 
+    def test_shelves_take_turns(self):
+        """С полных полок не больше, чем с остальных, а порядок в течение дня один и тот же."""
+        many = {'lakes': [f'File:Lake {n}.jpg' for n in range(300)], 'fog': ['File:Fog 1.jpg', 'File:Fog 2.jpg', 'File:Lake 7.jpg']}
+        with mock.patch.dict(SHELVES, many, clear=True), mock.patch.object(gallery, 'fetch', Net()):
+            titles = gallery.Best().titles(Ask())
+            self.assertEqual(titles, gallery.Best().titles(Ask()))
+        self.assertEqual((len(titles), len(set(titles))), (302, 302))
+        self.assertLessEqual({'File:Fog 1.jpg', 'File:Fog 2.jpg', 'File:Lake 7.jpg'}, set(titles[:6]))
+        self.assertNotEqual(titles, sorted(titles))
+
     def test_next_page_goes_on(self):
-        _, cards, _ = self.search(rounds=2)
-        first, second = self.net.query('commons.wikimedia.org')
-        self.assertNotIn('gcmcontinue', first)
-        self.assertEqual(second['gcmcontinue'], 'file|next')
-        self.assertEqual(len(cards), 1)                                                # та же картинка второй раз не нужна
+        many = {'lakes': [f'File:Lake {n}.jpg' for n in range(120)]}
+        with mock.patch.dict(SHELVES, many, clear=True):
+            _, cards, end = self.search(rounds=3)
+        pages = [q['titles'].split('|') for q in self.net.query('commons.wikimedia.org') if q.get('prop') == 'imageinfo']
+        self.assertEqual([len(page) for page in pages], [50, 50, 20])
+        self.assertEqual(len({title for page in pages for title in page}), 120)
+        self.assertEqual((len(cards), end['more']), (1, False))                       # та же картинка второй раз не нужна
 
     def test_same_question_is_asked_once(self):
         """Человек нажал тему, передумал и вернулся: собрания об этом не спрашивают ещё раз."""
         ready, net = threading.Event(), Net()
-        with mock.patch.object(gallery, 'fetch', net), mock.patch.object(gallery.Commons, 'pace', Pace((2, 60))):
+        with mock.patch.object(gallery, 'fetch', net), mock.patch.object(gallery.Wikimedia, 'pace', Pace((100, 60))):
             found = Gallery(lambda name, value: value.get('done') and ready.set())
-            for topic in ('art', 'space', 'art', 'space', 'art'):
+            for topic in ('space', 'winter', 'space', 'winter', 'space'):
                 found.find(topic=topic)
                 self.assertTrue(ready.wait(10))
                 ready.clear()
             found.pool.shutdown()
-        asked = [u for u in net.asked if not u.endswith(('.jpg', '/thumb/'))]
+        asked = [u for u in net.asked if not u.endswith('.jpg')]
         self.assertEqual(len(asked), len(set(asked)))
-        self.assertEqual(len(net.query('commons.wikimedia.org')), 2)
+        self.assertEqual(len(net.query('wordpress.org')), 2)
+
+    def test_spare_source_waits_for_its_turn(self):
+        """Отборных хватило: фотографии WordPress приходят, когда человек листает дальше. Их ответ уже есть, второй раз не спрашиваем."""
+        with mock.patch.object(gallery, 'ENOUGH', 1):
+            _, cards, end = self.search(topic='nature')
+            self.assertEqual(([c['source'] for c in cards], end['more']), (['Wikimedia Commons'], True))
+            _, cards, _ = self.search(topic='nature', rounds=2)
+        self.assertEqual([c['source'] for c in cards], ['Wikimedia Commons', 'WordPress'])
+        self.assertEqual([q['page'] for q in self.net.query('wordpress.org')], ['1'])
 
     def test_words_are_translated_and_only_free_pictures_come(self):
-        _, cards, _ = self.search(what='озеро в тумане')
-        self.assertEqual({c['title'] for c in cards}, {'Lake Bled from the mountain', 'Foggy lake'})
-        ask = self.net.query('api.openverse.org')[0]
-        self.assertEqual((ask['q'], ask['license_type'], ask['aspect_ratio'], ask['size'], ask['excluded_source']), ('lake fog', 'commercial,modification', 'wide', 'large', 'wikimedia'))
-        self.assertTrue(self.net.query('commons.wikimedia.org')[0]['gsrsearch'].startswith('lake fog filemime:image/jpeg filew:>1919'))
+        _, cards, _ = self.search(what='горное озеро')
+        self.assertEqual([(c['title'], c['author'], c['licence']) for c in cards], [('Lake Bled from the mountain', 'Ann Lee', 'CC BY-SA 4.0'), ('Foggy lake', 'Joe', 'CC0')])
+        self.assertEqual(sorted(self.shelves()), ['lakes', 'mountains'])
+        ask, = self.net.query('wordpress.org')
+        self.assertEqual((ask['search'], ask['photo-orientations'], ask['orderby']), ('mountain lake', '23', 'relevance'))
+        found = next(q['gsrsearch'] for q in self.net.query('commons.wikimedia.org') if 'gsrsearch' in q)
+        self.assertTrue(found.startswith('mountain lake filemime:image/jpeg filew:>1919'))
         self.assertTrue(all(c['free'] for c in cards))
 
+    def test_shelves_by_words(self):
+        """Чем больше слов совпало, тем выше снимок. Тема и то, что должно ожить, обязательны."""
+        shelves = {'lakes': ['File:Bled.jpg', 'File:Old mill.jpg', 'File:Garda.jpg'], 'castles': ['File:Bled.jpg', 'File:Windsor.jpg'], 'the Milky Way': ['File:Arch.jpg'], 'snow': ['File:Garda.jpg', 'File:Road.jpg'],
+                   'landscapes in Iceland': ['File:Geyser.jpg'], 'Iceland': ['File:Horse.jpg']}
+
+        def titles(*ask, **more):
+            return [t[5:-4] for t in gallery.Best().titles(Ask(*ask, **more))]
+        with mock.patch.dict(SHELVES, shelves, clear=True), mock.patch.object(gallery, 'fetch', Net()):
+            both = titles('castle lake')
+            self.assertEqual((both[0], set(both)), ('Bled', {'Bled', 'Old mill', 'Garda', 'Windsor'}))
+            self.assertEqual(titles('old mill lake')[0], 'Old mill')                    # слово нашлось в самом названии
+            self.assertEqual(titles('milky way'), ['Arch'])
+            self.assertEqual(titles('iceland'), ['Geyser', 'Horse'])                    # у страны сначала пейзажи
+            self.assertEqual(titles('lake', 'winter'), ['Garda'])
+            self.assertEqual(set(titles('', 'winter')), {'Garda', 'Road'})
+            self.assertEqual(titles('', 'winter', alive=('water',)), ['Garda'])
+            self.assertEqual([titles('dark'), titles('теремок')], [[], []])             # не знаем, что это: лучше ничего, чем что попало
+
+    def test_busy_search_is_asked_again(self):
+        """Поиск Викимедиа занят через раз и говорит об этом внутри обычного ответа."""
+        busy, tries = {'error': {'code': 'cirrussearch-too-busy-error', 'info': 'Search is currently too busy.'}}, []
+
+        def commons(url):
+            if 'gsrsearch' not in url:
+                return Net().commons(url)
+            tries.append(url)
+            return busy if len(tries) < 3 else COMMONS
+        _, cards, end = self.search(Net(**{'commons.wikimedia.org': commons, 'wordpress.org': []}), what='теремок')
+        self.assertEqual((len(tries), len(cards), end['trouble']), (3, 1, ''))
+        _, cards, end = self.search(Net(**{'commons.wikimedia.org': lambda url: busy if 'gsrsearch' in url else Net().commons(url), 'wordpress.org': []}), what='теремок')
+        self.assertEqual((cards, end['trouble']), ([], 'busy'))                         # так и не ответил: это не то же самое, что «ничего нет»
+
     def test_for_myself_only(self):
-        """Фильтр прав снят: появляются Wallhaven, Pixabay со своим ключом и картинки, которые нельзя выкладывать."""
+        """Фильтр прав снят: появляются Wallhaven и Pixabay со своим ключом."""
         found, cards, _ = self.search(what='lake', free=False, key='secret')
-        self.assertEqual({(c['source'], c['free']) for c in cards}, {('Wikimedia Commons', True), ('Openverse', True), ('Openverse', False), ('Wallhaven', False), ('Pixabay', False)})
+        self.assertEqual({(c['source'], c['free']) for c in cards}, {('Wikimedia Commons', True), ('WordPress', True), ('Wallhaven', False), ('Pixabay', False)})
         ask, = self.net.query('wallhaven.cc')
-        self.assertEqual((ask['purity'], ask['atleast'], ask['q']), ('100', '1920x1080', 'lake'))
-        self.assertNotIn('license_type', self.net.query('api.openverse.org')[0])
+        self.assertEqual((ask['purity'], ask['categories'], ask['atleast'], ask['q']), ('100', '100', '1920x1080', 'lake'))
         self.assertEqual(self.net.query('pixabay.com')[0]['safesearch'], 'true')
-        self.assertFalse(any('Nude' in c['title'] or c['title'] == 'Something' for c in cards))
+        self.assertFalse(any('Nude' in c['title'] for c in cards))
         self.search(what='lake', free=False)
         self.assertEqual(self.net.query('pixabay.com'), [])                            # без ключа не спрашиваем
 
     def test_paintings_come_from_museums(self):
         found, cards, _ = self.search(topic='art')
-        self.assertEqual({(c['source'], c['title'], c['author']) for c in cards} - {('Openverse', 'Foggy lake', 'Joe'), ('Wikimedia Commons', 'Lake Bled from the mountain', 'Ann Lee')},
+        self.assertEqual({(c['source'], c['title'], c['author']) for c in cards},
                          {('Cleveland Museum of Art', 'The Lake', 'Jane Doe'), ('Art Institute of Chicago', 'Bay', 'Bo'), ('The Met', 'Sunflowers', 'Vincent van Gogh')})
         self.assertEqual(self.net.query('api.artic.edu')[0]['q'], 'landscape')
         self.assertEqual({f.full for f in found.found.values() if f.canvas}, {'https://openaccess-cdn.clevelandart.org/1_print.jpg', 'https://www.artic.edu/iiif/2/i-7/full/1686,/0/default.jpg',
@@ -167,17 +238,14 @@ class Search(Case):
     def test_anime_lives_only_on_wallhaven(self):
         self.search(topic='anime', free=False)
         self.assertEqual(self.net.query('wallhaven.cc')[0]['categories'], '010')
-        self.assertEqual(self.net.query('api.openverse.org'), [])
+        self.assertEqual({urlsplit(u).hostname for u in self.net.asked}, {'wallhaven.cc', 'th.wallhaven.cc'})
 
     def test_one_silent_service_does_not_spoil_the_rest(self):
-        _, cards, end = self.search(Net(**{'api.openverse.org': Silence('429', busy=True), 'commons.wikimedia.org': COMMONS}), what='lake')
-        self.assertEqual((len(cards), end['trouble']), (1, ''))
-        _, cards, end = self.search(Net(**{'api.openverse.org': {'results': [{'id': 1}, OPENVERSE['results'][0]], 'page_count': 1}}), what='lake')
-        self.assertEqual((len(cards), end['trouble']), (2, ''))                       # непонятную запись пропустили
-        _, cards, end = self.search(Net(**{'api.openverse.org': ['совсем другое']}), what='lake')
-        self.assertEqual((len(cards), end['trouble']), (1, ''))
+        for answer in (Silence('429', busy=True), {'code': 'совсем другое'}, [{'id': 1}]):
+            _, cards, end = self.search(Net(**{'wordpress.org': answer}), what='lake')
+            self.assertEqual((len(cards), end['trouble']), (1, ''), answer)
         for silence, why in ((Silence('нет сети'), 'net'), (Silence('429', busy=True), 'busy')):
-            _, cards, end = self.search(Net(**{'api.openverse.org': silence, 'commons.wikimedia.org': silence}), what='lake')
+            _, cards, end = self.search(Net(**{'wordpress.org': silence, 'commons.wikimedia.org': silence}), what='lake')
             self.assertEqual((cards, end['trouble'], end['more']), ([], why, False))
 
     def test_narrow_picture_leaves_when_it_is_seen(self):
@@ -210,7 +278,7 @@ class Rules(unittest.TestCase):
     def test_what_fits_the_screen(self):
         def fits(w, h, title='Lake', **more):
             return Found('x', '1', title, '', 'CC0', 'https://terms', 'https://page', '', '', w, h, **more).fits()
-        for size, good in (((1920, 1080), True), ((1600, 900), False), ((3000, 5000), False), ((3000, 2400), False), ((9000, 1500), False), ((0, 0), True)):
+        for size, good in (((1920, 1080), True), ((1600, 900), False), ((3000, 5000), False), ((3000, 2400), False), ((9000, 1500), False), ((4032, 3024), True), ((0, 0), True)):
             self.assertEqual(fits(*size), good, size)
         self.assertTrue(fits(1686, 1300, canvas=True))
         self.assertTrue(fits(1280, 853, least=gallery.SOFT))                           # Pixabay крупнее не даёт, а подключил его сам человек
@@ -254,10 +322,13 @@ class Words(unittest.TestCase):
         asked = []
 
         def ask(url):
-            asked.append(parse_qs(urlsplit(url).query)['gsrsearch'][0])
-            return {'query': {'pages': [{'langlinks': [{'lang': 'en', 'title': 'Neuschwanstein Castle (Bavaria)'}]}]}}
+            how = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+            asked.append(how.get('titles') or 'поиск ' + how['gsrsearch'])
+            known = {'нойшванштайн': 'Neuschwanstein Castle (Bavaria)', 'поиск мельницы': 'Mill'}.get(asked[-1])
+            return {'query': {'pages': [{'langlinks': [{'lang': 'en', 'title': known}]} if known else {'missing': True}]}}
         self.assertEqual(foreign.english('Нойшванштайн зимой', ask), 'neuschwanstein castle winter')
-        self.assertEqual(asked, ['нойшванштайн'])
+        self.assertEqual(foreign.english('мельницы зимой', ask), 'mill winter')         # статья зовётся «Мельница»: её находит поиск
+        self.assertEqual(asked, ['нойшванштайн', 'мельницы', 'поиск мельницы'])
         self.assertEqual(foreign.english('Нойшванштайн зимой', lambda url: {}), 'winter')
         self.assertEqual(foreign.english('Нойшванштайн', lambda url: {}), 'нойшванштайн')      # не знает никто: ищем как есть
 
