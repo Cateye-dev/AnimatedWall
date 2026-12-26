@@ -19,19 +19,27 @@ INSIDE = '''(function () {
   ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'open'].forEach(function (name) {
     try { delete window[name]; Object.defineProperty(window, name, { value: undefined, configurable: false, writable: false }); } catch (e) {}
   });
-  var home = window.parent;
+  var home = window.parent, later = window.setTimeout.bind(window), asleep = false, awake = false, timer = 0;
+  function playback(text) { if (typeof livelyWallpaperPlaybackChanged === 'function') { livelyWallpaperPlaybackChanged(text); } }
   window.addEventListener('message', function (e) {
     if (e.source !== home || !Array.isArray(e.data)) { return; }
     var what = e.data[0], a = e.data[1], b = e.data[2];
     if (what === 'property' && typeof livelyPropertyListener === 'function') { livelyPropertyListener(a, b); }
     if (what === 'audio' && typeof livelyAudioListener === 'function') { livelyAudioListener(a); }
-    if (what === 'playback' && typeof livelyWallpaperPlaybackChanged === 'function') { livelyWallpaperPlaybackChanged(a); }
+    if (what === 'playback') { asleep = !!JSON.parse(a).IsPaused; awake = false; clearTimeout(timer); playback(a); }
     if (what === 'fps' && window.awFrameRate) { window.awFrameRate(a); }
     if (what === 'show' && window.awShow) { window.awShow(a); }
     if (what === 'mouse') { var under = document.elementFromPoint(a, b) || document.documentElement; ['pointermove', 'mousemove'].forEach(function (name) { under.dispatchEvent(new MouseEvent(name, { clientX: a, clientY: b, bubbles: true })); }); }
     if (what === 'shot' && window.awShot) { window.awShot(function (url) { home.postMessage(['shot', url], '*'); }); }
   });
   window.addEventListener('load', function () { home.postMessage('ready', '*'); });
+  // Новый размер стирает холст, а на паузе рисовать некому: обои просыпаются на миг и замирают снова
+  window.addEventListener('resize', function () {
+    if (!asleep) { return; }
+    if (!awake) { awake = true; playback('{"IsPaused": false}'); }
+    clearTimeout(timer);
+    timer = later(function () { awake = false; if (asleep) { playback('{"IsPaused": true}'); } }, 300);
+  });
 })();'''
 
 # наша страница снаружи: её функции вызывают Lively и переходник Wallpaper Engine

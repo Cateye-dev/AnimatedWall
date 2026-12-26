@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 from animated_wall import app, cage, desktop, export, lang, live, lively, pages, single, wengine, workshop
 from animated_wall.library import Library
@@ -29,7 +29,8 @@ STEPS = '<script>window.realTimeout = setTimeout.bind(window);</script><script>'
 { const raf = requestAnimationFrame; let asked = 0; window.requestAnimationFrame = f => { asked++; return raf(f); };
   addEventListener('message', async e => { if (e.data[0] !== 'step') { return; }
     for (let i = 0; i < 400 && !asked; i++) { await new Promise(r => realTimeout(r, 20)); }
-    __awStep(e.data[1], true); parent.postMessage(['stepped'], '*'); }); }</script>'''
+    __awStep(e.data[1], true); parent.postMessage(['stepped'], '*'); });
+  addEventListener('resize', () => parent.postMessage(['wiped'], '*')); }</script>'''
 
 
 class Hands:
@@ -189,6 +190,29 @@ def around(h):
     return out
 
 
+def resting(h):
+    """Обои на паузе, а размер меняется: на весь экран, обратно, окно поменьше. Насколько каждый раз светло и стоит ли картинка."""
+    out, hwnd = {}, h.window.frame.hwnd
+
+    def light():
+        return round(ImageStat.Stat(h.picture().convert('L')).mean[0], 1)
+    for title in ('Море точек', 'Проба'):
+        h.open(title)
+        time.sleep(1)
+        h.js('$("pause").click()')
+        time.sleep(0.6)
+        seen, place = [light()], h.window.frame._rect()
+        for change in (lambda: h.js('wide(true)'), lambda: h.js('wide(false)'), lambda: desktop.set_window_bounds(hwnd, (place[0], place[1], 1000, 760))):
+            change()
+            time.sleep(1.2)
+            seen.append(light())
+        a = h.picture()
+        time.sleep(0.5)
+        out[title] = [seen, live.difference(a, h.picture())]
+        h.js('$("pause").click()')
+    return out
+
+
 def settings(h):
     """Каждая настройка меняет картинку в самом окне."""
     real, out = cage.shown, {}
@@ -196,7 +220,7 @@ def settings(h):
 
     def shot(title, s=None):
         h.open(title)
-        h.js('''const step = () => new Promise(r => { const f = e => { if (e.data[0] === 'stepped') { removeEventListener('message', f); r(); } }; addEventListener('message', f); preview.send('step', 1500); });
+        h.js('''wiped = 0; const step = () => new Promise(r => { const f = e => { if (e.data[0] === 'stepped') { removeEventListener('message', f); r(); } }; addEventListener('message', f); preview.send('step', 1500); });
           $('cover').hidden = true; preview.frame.style.transition = 'none'; preview.frame.classList.add('seen'); await step();
           const s = preview.wall.settings.find(s => s.name === NAME);
           if (s) { const i = document.getElementById('knob-' + NAME); if (s.type === 'checkbox') { i.click(); } else {
@@ -207,9 +231,9 @@ def settings(h):
         if s:
             time.sleep(0.3)
             h.program.saved.put(s.name, s.value)
-        return image
-    h.open('Море точек')                               # просмотр один раз меняет размер и стирает холст, а перерисовать некому: часы здесь стоят
-    time.sleep(0.5)
+        # Новый размер, если пришёл поздно, стирает холст, а часы у этих обоев стоят, и нарисовать его некому: снимаем ещё раз
+        return shot(title, s) if h.js('return wiped') else image
+    h.js('window.wiped = 0; addEventListener("message", e => { if (e.data[0] === "wiped") { wiped++; } })')
     for title in ('Море точек', 'Проба'):
         base = shot(title)
         out[title] = {'noise': live.difference(base, shot(title), 0)}
@@ -409,10 +433,10 @@ def share(h):
     out['fails'] = press()
     # программу удалили, потом поставили снова: лист замечает сам
     p.stands.update(lively=False, engine=False)
-    h.wait('!share.found.places.length', 6)
+    h.wait('share.found && !share.found.places.length', 6)
     out['nothing'] = sheet()
     p.stands['lively'] = True
-    h.wait('share.found.places.length', 6)
+    h.wait('share.found && share.found.places.length', 6)
     out['found'] = sheet()
     out['ticks'].append(Library(h.program.library.home).choices['to'])
     return out

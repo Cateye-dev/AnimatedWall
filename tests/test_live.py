@@ -188,6 +188,23 @@ class Cage(unittest.TestCase):
             self.assertEqual((told['paused'], self.ask(p)['frames']), (True, told['frames']))
             self.assertEqual((p.errors, p.blocked), ([], []))
 
+    def test_new_size_on_pause(self):
+        """Новый размер стирает холст. На паузе обои просыпаются на миг, рисуют и замирают снова."""
+        html = PAGE.replace('BODY', '').replace('requestAnimationFrame(draw);\n</script>', 'requestAnimationFrame(draw);' + self.ASK + '\n</script>')
+        with cdp.Browser(EXE) as b:
+            p = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', cage.caged(html).encode())}, 960, 540)
+            p.before_load("window.addEventListener('message', e => { if (e.data && e.data.can) window.__told = e.data; });")
+            self.assertTrue(p.open())
+            p.js('livelyWallpaperPlaybackChanged(\'{"IsPaused": true}\'); undefined')
+            p.pump(0.4)
+            before = self.ask(p)['frames']
+            p.resize(800, 450)
+            p.pump(0.9)
+            told = self.ask(p)
+            p.pump(0.4)
+            self.assertGreater(told['frames'], before)
+            self.assertEqual((told['paused'], self.ask(p)['frames']), (True, told['frames']))
+
 
 @unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
 class WeakComputer(unittest.TestCase):
