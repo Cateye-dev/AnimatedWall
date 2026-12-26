@@ -418,7 +418,7 @@ class RealWindow(unittest.TestCase):
             dots.add(DOTS, wall.read_settings(DOTS).items, COVER, asked=asked)
 
     def run_window(self, scenario, seconds=55):
-        code, text = hidden.run([PYTHON, '-W', 'ignore', '-m', 'tests.window_run', scenario, self.home], seconds, ROOT)
+        code, text = hidden.run([PYTHON, '-W', 'ignore', '-m', 'tests.window_run', scenario, self.home], seconds * (3 if hidden.SERVER else 1), ROOT)
         lines = text.strip().splitlines()
         self.assertEqual(code, 0, text[-3000:])
         out = json.loads(lines[-1])
@@ -510,7 +510,7 @@ class RealWindow(unittest.TestCase):
         out = subprocess.run([PYTHON, '-X', 'utf8', '-W', 'ignore', '-c', code, str(self.home / 'nothing'), str(self.home)], cwd=ROOT,
                              capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(out.returncode, 1, out.stderr)
-        self.assertIn('нужен Microsoft Edge WebView2', out.stdout)
+        self.assertIn('Microsoft Edge WebView2', out.stdout)                          # на каком языке, решает Windows
 
     def test_every_setting_changes_the_picture(self):
         out = self.run_window('settings')

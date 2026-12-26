@@ -21,6 +21,7 @@ from animated_wall import app, cage, desktop, export, lang, live, lively, pages,
 from animated_wall.library import Library
 from animated_wall.program import Program
 from animated_wall.winapi import user32
+from tests import hidden
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -620,6 +621,8 @@ def main(scenarios):
     scenario, home = sys.argv[1:]
     if scenario != 'alive':
         app.ARGS += ' --mute-audio'
+    if hidden.SERVER:                                  # видеокарты там нет, а рисовать WebGL процессором браузер без разрешения не станет
+        app.ARGS += ' --enable-unsafe-swiftshader'
     sys.stdout.reconfigure(encoding='utf-8')
     sys.stderr.reconfigure(encoding='utf-8')
     logging.basicConfig(level=logging.WARNING if scenario == 'alive' else logging.CRITICAL if scenarios is globals() else logging.ERROR)

@@ -51,11 +51,25 @@ def has_webview():
         return False
 
 
+def with_keys(control):
+    """Такое же WebView2, но с нашими ключами. Через переменную среды их не передать: в программе, которую запустил администратор,
+    WebView2 на неё не смотрит, и обои остались бы без запрета на сеть."""
+    def make():
+        view = control()
+
+        def add(*_):                                   # pywebview свои уже вписала, а браузер ещё не запустила
+            keys = view.CreationProperties
+            if ARGS not in keys.AdditionalBrowserArguments:
+                keys.AdditionalBrowserArguments += ' ' + ARGS
+        view.ParentChanged += add
+        return view
+    return make
+
+
 class Window:
     """Окно pywebview, у которого своя шапка, свои страницы и свой разговор с программой."""
 
     def __init__(self, program):
-        os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = ARGS
         desktop.make_dpi_aware()
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('AnimatedWall')      # своя кнопка на панели задач, не Python
         import webview
@@ -70,6 +84,7 @@ class Window:
         webview.settings['ALLOW_FILE_URLS'] = False
         webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = False
         edgechromium.EdgeChrome.on_script_notify = lambda _, sender, args: self.received(args)       # вместо разговора pywebview
+        edgechromium.WebView2 = with_keys(edgechromium.WebView2)
         self.tries, self.code, self.restart, usual = 1, 0, False, edgechromium.EdgeChrome.on_webview_ready
 
         def ready(chrome, sender, args):
