@@ -141,6 +141,7 @@ class Found:
     free: bool = True                                  # такую картинку можно переделать и выложить для всех
     tags: str = ''
     canvas: bool = False                               # живопись
+    shape: float = SHAPE[0]                            # во сколько раз она должна быть шире, чем выше
     least: float = 1                                   # какую долю обычного размера ей прощаем
 
     def fits(self):
@@ -150,7 +151,7 @@ class Found:
         if not self.width or not self.height:
             return True
         least = 0.8 if self.canvas else self.least     # музеи отдают живопись чуть мельче, на экране это не заметно
-        return self.width >= WIDE * least and self.height >= TALL * least and (CANVAS if self.canvas else SHAPE[0]) <= self.width / self.height <= SHAPE[1]
+        return self.width >= WIDE * least and self.height >= TALL * least and (CANVAS if self.canvas else self.shape) <= self.width / self.height <= SHAPE[1]
 
     def about(self):
         """То, что останется с обоями навсегда."""
@@ -182,19 +183,19 @@ ALIVE = {'water': ('lake', 'river', 'sea', 'waterfall'), 'sky': ('clouds', 'suns
 # То же самое полками лучших снимков Викимедиа. START: с чего лист начинается
 START = 'lakes', 'sunsets', 'waterfalls', 'fog', 'mountains', 'forests', 'coasts', 'sunrises', 'snow'
 SHELVES = {
-    'nature': ('lakes', 'forests', 'waterfalls', 'fog', 'watercourses', 'landscapes', 'rainbows'),
-    'sea': ('coasts', 'lighthouses', 'the Atlantic Ocean', 'the Pacific Ocean', 'islands', 'beaches'),
+    'nature': ('lakes', 'forests', 'waterfalls', 'fog', 'watercourses', 'landscapes', 'crepuscular rays'),
+    'sea': ('coasts', 'lighthouses', 'the Atlantic Ocean', 'islands', 'beaches', 'water waves'),
     'mountains': ('mountains', 'the Alps', 'the Alps in Switzerland', 'the Himalayas', 'volcanoes'),
     'city': ('cityscapes', 'skylines', 'light trails'),
-    'space': ('nebulae in the Milky Way', 'galaxies', 'the Milky Way', 'the Moon', 'Mars'),
-    'winter': ('snow', 'ice', 'Antarctica', 'Greenland'),
-    'water': ('lakes', 'waterfalls', 'reflections', 'coasts', 'bodies of water', 'watercourses'),
-    'sky': ('sunsets', 'clouds', 'sunrises', 'crepuscular rays', 'Cumulonimbus', 'Cirrus', 'rainbows'),
+    'space': ('nebulae in the Milky Way', 'galaxies', 'the Milky Way', 'the Moon'),
+    'winter': ('snow', 'ice', 'Greenland'),
+    'water': ('lakes', 'waterfalls', 'coasts', 'bodies of water', 'watercourses'),
+    'sky': ('sunsets', 'clouds', 'sunrises', 'crepuscular rays', 'Cirrus'),
     'stars': ('the Milky Way', 'nebulae in the Milky Way', 'galaxies', 'aurora borealis'),
-    'fire': ('volcanism', 'fire')}
+    'fire': ('fire',)}
 # Снимок стоит на одной полке, а о другой теме говорит его название: «Frozen lake» с полки озёр это тоже зима
 SAYS = {'winter': 'winter snow snowy ice icy frozen glacier iceberg', 'water': 'lake river sea ocean waterfall waterfalls bay fjord pond creek coast beach', 'mountains': 'mountain mountains mount peak alps',
-        'sea': 'sea ocean coast beach bay', 'city': 'city skyline downtown', 'space': 'nebula galaxy', 'sky': 'sky clouds sunset sunrise dusk dawn', 'stars': 'stars starry milky', 'fire': 'fire lava eruption'}
+        'sea': 'sea ocean coast beach bay', 'city': 'city skyline downtown', 'space': 'nebula galaxy', 'sky': 'sky clouds sunset sunrise dusk dawn', 'stars': 'stars starry milky', 'fire': 'fire lava eruption campfire bonfire candle candles'}
 # Слова, которые полки называют по-своему
 ALSO = {word: names for words, names in (
     ('sea ocean seascape', SHELVES['sea']), ('coast shore', ('coasts', 'beaches')), ('city town cityscape skyscrapers', SHELVES['city']), ('street', ('cityscapes', 'light trails')),
@@ -205,6 +206,8 @@ ALSO = {word: names for words, names in (
     ('nebula', ('nebulae in the Milky Way', 'Orion Nebula')), ('ship sailing', ('ships', 'sailing ships', 'sailboats')), ('car', ('automobiles',)), ('train', ('rail transport',)),
     ('fire campfire', SHELVES['fire']), ('roses', ('Rosa',)), ('fox', ('Vulpes vulpes',)), ('deer', ('Cervidae',)), ('bear', ('Ursus arctos',)), ('wolf', ('Canidae',)), ('tiger', ('Panthera tigris',)),
     ('lion', ('Panthera leo',)), ('whale dolphin', ('Cetacea',)), ('turtle', ('Testudines',)), ('butterfly', ('Lepidoptera', 'Papilio machaon'))) for word in words.split()}
+# Среди отборных снимков есть и такое. Человек выбрал тему, а не попросил карту: на лист её не кладём
+PAPER = re.compile(r'\b(?:maps?|diagram|chart|infographic|poster|collage|montage|comparison)\b', re.I)
 # Одно такое слово предмета не называет
 VAGUE = set('a an and at big black blue bright by calm cozy dark empty from golden green in near new of old on orange pink purple red small the to under white with yellow'.split())
 
@@ -336,6 +339,9 @@ class Best(Wikimedia):
             return [], False
         place = {title: i for i, title in enumerate(titles[:self.each])}
         found, _ = self.pictures(titles='|'.join(place))
+        if ask.topic == 'space':                       # туманности снимают квадратом, а края у них обрезать не жалко: верха и низа в космосе нет
+            for f in found:
+                f.shape = 1
         return sorted(found, key=lambda f: place.get(f.id, 0)), len(titles) > self.each
 
     def titles(self, ask):
@@ -356,7 +362,7 @@ class Best(Wikimedia):
         def about(title, some, said):
             return any(title in shelves[name] for name in some) or not said.isdisjoint(re.findall(r'\w+', title.lower()))
         fits = {t: sum(about(t, some, forms(w)) for w, some in words.items()) for t in order if all(about(t, *what) for what in must)}
-        return sorted((t for t, n in fits.items() if n or not words), key=lambda t: (-fits[t], order[t], t))
+        return sorted((t for t, n in fits.items() if n or not words and not PAPER.search(t)), key=lambda t: (-fits[t], order[t], t))
 
     def shelf(self, name):
         """Что стоит на этой полке, каждый день в новом порядке: {название: каким по счёту}."""
@@ -384,7 +390,7 @@ class Commons(Wikimedia):
     CHOSEN = 'incategory:"Featured pictures on Wikimedia Commons|Quality images"'
 
     def suits(self, ask):
-        return bool(ask.words)
+        return bool(ask.words) or 'fire' in ask.alive      # полка огня почти пустая
 
     def page(self, ask, n):
         words, deep = ask.turn(n)

@@ -201,6 +201,9 @@ class Search(Case):
             self.assertEqual(set(titles('', 'winter')), {'Garda', 'Road', 'Frozen river'})
             self.assertEqual(set(titles('', 'winter', alive=('water',))), {'Garda', 'Frozen river'})      # с двух полок сразу или по названию
             self.assertEqual([titles('dark'), titles('теремок')], [[], []])             # не знаем, что это: лучше ничего, чем что попало
+        with mock.patch.dict(SHELVES, {'galaxies': ['File:Map of the sky.jpg', 'File:NGC 1300.jpg']}, clear=True), mock.patch.object(gallery, 'fetch', Net()):
+            self.assertEqual([titles('', 'space'), set(titles('galaxy'))], [['NGC 1300'], {'NGC 1300', 'Map of the sky'}])      # карту даём, только когда искали словами
+            self.assertEqual([{f.shape for f in gallery.Best().page(ask, 0)[0]} for ask in (Ask(topic='space'), Ask('galaxy'))], [{1}, {1.3}])      # туманности бывают и квадратные
 
     def test_busy_search_is_asked_again(self):
         """Поиск Викимедиа занят через раз и говорит об этом внутри обычного ответа."""
@@ -292,6 +295,7 @@ class Rules(unittest.TestCase):
         for size, good in (((1920, 1080), True), ((1600, 900), False), ((3000, 5000), False), ((3000, 2400), False), ((9000, 1500), False), ((4032, 3024), True), ((0, 0), True)):
             self.assertEqual(fits(*size), good, size)
         self.assertTrue(fits(1686, 1300, canvas=True))
+        self.assertTrue(fits(3000, 3000, shape=1))
         self.assertTrue(fits(1280, 853, least=gallery.SOFT))                           # Pixabay крупнее не даёт, а подключил его сам человек
         self.assertFalse(Found('x', '1', 'Lake', 'Ann', 'CC BY 4.0', 'https://terms', '', '', '', 1920, 1080).fits())      # автора без ссылки не назвать
         self.assertFalse(fits(1920, 1080, 'Naked truth'))
