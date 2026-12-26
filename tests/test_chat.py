@@ -299,7 +299,7 @@ class Together(Play):
     def test_own_picture_comes_alive_without_a_chat(self):
         out = self.play('alive')
         working, made = out['working'], out['made']
-        self.assertEqual((working['steps'][0][1], working['hint']), ('Смотрю, что на картинке', 'Ищу небо, воду, огонь и свет. Всё происходит на этом компьютере.'))
+        self.assertEqual((working['steps'][0][1], working['hint']), ('Смотрю, что на картинке', 'Ищу людей, небо, воду, огонь и свет. Всё происходит на этом компьютере.'))
         self.assertIn('/draft/own/1.jpg', working['cover'])                            # картинку видно за шагами
         self.assertEqual((made['body'], made['hint'], made['wish']),
                          ('tune', 'Ожило вот что: звёзды, луна, море, снег. Остальное умеет только чат: выбери его вверху и нажми «Отправить».', 'Пусть идёт снег, а кот спит'))

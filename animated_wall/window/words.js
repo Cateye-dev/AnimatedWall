@@ -202,7 +202,7 @@ const WORDS = {
     take: 'Заберу ответ и ',                           // перед шагом, который идёт сразу после ответа
     hints: {
       open: 'Открываю чат справа.',
-      look: 'Ищу небо, воду, огонь и свет. Всё происходит на этом компьютере.',
+      look: 'Ищу людей, небо, воду, огонь и свет. Всё происходит на этом компьютере.',
       login: 'Войди в чат справа, я подожду.',
       paste: 'Пара секунд: не трогай мышь и клавиатуру.',
       press: 'Просьба уже в чате. Нажми Enter.',
@@ -420,7 +420,7 @@ const WORDS = {
     take: 'Take the answer and ',
     hints: {
       open: 'Opening the chat on the right.',
-      look: 'Looking for the sky, water, fire and lights. Everything happens on this computer.',
+      look: 'Looking for people, the sky, water, fire and lights. Everything happens on this computer.',
       login: 'Sign in to the chat on the right, I will wait.',
       paste: 'A couple of seconds: do not touch the mouse and the keyboard.',
       press: 'The request is already in the chat. Press Enter.',
