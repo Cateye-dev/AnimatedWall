@@ -465,6 +465,7 @@ def post(h):
     out['project'] = {k: project[k] for k in ('title', 'description', 'tags', 'contentrating')}
     out['files'] = sorted(f.name for f in wengine.folder(p.engine, h.program.saved.id).iterdir())
     out['tips'] = [stand(), stand()]                   # сначала её библиотека, потом редактор
+    out['calm'] = [hwnd in wengine.Calm.watched for hwnd in windows]
     h.js('$("back").click()')
     h.wait('on("export") && share.found && preview.ready')
     out['back'] = [h.js('return $("title").textContent'), h.js('return $("next").textContent')]

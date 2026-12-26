@@ -456,6 +456,7 @@ class RealWindow(unittest.TestCase):
                                                                        ['Не получилось: окно Wallpaper Engine не открылось. Щёлкни два раза по её значку у часов', False]))
         self.assertEqual(out['tips'], [['1 из 2.', 'Нажми «Open in Editor»', True, True, 'снизу'],
                                        ['2 из 2.', 'Меню «Workshop», «Share Wallpaper on Workshop», потом «Publish»', True, True, 'сверху']])
+        self.assertEqual(out['calm'], [False, True])                       # от зависания бережём только редактор
         self.assertEqual(out['tips_after'], [False, False])                            # ушли с листа: подсказок нет
         self.assertEqual(out['back'], ['Тихие точки', 'Экспортировать в Wallpaper Engine'])
 
