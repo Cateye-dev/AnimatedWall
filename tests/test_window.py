@@ -365,6 +365,12 @@ class RealWindow(unittest.TestCase):
         self.assertNotIn('error', out, out.get('error'))
         return out
 
+    def test_pause_keeps_the_picture(self):
+        """Новый размер стирает холст, а на паузе его некому нарисовать: обои не должны стать чёрными."""
+        for title, (seen, moves) in self.run_window('resting').items():
+            self.assertLess(max(seen) - min(seen), 0.25 * seen[0], (title, seen))
+            self.assertLess(moves, 0.0005, title)
+
     def test_usual_work(self):
         out = self.run_window('usual')
         self.assertEqual(out['start'][1:], ['Создать', 2])                             # на первом листе видны обе прежние работы

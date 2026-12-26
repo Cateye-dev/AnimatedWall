@@ -575,7 +575,7 @@
     load(PICTURE, function (i) { image = i; done(); }); load(SCENE.masks, function (i) { ready = i; done(); });
     skies.forEach(function (e) { load(e.sky, function (i) { e.picture = i; done(); }); });
   }
-  addEventListener('resize', function () { if (main) { if (resting) { still(); } else { size(); } } });
+  addEventListener('resize', function () { if (main) { if (resting) { still(); } else { size(); if (paused) { picture(); } } } });      // новый размер стирает холст, а на паузе кадров нет: рисуем этот же миг
   // видеодрайвер перезапустился или ноутбук сменил видеокарту: пока видна картинка, потом всё собираем заново
   canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); canvas.style.visibility = 'hidden'; cancelAnimationFrame(pending); pending = 0; main = null; });
   canvas.addEventListener('webglcontextrestored', begin);

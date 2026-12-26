@@ -101,9 +101,12 @@ const preview = {
     if (mine) { mine.src = wall.cover; }
   },
   play(on) { this.send('playback', JSON.stringify({ IsPaused: !on })); },
-  // Настройку меняют на паузе: обои оживают, пока двигают ползунок, иначе перемену не увидеть
   change(name, value) {
     this.send('property', name, value);
+    this.wake();
+  },
+  // На паузе обои ненадолго оживают, когда двигают ползунок: иначе перемену не увидеть. И когда меняется размер: он стирает холст
+  wake() {
     if (this.paused) { this.play(true); this.rest(); }
   },
   rest() {
@@ -126,7 +129,7 @@ addEventListener('pointermove', e => {
   const put = (at, size) => Math.round(Math.min(size - 1, Math.max(0, at)) * k);
   preview.send('mouse', put(e.clientX - r.left, r.width), put(e.clientY - r.top, r.height));
 });
-new ResizeObserver(() => preview.fit()).observe($('screen'));
+new ResizeObserver(() => { preview.fit(); preview.wake(); }).observe($('screen'));
 
 function sound(on) {
   $('sound').setAttribute('aria-pressed', on);

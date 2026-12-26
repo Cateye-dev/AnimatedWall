@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 from animated_wall import app, cage, desktop, export, lang, live, lively, pages, single, wengine, workshop
 from animated_wall.library import Library
@@ -182,6 +182,29 @@ def around(h):
     out['back_from_full'] = after('wide(false)')
     after('$("minimize").click()')
     out['small'] = [bool(user32.IsIconic(hwnd)), h.js('return document.visibilityState')]
+    return out
+
+
+def resting(h):
+    """Обои на паузе, а размер меняется: на весь экран, обратно, окно поменьше. Насколько каждый раз светло и стоит ли картинка."""
+    out, hwnd = {}, h.window.frame.hwnd
+
+    def light():
+        return round(ImageStat.Stat(h.picture().convert('L')).mean[0], 1)
+    for title in ('Море точек', 'Проба'):
+        h.open(title)
+        time.sleep(1)
+        h.js('$("pause").click()')
+        time.sleep(0.6)
+        seen, place = [light()], h.window.frame._rect()
+        for change in (lambda: h.js('wide(true)'), lambda: h.js('wide(false)'), lambda: desktop.set_window_bounds(hwnd, (place[0], place[1], 1000, 760))):
+            change()
+            time.sleep(1.2)
+            seen.append(light())
+        a = h.picture()
+        time.sleep(0.5)
+        out[title] = [seen, live.difference(a, h.picture())]
+        h.js('$("pause").click()')
     return out
 
 
