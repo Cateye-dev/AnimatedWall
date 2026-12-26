@@ -1,5 +1,8 @@
 """Запустить программу на отдельном невидимом рабочем столе Windows: окна там настоящие, но на экране человека ничего не
-появляется и фокус не уходит. Через секунду после срока закрываем её вместе со всем, что она открыла."""
+появляется и фокус не уходит. Через секунду после срока закрываем её вместе со всем, что она открыла.
+
+На серверах GitHub рабочий стол обычный: смотреть на него там некому, а программы запускает администратор. Такой программе Windows
+открывает WebView2 через Проводник, и окно на другом рабочем столе WebView2 не находит."""
 import ctypes
 import itertools
 import os
@@ -23,6 +26,7 @@ kernel32.QueryInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, P, W.DWOR
 kernel32.ResumeThread.argtypes = kernel32.CloseHandle.argtypes = [W.HANDLE]
 kernel32.SetHandleInformation.argtypes = [W.HANDLE, W.DWORD, W.DWORD]
 count = itertools.count(1)
+SERVER = os.environ.get('GITHUB_ACTIONS') == 'true'
 
 
 class STARTUPINFO(ctypes.Structure):
@@ -61,8 +65,8 @@ def check(result):
 def run(args, seconds, cwd=None):
     """(код возврата или None, если не успела, всё, что программа напечатала)."""
     import msvcrt
-    name = f'animated-wall-test-{os.getpid()}-{next(count)}'
-    desktop = check(user32.CreateDesktopW(name, None, None, 0, 0x10000000, None))          # GENERIC_ALL
+    name = None if SERVER else f'animated-wall-test-{os.getpid()}-{next(count)}'
+    desktop = name and check(user32.CreateDesktopW(name, None, None, 0, 0x10000000, None))      # GENERIC_ALL
     job = check(kernel32.CreateJobObjectW(None, None))
     with tempfile.TemporaryDirectory() as folder:
         log = Path(folder, 'out.txt')
@@ -82,5 +86,6 @@ def run(args, seconds, cwd=None):
             close_all(job)
             for h in (pi.hThread, pi.hProcess, job):
                 kernel32.CloseHandle(h)
-        user32.CloseDesktop(desktop)
+        if desktop:
+            user32.CloseDesktop(desktop)
         return None if late else code.value, log.read_text(encoding='utf-8', errors='replace')
