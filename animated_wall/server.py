@@ -155,7 +155,7 @@ class Server:
                 part = json.loads(line[5:])
                 if part.get('error'):
                     self.refuse(json.dumps(part['error'], ensure_ascii=False))
-                out += [choice.get('delta', {}).get('content') or '' for choice in part.get('choices') or []]
+                out += [(choice.get('delta') or {}).get('content') or '' for choice in part.get('choices') or []]
                 if len(out) > LONGEST:
                     break
             job.go_on()                                # остановил человек: связь оборвали мы сами

@@ -1,6 +1,7 @@
-"""Какие программы сейчас запущены."""
+"""Какие программы сейчас запущены и как закрыть ту, что запустили мы, вместе со всеми её процессами."""
 import ctypes
 import os
+from contextlib import suppress
 from ctypes import wintypes as W
 
 from . import desktop
@@ -11,6 +12,43 @@ class PROCESSENTRY32W(ctypes.Structure):
                 ('th32DefaultHeapID', ctypes.c_size_t), ('th32ModuleID', W.DWORD), ('cntThreads', W.DWORD),
                 ('th32ParentProcessID', W.DWORD), ('pcPriClassBase', W.LONG), ('dwFlags', W.DWORD),
                 ('szExeFile', W.WCHAR * 260)]
+
+
+class LIMITS(ctypes.Structure):                         # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    _fields_ = [('PerProcessUserTimeLimit', ctypes.c_int64), ('PerJobUserTimeLimit', ctypes.c_int64), ('LimitFlags', W.DWORD),
+                ('MinimumWorkingSetSize', ctypes.c_size_t), ('MaximumWorkingSetSize', ctypes.c_size_t), ('ActiveProcessLimit', W.DWORD),
+                ('Affinity', ctypes.c_size_t), ('PriorityClass', W.DWORD), ('SchedulingClass', W.DWORD), ('IoInfo', ctypes.c_uint64 * 6),
+                ('ProcessMemoryLimit', ctypes.c_size_t), ('JobMemoryLimit', ctypes.c_size_t),
+                ('PeakProcessMemoryUsed', ctypes.c_size_t), ('PeakJobMemoryUsed', ctypes.c_size_t)]
+
+
+class Leash:
+    """Поводок: запущенная нами программа и все процессы, которые она потом запустит сама. Закрываются они разом. А если
+    оборвут нашу программу, их закроет Windows: невидимый браузер не останется жить сам по себе."""
+
+    def __init__(self, proc):
+        """proc: subprocess.Popen, запущенный только что."""
+        k = self.k = ctypes.WinDLL('kernel32', use_last_error=True)
+        k.CreateJobObjectW.restype, k.CreateJobObjectW.argtypes = W.HANDLE, [ctypes.c_void_p, W.LPCWSTR]
+        k.SetInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.DWORD]
+        k.AssignProcessToJobObject.argtypes = [W.HANDLE, W.HANDLE]
+        k.TerminateJobObject.argtypes = [W.HANDLE, W.UINT]
+        k.CloseHandle.argtypes = [W.HANDLE]
+        self.proc, self.job = proc, k.CreateJobObjectW(None, None)
+        limits = LIMITS(LimitFlags=0x2000)                             # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        k.SetInformationJobObject(self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+        self.held = k.AssignProcessToJobObject(self.job, int(proc._handle))
+
+    def kill(self):
+        """Можно из любого потока и сколько угодно раз."""
+        if self.held:
+            self.k.TerminateJobObject(self.job, 1)
+        else:                                                          # на поводок не взялась: хотя бы её саму
+            with suppress(OSError):
+                self.proc.kill()
+
+    def __del__(self):
+        self.k.CloseHandle(self.job)
 
 
 def processes(name):

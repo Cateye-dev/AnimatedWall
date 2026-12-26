@@ -124,7 +124,7 @@ class LiveCheck:
         """Человек передумал. Вызывают из другого потока: проверка сразу прервётся, её отчёт никому не нужен."""
         self.stopped = True
         if self.browser:
-            self.browser.proc.kill()
+            self.browser.kill()
 
     # --- обычный запуск ---
 

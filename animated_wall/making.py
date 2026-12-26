@@ -149,7 +149,7 @@ class Maker:
         picture, what = draft.place(draft.current), draft.what
         try:
             with cdp.Browser(checker()) as browser:
-                job.hold(browser.proc.kill)
+                job.hold(browser.kill)
                 found = look.see(browser, picture)
                 log.info('на картинке: %s', found['seen'] | found['ms'])
                 marks, spares, more = wishes.grant(what, found['effects'], found['spares'], scene.MAX_EFFECTS)
@@ -324,7 +324,7 @@ class Maker:
             else:
                 job.step('fit')
                 try:
-                    baked = scene.bake(checker(), effects, background, lambda b: job.hold(b.proc.kill))
+                    baked = scene.bake(checker(), effects, background, lambda b: job.hold(b.kill))
                 except (cdp.CdpError, OSError) as e:
                     job.go_on()
                     raise Trouble(tr('движение не подогналось под картинку: {}', e)) from e

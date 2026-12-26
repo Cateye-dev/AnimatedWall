@@ -1,6 +1,9 @@
 """Проверка обоев в невидимом браузере и переходник для Wallpaper Engine. Нужен Edge или Chrome, иначе пропускаем."""
 import json
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -46,6 +49,19 @@ class Profile(unittest.TestCase):
             self.assertTrue(own.exists())
         self.assertEqual((old.exists(), fresh.exists()), (False, True))
         fresh.rmdir()
+
+    def test_does_not_outlive_us(self):
+        """Программу оборвали: невидимый браузер не остаётся жить сам по себе. Пока он жив, его папку не стереть."""
+        code = 'import sys, time\nfrom animated_wall import cdp\nb = cdp.Browser(sys.argv[1])\nprint(b.dir, flush=True)\ntime.sleep(60)'
+        ours = subprocess.Popen([sys.executable, '-c', code, EXE], cwd=HERE.parent, stdout=subprocess.PIPE, text=True, encoding='utf-8')
+        folder, end = Path(ours.stdout.readline().strip()), time.monotonic() + 8
+        self.assertTrue(folder.name.startswith(cdp.PROFILE), folder)
+        ours.kill()
+        ours.communicate()
+        while folder.exists() and time.monotonic() < end:
+            shutil.rmtree(folder, ignore_errors=True)
+            time.sleep(0.1)
+        self.assertFalse(folder.exists())
 
 
 @unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')

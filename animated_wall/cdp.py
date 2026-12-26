@@ -15,6 +15,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .processes import Leash
+
 HOST = 'https://wall.localhost'               # такой же вид адреса у обоев внутри Lively
 PROFILE = 'animated-wall-check-'               # временный профиль невидимого браузера, в папке Temp
 ARGS = (
@@ -22,6 +24,7 @@ ARGS = (
     '--disable-extensions', '--disable-sync', '--disable-background-networking', '--disable-component-update',
     '--disable-default-apps', '--disable-domain-reliability', '--disable-client-side-phishing-detection',
     '--disable-component-extensions-with-background-pages', '--disable-features=SpareRendererForSitePerProcess',      # голос, отзывы, запасная вкладка: минус 200 МБ
+    '--do-not-de-elevate',                     # программу запустили от имени администратора: Edge перезапустил бы себя сам, и мы бы его потеряли
     '--mute-audio', '--hide-scrollbars', '--force-color-profile=srgb', '--force-device-scale-factor=1',
     '--autoplay-policy=no-user-gesture-required',
     '--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=<-loopback>',
@@ -136,6 +139,7 @@ class Browser:
         self.dir = Path(tempfile.mkdtemp(prefix=PROFILE))
         self.proc = subprocess.Popen([exe, f'--user-data-dir={self.dir}', *ARGS], stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, creationflags=0x08000000)       # без окна консоли
+        self.kill = Leash(self.proc).kill                    # закрыть сразу и целиком, можно из другого потока
         self.ws, self.last = None, 0
         try:
             port_file, end = self.dir / 'DevToolsActivePort', time.monotonic() + 60      # на слабом компьютере браузер стартует долго
@@ -170,20 +174,13 @@ class Browser:
 
     def close(self):
         if self.ws:
-            try:
-                self.send('Browser.close')
-            except (OSError, CdpError):
-                pass
             self.ws.close()
+        self.kill()                            # профиль всё равно временный, прощаться с браузером незачем
         try:
-            self.proc.wait(5)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-            try:
-                self.proc.wait(10)
-            except subprocess.TimeoutExpired:  # видеодрайвер иногда держит процесс дольше: на итог проверки это не влияет
-                pass
-        for _ in range(20):                    # процессы браузера отпускают файлы профиля не сразу
+            self.proc.wait(10)
+        except subprocess.TimeoutExpired:      # видеодрайвер иногда держит процесс дольше: на итог проверки это не влияет
+            pass
+        for _ in range(50):                    # процессы браузера отпускают файлы профиля не сразу
             shutil.rmtree(self.dir, ignore_errors=True)
             if not self.dir.exists():
                 break

@@ -325,9 +325,8 @@ def share(h):
         return sheet()
 
     def press(code='$("next").click()'):
-        h.js(code)
-        h.wait('on("work")', 5)
-        h.wait('!on("work")', 30)
+        h.js('now.old = true; ' + code)                # после работы страница получит новый now
+        h.wait('!now.old && !on("work")', 30)
         return ready()
     h.open('Море точек')
     h.program.saved.put('speed', 2.5)

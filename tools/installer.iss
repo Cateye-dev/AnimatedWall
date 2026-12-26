@@ -72,5 +72,11 @@ begin
   Home := ExpandConstant('{localappdata}\Animated Wall');
   if (Step = usPostUninstall) and DirExists(Home + '\walls') and not UninstallSilent then
     if MsgBox(CustomMessage('DeleteWalls'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
-      DelTree(Home, True, True, True);
+    begin
+      // только своё: если человек положил рядом что-то ещё, оно останется
+      DelTree(Home + '\walls', True, True, True);
+      DelTree(Home + '\draft', True, True, True);
+      DeleteFile(Home + '\settings.json');
+      RemoveDir(Home);
+    end;
 end;

@@ -400,9 +400,8 @@ def alive(h):
     programs = Programs(h.program.library.home)        # обложка в программе для обоев: снимок нынешнего вида, а не сама картинка
     h.js('$("next").click()')
     h.wait('on("export") && share.found && !$("next").disabled')
-    h.js('$("next").click()')
-    h.wait('on("work")')
-    h.wait('!on("work") && share.result', 30)
+    h.js('now.old = true; $("next").click()')          # после работы страница получит новый now
+    h.wait('!now.old && !on("work") && share.result', 30)
     sent = lively.folder(programs.app, h.program.saved.id)
     small = lambda data: Image.open(data).convert('RGB').resize((96, 54))
     ours, now, picture = (small(x) for x in (sent / 'preview.jpg', cover, io.BytesIO(first)))
