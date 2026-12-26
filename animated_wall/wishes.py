@@ -1,5 +1,5 @@
 """Что человек попросил словами из того, что программа умеет сама, без чата: дождь, снег, звёзды, туман, светлячки, а в
-готовых обоях ещё «быстрее», «ярче», «снега поменьше».
+готовых обоях ещё «быстрее», «ярче», «снега поменьше». Человек на картинке тоже её дело: дыхание, взгляд, волосы.
 
 Понимаем только эти слова, по корням. Остальное умеет чат, поэтому здесь же видно, осталось ли в просьбе что-то ещё.
 """
@@ -16,7 +16,12 @@ KINDS = {name: re.compile(words, re.I) for name, words in {
     'fire': r'\bог(?:онь|ня|не)|\bкост[её]?р|\bкамин|\bплам|\bуг(?:ли|ли)|\bfire(?!f)|\bflame',
     'light': r'\bламп|\bсвеч|\bфонар|\bлун[аеуы]|\bсолнц|\bгирлянд|\blamp|\bcandle|\blantern|\bmoon|\bsun\b|\blight',
     'twinkle': r'\bок(?:на|нах|ошк)|\bгород|\bwindow|\bcity',
-    'sway': r'\bвет(?:к|в|ер|р)|\bлист(?:ья|в)|\bтрав|\bдерев|\bволос|\bфлаг|\bткан|\bштор|\bзанавес|\bплать|\bплащ|\bbranch|\bleaves|\bgrass|\btree|\bhair|\bflag|\bcurtain|\bdress',
+    'sway': r'\bвет(?:к|в|ер|р)|\bлист(?:ья|в)|\bтрав|\bдерев|\bфлаг|\bштор|\bзанавес|\bbranch|\bleaves|\bgrass|\btree|\bflag|\bcurtain|\bwind(?!ow)',
+    'hair': r'\bволос|\bпряд[ьи]|\bприч[её]ск|\bкос(?:а|ы|ички)\b|\bhair|\bbraid',
+    'cloth': r'\bодежд|\bплать|\bплащ|\bткан|\bюбк|\bнакидк|\bcloth|\bdress|\bcape|\bcloak|\bskirt',
+    'breath': r'\bды[шх]|\bвздох|\bвдох|\bbreath',
+    'blink': r'\bморг|\bblink',
+    'gaze': r'\bвзгляд|\bсмотр|\bгля[дн]|\bследи|\bглаз|\bgaze|\blook(?:s|ing)?\s+at|\beyes?\b',
     'smoke': r'\bпар\b|\bпара\b|\bдым(?!к)|\bsteam|\bsmoke',
     'rays': r'\bлуч|\bray|\bbeam',
     'lightning': r'\bмолни|\bгроз[аеуы]|\blightning|\bthunder',
@@ -26,6 +31,11 @@ NOT = re.compile(r'(?:\b(?:без|не|нет|убери|убрать|no|not|wit
 
 WHERE = re.compile(r'\b(?:над|в|во|на|под|среди|у|over|on|in|above|under|among)\W+(?:\w+\W+)?$', re.I)      # «светлячки над травой»: трава здесь только место
 PARTS = re.compile(r'[,.;:!?\n]+|\s(?:и|а|но|and|but|with)\s', re.I)
+
+
+def calls(e):
+    """Какие слова относятся к этому движению: волосы и одежду качает тот же ветер, поэтому у них два имени."""
+    return {e['type'], e['kind']} if e['type'] == 'sway' and e.get('kind') in ('hair', 'cloth') else {e['type']}
 
 
 def named(text):
@@ -44,13 +54,13 @@ def grant(text, effects, spares, room=8):
     effects: что нашлось на картинке, spares: чего на ней нет, но программа добавит. Названное человеком место включаем,
     даже если модель в нём не уверена: ему виднее. От чего он отказался, выключаем."""
     (want, refuse), given = named(text), []
-    effects = [e | {'off': True} if e['type'] in refuse else {k: v for k, v in e.items() if k != 'off' or e['type'] not in want} for e in effects]
+    effects = [e | {'off': True} if calls(e) & refuse else {k: v for k, v in e.items() if k != 'off' or not calls(e) & want} for e in effects]
     for e in spares:
         if e['type'] in want and len(effects) + len(given) < room and all(e['type'] != g['type'] for g in [*effects, *given]):
             given.append(e)
     sure = [e for e in effects if not e.get('off')]
     effects = [*sure, *given, *(e for e in effects if e.get('off'))]
-    have = {e['type'] for e in [*sure, *given]}
+    have = {word for e in [*sure, *given] for word in calls(e)}
 
     def done(part):                                    # эту часть просьбы исполнили целиком
         want, refuse = named(part)
@@ -76,7 +86,8 @@ def change(text, saved):
     limits = {s.name: s for s in v.settings}
     kinds = {}
     for i, e in enumerate(saved.effects(), 1):
-        kinds.setdefault(e['type'], []).append(f'fx{i}')
+        for word in calls(e):
+            kinds.setdefault(word, []).append(f'fx{i}')
     spares = {e['type']: e['name'] for e in saved.spares().get('effects', [])}
 
     def put(name, value):

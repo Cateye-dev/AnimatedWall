@@ -13,26 +13,16 @@ HERE = Path(__file__).parent
 MODEL = HERE / 'model'                                 # откуда что взято: THIRD-PARTY.md
 KINDS = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream'}
 WAIT = 300                                             # секунд: здесь две-три, на старом ноутбуке намного дольше
-PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/look.js"></script>
-<script>var i = new Image(); i.onload = function () { awLook(i, '/model.onnx').then(function (r) { window.done = r; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = '/background.jpg';</script>'''
+PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/people.js"></script><script src="/look.js"></script>
+<script>var urls = { scene: '/model.onnx', parts: '/parts.onnx', points: '/points.onnx' }, i = new Image();
+i.onload = function () { %s.then(function (r) { window.done = { found: r }; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = '/background.jpg';</script>'''
 
 
 def see(browser, background):
     """Что нашлось на картинке. effects: разметка, как от чата, у места, в котором модель не уверена, стоит off. spares:
-    чего на картинке нет, но можно добавить. seen и ms: доли, уверенность и время, для журнала."""
-    files = {f'/{path.name}': (KINDS[path.suffix], path.read_bytes()) for path in (HERE / 'look.js', *MODEL.iterdir()) if path.suffix in KINDS}
-    files['/background.jpg'] = ('image/jpeg', Path(background).read_bytes())
-    files['/index.html'] = ('text/html; charset=utf-8', PAGE.encode('utf-8'))
-    page = cdp.Page(browser, files, 640, 360)
-    try:
-        page.open(timeout=WAIT)
-        page.pump(WAIT, lambda: page.errors or page.js('!!(window.done || window.failed)', WAIT))
-        trouble = page.errors[0]['text'] if page.errors else page.js('window.failed')
-        found = page.js('window.done')
-        if trouble or not found:
-            raise cdp.CdpError(trouble or 'распознавание не ответило')
-    finally:
-        page.close()                                   # вместе со страницей уходит и память, которую заняла модель
+    чего на картинке нет, но можно добавить. who: люди на ней, для scene.fit(). seen и ms: доли, уверенность и время, для
+    журнала."""
+    found = ask(browser, background, 'awLook(i, urls)')
     names = []
     for e in found['effects'] + found['spares']:
         name = e['name'] = tr(e['name'])
@@ -40,6 +30,28 @@ def see(browser, background):
         if names.count(name) > 1:                      # две лампы: по подписи у ползунка должно быть видно, какая где
             e['name'] = f'{name} {names.count(name)}'
     return found
+
+
+def people(browser, background, hints=()):
+    """Только люди, когда всё остальное уже разметил чат. hints: где он их показал, [x0, y0, x1, y1] в долях. None: никого."""
+    return ask(browser, background, f'awWho(i, urls, {json.dumps([list(box) for box in hints])})')
+
+
+def ask(browser, background, call):
+    files = {f'/{path.name}': (KINDS[path.suffix], path.read_bytes()) for path in (HERE / 'look.js', HERE / 'people.js', *MODEL.iterdir()) if path.suffix in KINDS}
+    files['/background.jpg'] = ('image/jpeg', Path(background).read_bytes())
+    files['/index.html'] = ('text/html; charset=utf-8', (PAGE % call).encode('utf-8'))
+    page = cdp.Page(browser, files, 640, 360)
+    try:
+        page.open(timeout=WAIT)
+        page.pump(WAIT, lambda: page.errors or page.js('!!(window.done || window.failed)', WAIT))
+        trouble = page.errors[0]['text'] if page.errors else page.js('window.failed')
+        done = page.js('window.done')
+        if trouble or not done:
+            raise cdp.CdpError(trouble or 'распознавание не ответило')
+        return done['found']
+    finally:
+        page.close()                                   # вместе со страницей уходит и память, которую заняла модель
 
 
 if __name__ == '__main__':                             # python -m animated_wall.look картинка.jpg: посмотреть, что видит программа

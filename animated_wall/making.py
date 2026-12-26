@@ -163,8 +163,8 @@ class Maker:
                 if not always and all(e.get('off') or e in found['spares'] for e in marks):
                     return None
                 job.step('fit')
-                pairs = [(m, e) for m in [*marks, *spares] for e in scene.clean({'effects': [m]})[1]]
-                baked, masks = scene.fit(browser, [e for _, e in pairs], picture) if pairs else ([], '')
+                pairs = [(m, e) for m in [*marks[:scene.MAX_EFFECTS], *spares] for e in scene.clean({'effects': [m]})[1]]
+                baked, masks = scene.fit(browser, [e for _, e in pairs], picture, found.get('who')) if pairs else ([], '')
         except (cdp.CdpError, OSError) as e:           # мало памяти или браузер упал: чат справится и без нас
             job.go_on()
             log.warning('сама не посмотрела: %s', e)
@@ -173,8 +173,9 @@ class Maker:
         finally:
             job.cut = None
         job.go_on()
-        marks, n = [m for m, _ in pairs], sum(m not in spares for m, _ in pairs)
-        rest = {'effects': baked, 'marks': marks, 'masks': masks}
+        rest = scene.found({'effects': baked, 'marks': [m for m, _ in pairs], 'masks': masks})
+        marks = rest.get('marks', [])
+        n = sum(m not in spares for m in marks)
         title = self.title(draft, [m['name'] for m in marks[:n] if not m.get('off')])
         now = scene.only(rest, range(n))
         answer = wall.Answer(scene.page(title, now.get('effects', []), now.get('masks', '')), own=True)
@@ -183,7 +184,7 @@ class Maker:
         saved = self.library.new(title, wall.new_number(), picture, description=' '.join(what.split()))
         with Image.open(picture) as cover:
             saved.add(answer.html, settings.items, cover, True, markup={'title': title, 'effects': marks[:n]},
-                      spares=scene.only(rest, range(n, len(pairs))), looked=True, raw=True)
+                      spares=scene.only(rest, range(n, len(marks))), looked=True, raw=True)
         shutil.rmtree(draft.folder, ignore_errors=True)
         return saved, {'left': what if more and draft.own else ''}
 

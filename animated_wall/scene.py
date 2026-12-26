@@ -16,15 +16,17 @@ ENGINE = Path(__file__).with_name('engine.js')
 MASKS = Path(__file__).with_name('masks.js')
 SKY = Path(__file__).with_name('sky.js')
 KEY = 'animated-wall'                                  # в ответе: {"animated-wall": "7K2M", "title": …, "effects": […]}
-MAX_EFFECTS = 8
+MAX_EFFECTS = 12
 
 # что можно двигать: подпись по умолчанию и какие места обязательны
 KINDS = {
     'water': ('Вода', 'area'), 'clouds': ('Облака', 'area'), 'stars': ('Звёзды', 'area'), 'rain': ('Дождь', ''),
     'snow': ('Снег', ''), 'fire': ('Огонь', 'area'), 'light': ('Свет', 'at'), 'smoke': ('Пар', 'at'),
     'fog': ('Туман', 'area'), 'sway': ('Ветки', 'area'), 'rays': ('Лучи', 'area'), 'lightning': ('Молнии', 'area'),
-    'glow': ('Огоньки', 'area'), 'twinkle': ('Огни', 'area')}
-WORDS = {'kind': ('candle', 'lamp', 'moon', 'sun', 'fireflies', 'dust'), 'anchor': ('top', 'bottom', 'left', 'right')}
+    'glow': ('Огоньки', 'area'), 'twinkle': ('Огни', 'area'),
+    'breath': ('Дыхание', ''), 'gaze': ('Взгляд за мышкой', ''), 'blink': ('Моргание', '')}
+WORN = ('hair', 'cloth')                               # sway с таким kind: волосы и одежда человека
+WORDS = {'kind': ('candle', 'lamp', 'moon', 'sun', 'fireflies', 'dust', *WORN), 'anchor': ('top', 'bottom', 'left', 'right')}
 NUMBERS = {'waves': (0, 1), 'speed': (0.2, 3), 'slant': (-0.6, 0.6), 'wind': (-1, 1), 'strength': (0.2, 2)}
 
 
@@ -158,6 +160,8 @@ def clean(data):
             notes.append(f'незнакомое движение «{kind[:20]}»')
             continue
         name, need = KINDS[kind]
+        if kind == 'sway' and e.get('kind') in WORN:      # место человека программа находит сама, а от чата хватит и примерного
+            name, need = {'hair': 'Волосы', 'cloth': 'Одежда'}[e['kind']], ''
         out = {'type': kind, 'name': ' '.join(str(e.get('name') or tr(name)).split())[:40]}
         for k in ('area', 'except'):
             found = shares(polygons(e.get(k)), by)
@@ -263,20 +267,46 @@ def short(v):
             round(v, 4) if isinstance(v, float) else v)
 
 
+def alive(e):
+    """Движение человека: где у него глаза, плечи и пряди, видят только модели (look.py)."""
+    return e['type'] in ('breath', 'gaze', 'blink') or e['type'] == 'sway' and e.get('kind') in WORN
+
+
 def bake(exe, effects, background, watch=lambda browser: None):
     """Подогнать разметку под настоящие края на картинке, один раз, в невидимом браузере. Возвращает уточнённые движения и
     маски для page(). watch(браузер): кто захочет, сможет его прервать."""
-    from . import cdp
+    from . import cdp, look
     with cdp.Browser(exe) as browser:
         watch(browser)
-        return fit(browser, effects, background)
+        who = look.people(browser, background, [box for e in effects if alive(e) for box in boxes(e)]) if any(map(alive, effects)) else None
+        if not who:                                       # никого не нашли: волосы качнём там, где их показал чат, а остальное убираем
+            effects = [e for e in effects if not alive(e) or e['type'] == 'sway' and e.get('area')]
+        better, masks = fit(browser, effects, background, who)
+        rest = found({'effects': better, 'marks': better, 'masks': masks})
+        return rest.get('effects', []), rest.get('masks', '')
 
 
-def fit(browser, effects, background):
-    """То же самое в уже открытом браузере."""
+def boxes(e):
+    """Рамки мест движения в долях картинки: x0, y0, x1, y1."""
+    return [[f(p[k] for p in shape) for f, k in ((min, 0), (min, 1), (max, 0), (max, 1))] for shape in e.get('area', [])]
+
+
+def found(rest):
+    """Без движений, которым на картинке не нашлось места: волос у лысого, моргания у того, кто отвернулся."""
+    keep = [i for i, e in enumerate(rest['effects']) if not e.get('lost')]
+    return rest if len(keep) == len(rest['effects']) else only(rest, keep)
+
+
+def fit(browser, effects, background, who=None):
+    """То же самое в уже открытом браузере. who: люди на картинке, от look.py. Движение, которому на ней нет места,
+    вернётся с lost."""
     from . import cdp
     html = f'''<!doctype html><meta charset="utf-8"><script>{SKY.read_text(encoding='utf-8')}{MASKS.read_text(encoding='utf-8')}</script>
-<script>var i = new Image(); i.onload = function () {{ window.done = awFindMasks(i, {in_page(effects)}); }}; i.src = 'background.jpg';</script>'''
+<script>(async function () {{
+  var i = new Image(), m = new Image(), who = {in_page(who and {'people': who['people'], 'maps': who['maps']})};
+  i.src = 'background.jpg'; await i.decode(); if (who) {{ m.src = who.maps; await m.decode(); who.maps = m; }}
+  window.done = awFindMasks(i, {in_page(effects)}, who);
+}})();</script>'''
     with open(background, 'rb') as f:
         files = {'/index.html': ('text/html; charset=utf-8', html.encode('utf-8')), '/background.jpg': ('image/jpeg', f.read())}
     p = cdp.Page(browser, files, 640, 360)
@@ -288,7 +318,7 @@ def fit(browser, effects, background):
     better = []
     for e, box, light in zip(effects, found['boxes'], found['lights']):
         e = e | (light or {}) | ({'box': box} if box else {})
-        better.append({k: short(v) if k in ('at', 'box', 'size', 'calm') else v for k, v in e.items()})
+        better.append({k: short(v) if k in ('at', 'box', 'size', 'calm', 'people', 'much') else v for k, v in e.items()})
     return better, found['masks']
 
 

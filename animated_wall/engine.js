@@ -280,15 +280,15 @@
   // Куда сдвинута каждая точка на полном вдохе. Грудь и плечи поднимаются и чуть расходятся, голова поднимается с ними, к поясу всё сходит на нет. m: где человек, с мягким краем
   function inhale(e, m) {
     var out = new Uint8Array(4 * MW * MH).fill(127), i; function ease(a, b, v) { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); }
-    e.much = 0.026 * Math.max.apply(null, e.people.map(function (h) { return h.size; }));
+    e.much = 0.036 * Math.max.apply(null, e.people.map(function (h) { return h.size; }));
     e.people.forEach(function (h, n) {
       var u = h.size, nx = h.root[0] * A, ny = h.root[1], dx = h.down[0], dy = h.down[1], chest = h.body[0], half = h.body[1], low = h.body[2];
       for (i = 0; i < MW * MH; i++) {
         if (m[i] < 0.004) { continue; }
         var qx = (i % MW + 0.5) / MW * A - nx, qy = ((i / MW | 0) + 0.5) / MH - ny, t = (qx * dx + qy * dy) / u, s = (qx * dy - qy * dx) / u, far, up, wide, k = n % 2 * 2;
         if (t > low || t < -4 || Math.abs(s) > 5) { continue; }
-        far = Math.pow(s / (1.2 * Math.max(half, t < 0 ? 1.3 : 0)), 4); up = Math.exp(-far) * (t < 0.3 ? 0.8 + 0.2 * ease(-0.1, 0.3, t) : 1 - ease(chest, low, t)) * 0.021 * u * m[i];
-        wide = Math.exp(-far) * ease(0.1, chest, t) * (1 - ease(chest, low, t)) * 0.011 * s * u * m[i];
+        far = Math.pow(s / (1.2 * Math.max(half, t < 0 ? 1.3 : 0)), 4); up = Math.exp(-far) * (t < 0.3 ? 0.8 + 0.2 * ease(-0.1, 0.3, t) : 1 - ease(chest, low, t)) * 0.029 * u * m[i];
+        wide = Math.exp(-far) * ease(0.1, chest, t) * (1 - ease(chest, low, t)) * 0.014 * s * u * m[i];
         out[4 * i + k] = 127 + 127 * Math.max(-1, Math.min(1, (dx * up - dy * wide) / e.much)); out[4 * i + k + 1] = 127 + 127 * Math.max(-1, Math.min(1, (dy * up + dx * wide) / e.much));
       }
     });

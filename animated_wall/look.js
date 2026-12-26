@@ -385,21 +385,32 @@
   }
 
   // ---- люди: где фигура, видно и этой модели, остальное найдёт people.js ----
-  window.awWho = async function (image, urls) {
+  function people(image, a, b, urls, hints) { return awPeople(image, grow(a.figure.map(function (v, i) { return (v + b.figure[i]) / 2; }), a.w, a.h), urls, hints); }
+  function lively(who) {                                     // движения человека. Точное место каждого masks.js возьмёт у people.js
+    var out = [], seen = who ? who.people : [], face = seen.some(function (h) { return h.eyes.length; });
+    if (seen.length) { out.push({ type: 'breath', name: 'Дыхание' }); }
+    if (face) { out.push({ type: 'gaze', name: 'Взгляд за мышкой' }, { type: 'blink', name: 'Моргание' }); }
+    if (seen.some(function (h) { return h.hair; })) { out.push({ type: 'sway', kind: 'hair', name: 'Волосы' }); }
+    if (face) { out.push({ type: 'sway', kind: 'cloth', name: 'Одежда' }); }      // нет свободной ткани: движение уберёт scene.py
+    return out;
+  }
+  window.awWho = async function (image, urls, hints) {       // только люди: когда где что движется, сказал чат
+    ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = '/';
     var session = await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), a;
     H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H; a = await look(session, image, false); var b = await look(session, image, true); await session.release();
-    return await awPeople(image, grow(a.figure.map(function (v, i) { return (v + b.figure[i]) / 2; }), a.w, a.h), urls);
+    var who = await people(image, a, b, urls, hints); return who && who.people.length ? { people: who.people, maps: who.maps, ms: who.ms } : null;
   };
 
   // ---- разметка целиком ----
   // effects: то же, что ответ чата. off: место похоже, но уверенности нет, поэтому оно стоит. spares: что можно добавить.
   // seen и ms для журнала: доля места, уверенность, время
-  window.awLook = async function (image, model) {
+  window.awLook = async function (image, urls) {              // urls: где лежат модели, { scene, parts, points }
     ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = '/';
-    var t0 = performance.now(), session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] }), t1 = performance.now();
+    var t0 = performance.now(), session = await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), t1 = performance.now();
     H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H;
     var a = await look(session, image, false), b = await look(session, image, true), t2 = performance.now(), sure = [], unsure = [];
     await session.release();
+    var who = await people(image, a, b, urls), t3 = performance.now();
     var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), px, i, mean = 0; cv.width = W; cv.height = H; g.drawImage(image, 0, 0, W, H); px = g.getImageData(0, 0, W, H).data;
     for (i = 0; i < N; i++) { mean += (0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]) / N; }
     var sky = place(a, b, 'sky', 0.03), water = place(a, b, 'water', 0.02), glass = place(a, b, 'glass', 0.02);
@@ -442,8 +453,9 @@
       more.list = [{ type: 'rain', name: 'Дождь' }, { type: 'snow', name: 'Снег' }, { type: 'glow', kind: 'dust', name: 'Пылинки', area: [[0, 0], [100, 0], [100, 100], [0, 100]] }];
     }
     function about(p) { return p && { share: +p.share.toFixed(3), sure: +p.sure.toFixed(3), argue: +p.argue.toFixed(3) }; }
-    return { effects: sure.concat(unsure), spares: more.list,
-      seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean) },
-      ms: { load: Math.round(t1 - t0), look: Math.round(t2 - t1), rest: Math.round(performance.now() - t2) } };
+    lively(who).reverse().forEach(function (e) { (e.off ? unsure : sure).unshift(e); });      // человек на картинке главный: его ползунки первые
+    return { effects: sure.concat(unsure), spares: more.list, who: who && who.people.length ? { people: who.people, maps: who.maps } : null,
+      seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean), people: who ? who.people.map(function (h) { return [+(h.sure || 0).toFixed(2), +h.size.toFixed(3), h.eyes.length]; }) : [] },
+      ms: { load: Math.round(t1 - t0), look: Math.round(t2 - t1), people: Math.round(t3 - t2), rest: Math.round(performance.now() - t3) } };
   };
 })();
