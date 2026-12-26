@@ -271,6 +271,28 @@
     }
     return each(mean(Float32Array.from(taken), 1), 0.4, 1).map(function (v, i) { return cut[i] < 0.02 ? 0 : v; });
   }
+  function crest(image) {                                    // насколько точка светлее соседей с двух противоположных сторон: у тонкой линии заметно, у края облака нет. Смотрим вдвое мельче
+    var w = 2 * W, h = 2 * H, cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), v = new Float32Array(w * h), o = new Float32Array(N), D = [[1, 0], [0, 1], [1, 1], [1, -1]], x, y, i, j, k, r, a, b;
+    cv.width = w; cv.height = h; g.imageSmoothingQuality = 'high'; g.drawImage(image, 0, 0, w, h); g = g.getImageData(0, 0, w, h).data;
+    for (i = 0; i < w * h; i++) { v[i] = (g[4 * i] * 0.3 + g[4 * i + 1] * 0.59 + g[4 * i + 2] * 0.11) / 255; }
+    for (y = 0; y < h; y++) { for (x = 0; x < w; x++) { i = y * w + x; j = (y >> 1) * W + (x >> 1); for (k = 0; k < 8; k++) {
+      r = k < 4 ? 3 : 5; a = D[k & 3][0] * r; b = D[k & 3][1] * r;
+      if (x - a >= 0 && x + a < w && y - Math.abs(b) >= 0 && y + Math.abs(b) < h) { o[j] = Math.max(o[j], v[i] - Math.max(v[i + b * w + a], v[i - b * w - a])); }
+    } } }
+    return o;
+  }
+  // Сама молния: тонкая линия, светлее всего вокруг с обеих сторон. Чат обводит её неточно, поэтому идём по ней и за обводку, но только по небу: гребни волн и край луны ей не продолжение
+  function bolt(g, e, image, effects, taken) {
+    var m = raster(g, polys(e.area)), near = mean(mean(m, 16), 12), wide = mean(mean(m, 30), 30), line = crest(image), air = new Float32Array(N).fill(1), sky = null, way = [], turn = [-W - 1, -W, -W + 1, -1, 1, W - 1, W, W + 1], i;
+    effects.forEach(function (l) {
+      if (l.type === 'clouds' || l.type === 'stars') { var a = raster(g, polys(l.area)); sky = sky ? map(sky, a, Math.max) : a; }
+      if (l.type === 'water' || l.type === 'fire' || l.type === 'sway') { air = map(air, raster(g, polys(l.area)), function (a, b) { return a * (1 - b); }); }
+    });
+    if (sky) { air = map(air, map(sky, m, Math.max), mul); }
+    for (i = 0; i < N; i++) { m[i] = 0; if (air[i] < 0.5 || taken[i] > 0.2) { line[i] = 0; } else if (near[i] > 0.05 && line[i] > 0.15) { m[i] = 1; way.push(i); } }
+    while (way.length) { i = way.pop(); turn.forEach(function (d) { [i + d, i + 2 * d].forEach(function (j) { if (!m[j] && line[j] > 0.09 && wide[j] > 0.002) { m[j] = 1; way.push(j); } }); }); }
+    return each(mean(mean(spots(mean(m, 1), function (list) { return list.length > 60; }), 2), 2), 0.02, 0.2);      // звёзды рядом не в счёт. И свет вплотную к молнии: иначе остался бы её след
+  }
   function skyline(m, grain) {                               // у скал, крыш и деревьев облака доходят до самого края. Где за краем такое же гладкое небо, облако или дымка, они сходят на нет понемногу
     var r = 14, all = mean(m, r), far = new Float32Array(N), slow = depth(m, 2, 14), rough = mean(m.map(function (v, i) { return grain[i] * (1 - v); }), r);
     FINE.forEach(function (f) { var a = mean(map(f, m, mul), r), b = mean(f, r), i, d; for (i = 0; i < N; i++) { if (all[i] > 0.02 && all[i] < 0.98) { d = a[i] / all[i] - (b[i] - a[i]) / (1 - all[i]); far[i] += d * d; } } });
@@ -368,11 +390,6 @@
       for (i = 0; i < N; i++) { m[i] = smooth(0.02, 0.2, near[i]) * smooth(top * 0.62, top * 0.9, heat[i]); }
       return each(mean(spots(m, function (list) { return list.some(function (j) { return heat[j] >= top; }); }), 2), 0.05, 0.4);
     }
-    if (e.type === 'lightning') {                            // прячем только саму молнию: тонкое и ярче соседей
-      var local = mean(mean(guide, 5), 5);
-      for (i = 0; i < N; i++) { m[i] = smooth(0.05, 0.4, near[i]) * smooth(0.035, 0.1, guide[i] - local[i]); }
-      return each(mean(m, 2), 0.04, 0.3);
-    }
     var sky = e.type === 'clouds' || e.type === 'stars', wave = e.type === 'water', area, zone = mean(mean(m, 40), 40), prior = mean(mean(m, sky ? 20 : 9), sky ? 20 : 9), sum = 0, step, l, line = -1;
     cut = mean(mean(cut, 3), 3); area = m.slice();
     if (sky) { cut = map(cut, disc, function (a, b) { return a * (1 - b); }); }      // луну вырежем ровным кругом, а сияние вокруг неё тоже небо
@@ -451,7 +468,7 @@
   // Готово: картинка с масками, одна под другой, и рамки областей в долях. Красный: где движется, зелёный: насколько сильно
   window.awFindMasks = function (image, effects) {
     A = image.naturalWidth / image.naturalHeight; H = Math.round(W / A); N = W * H;
-    var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, guide, taken, disc, masks = [], pane = null;
+    var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, guide, taken, disc, masks = [], pane = null, flash = null, beam = null;
     cv.width = W; cv.height = H; g.drawImage(image, 0, 0, W, H);
     var px = g.getImageData(0, 0, W, H).data, lab = colours(px), t = tree(lab, pieces(lab, 30, 14, 700));
     var c = palette(lab); guide = new Float32Array(N); taken = new Float32Array(N); disc = new Float32Array(N);
@@ -460,19 +477,31 @@
     effects = effects.map(function (e, n) { return Object.assign({}, e, lights[n] || {}); });
     effects.forEach(function (e, n) {
       if (e.type === 'light' && (e.kind === 'moon' || e.kind === 'sun') && e.at) { for (i = 0; i < N; i++) { var far = Math.hypot(((i % W + 0.5) / W - e.at[0]) * A, (i / W | 0) / H - e.at[1]) / (e.size || 0.05); taken[i] = Math.max(taken[i], 1 - smooth(1.02, 1.12, far)); disc[i] = Math.max(disc[i], 1 - smooth(1.7, 2.2, far)); } }
-      else if (e.type === 'light' && e.at) { for (i = 0; i < N; i++) { taken[i] = Math.max(taken[i], 1 - smooth(0.03, 0.09, Math.hypot(((i % W + 0.5) / W - e.at[0]) * A, (i / W | 0) / H - e.at[1]) - (e.size || 0.05))); } }      // свет вокруг фонаря остаётся у него, облака его не уносят
-      if (e.type === 'rays') { masks[n] = shape(g, e, px, guide, t, c, lab, disc); if (!e.fan) { taken = map(taken, aura(lab, masks[n]), Math.max); } }
+      else if (e.type === 'light' && e.at) { for (i = 0; i < N; i++) { taken[i] = Math.max(taken[i], 1 - smooth(0.015, 0.13, Math.hypot(((i % W + 0.5) / W - e.at[0]) * A, (i / W | 0) / H - e.at[1]) - (e.size || 0.05))); } }      // свет вокруг фонаря остаётся у него, облака его не уносят
+      if (e.type === 'rays') {
+        masks[n] = shape(g, e, px, guide, t, c, lab, disc);
+        if (!e.fan) {                                          // дальний конец луча тает: иначе облака обходили бы его по видимому краю
+          var from = e.from || polys(e.area)[0][0], long = function (x, y) { return Math.hypot((x - from[0]) * A, y - from[1]); }, end = Math.max.apply(null, polys(e.area)[0].map(function (p) { return long(p[0], p[1]); }));
+          var glow = aura(lab, masks[n]); beam = beam ? map(beam, glow, Math.max) : glow;
+          taken = map(taken, glow.map(function (v, i) { return v * (1 - smooth(0.7, 1.25, long((i % W + 0.5) / W, ((i / W | 0) + 0.5) / H) / end)); }), Math.max);
+        }
+      }
       if (e.type === 'rain' && e.glass) { pane = masks[n] = shape(g, e, px, guide, t, c, lab, disc); }
     });
+    effects.forEach(function (e, n) { if (e.type === 'lightning') { masks[n] = bolt(g, e, image, effects, taken); flash = flash ? map(flash, masks[n], Math.max) : masks[n]; } });
     effects.forEach(function (e, n) {
       if (masks[n]) { return; }
       var m = shape(g, e, px, guide, t, c, lab, disc), all = 0, seen = 0;
       if (e.type === 'clouds') { m = each(m, 0.15, 0.85); m = map(m, spots(m.map(function (v) { return 1 - v; }), function (list) { return list.length < 0.0008 * N; }), function (a, b) { return b > 0 ? 1 : a; }); }      // светлое облако у светлой скалы: мелкие просветы не застывают
+      var whole = m;                                         // где небо, если бы луна и фонарь не светили
       if (e.type === 'clouds' || e.type === 'stars') { m = map(m, taken, function (a, b) { return a * (1 - b); }); }      // луна и луч стоят, облака проходят мимо них
+      if (e.type === 'stars' && flash) { m = map(m, flash, function (a, b) { return a * (1 - b); }); }      // молния не звезда: она не мерцает
       if (pane && e.area) { for (i = 0; i < N; i++) { all += m[i]; seen += m[i] * pane[i]; } if (seen > 0.5 * all) { m = map(m, pane, mul); } }      // это тоже за окном: на раму и мебель не заходит
       if (e.type === 'clouds') {
-        e.power = skyline(m, c.grain); var poly = plain(px, m, c, edges(m)), under = blend(m), near = effects.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun') && l.at; });
-        lights[n] = Object.assign({ calm: poly }, window.awFillSky(image, edges(m), poly, near, m, e.power, [0, 1, 2].map(function (ch) { return under(px, ch); }), W, H));
+        var free = beam ? map(m, beam, function (a, b) { return a * (1 - b); }) : m;      // небо без луча и молнии: его и несёт ветер
+        if (flash) { var by = mean(m, 6), cut = each(mean(flash, 4), 0.02, 0.2); free = map(free, cut, function (a, b) { return a * (1 - b); }); m = m.map(function (v, i) { return Math.max(v, flash[i] * smooth(0.2, 0.5, by[i])); }); }      // тучи идут и там, где была молния
+        e.power = skyline(whole, c.grain); var poly = plain(px, free, c, edges(m)), under = blend(free), near = effects.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun') && l.at; });
+        lights[n] = Object.assign({ calm: poly }, window.awFillSky(image, edges(m), poly, near, free, e.power, [0, 1, 2].map(function (ch) { return under(px, ch); }), W, H));
       }
       masks[n] = m;
     });

@@ -103,12 +103,13 @@
 
   // Мачты, провода и ветки перед небом модель не видит: она смотрит клетками по 8 точек. Находим их сами: они темнее неба вокруг и
   // растут от земли или от края картинки, а освещённый столб светлее и стоит на земле. Птицы и тёмные облака ни за что не держатся, их не трогаем. Возвращает куски по 40 точек: одной обводкой сеть проводов не описать
-  function thin(px, sky) {
+  function thin(px, sky, bolt) {
     var i, x, y, lum = new Float32Array(N), sum = new Float64Array((W + 1) * (H + 1)), cnt = new Float64Array((W + 1) * (H + 1)), dark = new Uint8Array(N), pale = new Uint8Array(N), wide = new Uint8Array(N), out = [], R = 11;
+    var free = bolt ? sky.mask.map(function (v, i) { return v && !bolt[i] ? 1 : 0; }) : sky.mask;      // рядом с молнией всё кажется тёмным
     for (i = 0; i < N; i++) { lum[i] = 0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]; }
-    for (y = 0; y < H; y++) { for (x = 0; x < W; x++) { i = y * W + x; var j = (y + 1) * (W + 1) + x + 1; sum[j] = sum[j - 1] + sum[j - W - 1] - sum[j - W - 2] + (sky.mask[i] ? lum[i] : 0); cnt[j] = cnt[j - 1] + cnt[j - W - 1] - cnt[j - W - 2] + sky.mask[i]; } }
+    for (y = 0; y < H; y++) { for (x = 0; x < W; x++) { i = y * W + x; var j = (y + 1) * (W + 1) + x + 1; sum[j] = sum[j - 1] + sum[j - W - 1] - sum[j - W - 2] + (free[i] ? lum[i] : 0); cnt[j] = cnt[j - 1] + cnt[j - W - 1] - cnt[j - W - 2] + free[i]; } }
     for (y = 0; y < H; y++) { for (x = 0; x < W; x++) {
-      i = y * W + x; if (!sky.mask[i]) { continue; }
+      i = y * W + x; if (!free[i]) { continue; }
       var a = Math.max(0, x - R), b = Math.min(W, x + R + 1), c = Math.max(0, y - R) * (W + 1), d = Math.min(H, y + R + 1) * (W + 1), n = cnt[d + b] - cnt[d + a] - cnt[c + b] + cnt[c + a], m = (sum[d + b] - sum[d + a] - sum[c + b] + sum[c + a]) / n;
       dark[i] = lum[i] < m - Math.max(9, 0.13 * m) ? 1 : 0; pale[i] = lum[i] > m + Math.max(12, 0.14 * m) ? 1 : 0;
     } }
@@ -134,6 +135,37 @@
       if (any) { pieces(cell).forEach(function (s) { if (s.list.length > 8) { out.push(outline(s)); } }); }
     } }
     out.mask = wide; return out;
+  }
+
+  // Молния: тонкая ломаная линия на тёмном небе, намного светлее всего вокруг с обеих сторон. У облака такого резкого края нет,
+  // след самолёта, метеор и провод гладкие, а у салюта линий много и они рядом. Она тонкая, поэтому смотрим вдвое мельче обычного.
+  // Возвращает место с запасом в 5 точек или null
+  function bolts(image, sky) {
+    var w = 2 * W, h = 2 * H, cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), px, i, k, x, y, lum = new Float32Array(w * h), line = new Float32Array(N), at = new Int32Array(N), all = [], good, D = [[1, 0], [0, 1], [1, 1], [1, -1]];
+    cv.width = w; cv.height = h; g.imageSmoothingQuality = 'high'; g.drawImage(image, 0, 0, w, h); px = g.getImageData(0, 0, w, h).data;
+    for (i = 0; i < w * h; i++) { lum[i] = 0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]; }
+    for (y = 0; y < h; y++) { for (x = 0; x < w; x++) {      // line: насколько точка светлее обоих соседей, at: где она такая на большой картинке
+      var c = (y >> 1) * W + (x >> 1); if (!sky.mask[c]) { continue; }
+      for (i = y * w + x, k = 0; k < 8; k++) { var r = k < 4 ? 3 : 5, a = D[k & 3][0] * r, b = D[k & 3][1] * r;
+        if (x - a >= 0 && x + a < w && y - Math.abs(b) >= 0 && y + Math.abs(b) < h) { var v = lum[i] - Math.max(lum[i + b * w + a], lum[i - b * w - a]); if (v > line[c]) { line[c] = v; at[c] = i; } } }
+    } }
+    for (i = 0; i < N; i++) { if (line[i] > 26) { all.push(i); } }
+    good = pieces(wider(all, 1)).filter(function (s) {
+      var core = s.list.filter(function (j) { return line[j] > 26; }), n = core.length, up = s.y1 - s.y0 > s.x1 - s.x0, best = {}, bend = [], red = 0, held = 0;
+      s.long = Math.hypot(s.x1 - s.x0, s.y1 - s.y0); s.n = n; if (s.long < 20) { return false; }
+      function part(v, share) { return v.sort(function (a, b) { return a - b; })[v.length * share | 0] || 0; }
+      function spot(row) { var j = at[best[row]]; return (up ? j % w : j / w | 0) / 2; }
+      core.forEach(function (j) {
+        var row = up ? j / W | 0 : j % W; if (!(line[best[row]] > line[j])) { best[row] = j; }
+        red += px[4 * at[j]] - px[4 * at[j] + 2]; held += [-3, 3, -3 * W, 3 * W].some(function (d) { return j + d >= 0 && j + d < N && !sky.mask[j + d]; }) ? 1 : 0;
+      });
+      Object.keys(best).map(Number).forEach(function (q) { if (best[q - 6] && best[q + 6]) { bend.push(Math.abs(spot(q - 6) - 2 * spot(q) + spot(q + 6)) / 6); } });      // насколько линия ломаная: у гладкой меньше 0,1
+      return part(bend, 0.5) > 0.2 && red < 15 * n && held < 0.2 * n && part(core.map(function (j) { return line[j]; }), 0.75) > 52 && part(core.map(function (j) { return lum[at[j]] - line[j]; }), 0.5) < 125;
+    });
+    return good.length < 9 && good.some(function (s) { return s.long > 0.08 * W && s.n < 0.06 * s.long * s.long; }) ? wider([].concat.apply([], good.map(function (s) { return s.list; })), 5) : null;
+  }
+  function wider(list, r) {                                  // место вокруг этих точек
+    var o = new Uint8Array(N); list.forEach(function (j) { for (var u = -r; u <= r; u++) { for (var v = -r; v <= r; v++) { var x = j % W + u, y = (j / W | 0) + v; if (x >= 0 && y >= 0 && x < W && y < H) { o[y * W + x] = 1; } } } }); return o;
   }
 
   // ---- огонь, свечи, лампы, луна: по цвету и яркости ----
@@ -266,11 +298,11 @@
     } } });
     return top > 0.62;
   }
-  function starry(px, sky) {                                 // night: небо тёмное даже в самом ярком своём цвете, синее дневное не в счёт. stars: сколько на тысячу точек неба одиночных светлых точек
+  function starry(px, sky, bolt) {                           // night: небо тёмное даже в самом ярком своём цвете, синее дневное не в счёт. stars: сколько на тысячу точек неба одиночных светлых точек
     var i, k, all = 0, top = 0, spots = 0, lum = new Float32Array(N), R = [-3 * W, 3 * W, -3, 3, -2 * W - 2, -2 * W + 2, 2 * W - 2, 2 * W + 2], near = [-1, 1, -W, W];
     for (i = 0; i < N; i++) { lum[i] = 0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]; }
     for (i = 3 * W + 3; i < N - 3 * W - 3; i++) {
-      if (!sky.mask[i]) { continue; }
+      if (!sky.mask[i] || bolt && bolt[i]) { continue; }
       all++; top += Math.max(px[4 * i], px[4 * i + 1], px[4 * i + 2]);
       for (k = 0; k < 8 && lum[i] > lum[i + R[k]] + 12; k++) { /* темнее со всех сторон: провод, ветка и край облака не пройдут */ }
       if (k === 8 && near.every(function (d) { return lum[i] >= lum[i + d]; })) { spots++; }
@@ -343,13 +375,14 @@
       if (from) { e.area = from.area; if (from.except.length) { e.except = from.except; } if (!from.ok) { e.off = true; } }
       (e.off ? unsure : sure).push(e); return e;
     }
-    var night = sky && starry(px, sky), orb = null, bit = sky || place(a, b, 'sky', 0.003), light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night);      // день или ночь, видно и по клочку неба
+    var bolt = sky && bolts(image, sky), night = sky && starry(px, sky, bolt), orb = null, bit = sky || place(a, b, 'sky', 0.003), light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night);      // день или ночь, видно и по клочку неба
     if (sky) {
       orb = sky.ok && (disc(px, sky, night.night) || night.night && disc(px, sky, true, true));
-      sky.thin = thin(px, sky); sky.relief = relief(px, sky, sky.thin.mask);      // мачты и провода не в счёт: они не облака и стоят
+      sky.thin = thin(px, sky, bolt); sky.relief = relief(px, sky, bolt ? sky.thin.mask.map(function (v, i) { return v || bolt[i]; }) : sky.thin.mask);      // мачты, провода и молния не в счёт: они не облака и стоят
       var up = night.night && night.stars > 0.5 ? add({ type: 'stars', name: 'Звёзды', falling: true }, sky) : sky.relief > 1.75 ? add({ type: 'clouds', name: 'Небо', dir: [1, 0], speed: 0.8 }, sky) : null;
       if (up && sky.thin.length) { up.except = (up.except || []).concat(sky.thin); }
       if (orb) { add({ type: 'light', name: orb.kind === 'moon' ? 'Луна' : 'Солнце', kind: orb.kind, at: orb.at, size: orb.size }); }
+      if (bolt) { add({ type: 'lightning', name: 'Молния' }, { area: pieces(bolt).map(outline), except: [], ok: sky.ok }); }
     }
     if (water) {
       var sum = function (p) { var s = 0, i; for (i = 0; i < p.length; i++) { s += p[i]; } return s; }, sea = sum(a.sea) + sum(b.sea), river = sum(a.river) + sum(b.river), lake = sum(a.lake) + sum(b.lake), open = sea > river && sea > lake;

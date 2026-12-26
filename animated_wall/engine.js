@@ -102,9 +102,8 @@
       return 'vec2 q = p * vec2(1.7, 4.4); float g = fbm(q + vec2(-T * .06, sin(T * .09) * .2)); g = fbm(q * 1.4 + g * 1.6 + vec2(T * .045, 0.));' +
         'float a = m * clamp(k * smoothstep(.34, .72, g) * .6, 0., .85); c = mix(c, wide(uv) * 1.3 + .04, a); live = max(live, a);';
     },
-    lightning: function (e) {                                // молния с картинки видна только во время вспышки, без резкого мигания
-      return 'float n = floor(T / 9.), t = fract(T / 9.) * 9.; vec4 h = h4(vec2(n, 19.)); t -= h.x * 6.; float g = step(0., t) * smoothstep(0., .1, t) * exp(-t * 2.2) * (.78 + .22 * sin(t * 27.));' +
-        'float a = m * min(k, 1.) * (1. - min(g * 1.6, 1.)); c = mix(c, fill(uv, ' + f(e.fill) + ') * .9, a); live = max(live, a); c += (soft(uv) * .5 + wide(uv) * .6) * vec3(.85, .93, 1.1) * g * k * smoothstep(1.1, .0, distance(uv, ' + v2((e.b[0] + e.b[2]) / 2, (e.b[1] + e.b[3]) / 2) + ') * 1.6);';
+    lightning: function (e) {                                // между вспышками молнии с картинки не видно
+      return 'float a = m * min(k, 1.); c = mix(c, fill(uv, ' + f(e.fill) + '), a); live = max(live, a);';
     },
     rays: function (e) {                                     // солнце сквозь облака или листву: мягкие полосы света, они только добавляют свет. Узкий луч уже нарисован, в нём плывёт влажный воздух
       if (e.fan) {
@@ -199,6 +198,20 @@
       'c = mix(c, w, m' + FX.filter(function (x) { return x.type === 'smoke' && x.front; }).map(function (x) { return ' * (1. - .7 * plume' + x.i + '(uv))'; }).join('') + '); live = max(live, m); }';      // пар в комнате ближе стекла
   }
 
+  var LATE = {                                               // поверх всего: свет не закрывают ни облака, ни дождь
+    lightning: function (e) {                                // тучи рядом светлеют, и молния стоит там, где нарисована. Каждый третий раз сверкает где-то за тучами, без неё
+      var x = (e.b[0] + e.b[2]) / 2, y = (e.b[1] + e.b[3]) / 2;
+      return 'float g = abs(G[' + e.i + ']); if (g > .003) { vec2 r = (uv - vec2(G[' + e.i + '] < 0. ? ' + f((x + 0.45) % 1) + ' : ' + f(x) + ', ' + f(y) + ')) * vec2(A, 1.); c += (c * 1.2 + wide(uv) * .3) * (1. - min(c, 1.)) * vec3(.85, .93, 1.1) * g * min(k, 1.5) * exp(-dot(r, r) * 4.);' +
+        'if (G[' + e.i + '] > 0.) { c += max(pic(uv) - fill(uv, ' + f(e.fill) + '), 0.) * m * min(g * 2., 1.4) * k; } }';
+    }
+  };
+  // Вспышка: первая через пару секунд, дальше раз в 5-15. Два мягких удара подряд: мигать чаще трёх раз в секунду нельзя. Меньше нуля: сверкает за тучами
+  function flash() {
+    var t = time - 40, n = Math.floor(t / 10), h = Math.sin(n * 12.9898) * 43758.5453, u;
+    function hit(t, by) { return t < 0 ? 0 : t < 0.07 ? t / 0.07 : Math.exp((0.07 - t) * by); }
+    h -= Math.floor(h); u = t - n * 10 - (n ? 5.5 * h : 2.3); return (hit(u, 6) + 0.7 * hit(u - 0.34, 2.4)) * (n % 3 === 2 ? -0.7 : 1);
+  }
+
   // ---- поля чисел: размытие и продолжение области за её края ----
   function mean(src, r, down) {                              // среднее по прямоугольнику: бегущая сумма по строкам и столбцам
     var tmp = new Float32Array(src.length), out = new Float32Array(src.length), x, y, sum, n;
@@ -264,21 +277,21 @@
     });
   }
   function program() {
-    var order = ['lightning', 'clouds', 'stars', 'twinkle', 'water', 'rays', 'sway', 'fire', 'fog', 'light', 'smoke', 'rain', 'glow', 'snow'], move = '', body = '', tools = '';
+    var order = ['lightning', 'clouds', 'stars', 'twinkle', 'water', 'rays', 'sway', 'fire', 'fog', 'light', 'smoke', 'rain', 'glow', 'snow'], move = '', body = '', late = '', tools = '';
     function place(e) { return e.type === 'rain' && e.glass ? 50 : order.indexOf(e.type) + (e.front ? 100 : 0); }      // сначала улица, потом мокрое стекло, потом комната
     FX.slice().sort(function (a, b) { return place(a) - place(b); }).forEach(function (e) {
       if (e.fill) { tools += own(e); }
       if (e.type === 'smoke') { tools += plume(e); }
-      [MOVE, DRAW].forEach(function (kind, n) {
+      [MOVE, DRAW, LATE].forEach(function (kind, n) {
         var code = kind[e.type] && kind[e.type](e);
         if (!code) { return; }
         code = '{ float k = K[' + e.i + ']; if (k > 0.) { float m = textureLod(' + e.mask + 'uv, 0.).' + e.part + '; ' + (INSIDE.indexOf(e.type) < 0 ? code : 'if (m > .004) { ' + code + ' }') + ' } }\n';      // выключенное не считаем совсем
-        if (n) { body += code; } else { move += code; }
+        if (n > 1) { late += code; } else if (n) { body += code; } else { move += code; }
       });
     });
     // stage 0: всё сразу на экран. 1: только то, что двигается, в маленькую картинку. 2: та же маленькая картинка без движения
     main = build(common() + '\nuniform float stage; ' + tools + 'void main() { vec2 s = gl_FragCoord.xy / R, uv = place(s), p = uv * vec2(A, 1.), d = vec2(0.); if (stage > 1.5) { O = vec4(pic(uv), 1.); return; } float live = 0.;\n' + move +
-      'uv += d; vec3 c = pic(uv); live = smoothstep(0., .0006, length(d));\n' + body + 'O = stage > .5 ? vec4(c + (h4(gl_FragCoord.xy).r - .5) / 255., live) : look(c, uv, s); }');
+      'uv += d; vec3 c = pic(uv); live = smoothstep(0., .0006, length(d));\n' + body + late + 'O = stage > .5 ? vec4(c + (h4(gl_FragCoord.xy).r - .5) / 255., live) : look(c, uv, s); }');
     // маленькую картинку с движением кладём на резкую неподвижную: скалы и мебель остаются чёткими, сколько бы ни сэкономили на волнах
     join = build(common() + '\nuniform sampler2D Q, B; void main() { vec2 s = gl_FragCoord.xy / R, uv = place(s); vec4 q = textureLod(Q, s, 0.); O = look(q.rgb + (1. - q.a) * (pic(uv) - textureLod(B, s, 0.).rgb), uv, s); }');
   }
@@ -357,7 +370,7 @@
   function eight(fn) { var a = FX.map(fn); while (a.length < 8) { a.push(0); } return a; }
   function paint(u, stage, to, w, h) {
     gl.useProgram(u.program); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h);
-    gl.uniform2f(u.R, w, h); gl.uniform1f(u.T, time); gl.uniform1fv(u.K, eight(force)); gl.uniform1fv(u.G, eight(function (e) { return e.gone || 0; })); gl.uniform1f(u.juice, s.juice); gl.uniform1f(u.beat, s.music ? bass : 0); gl.uniform1f(u.stage, stage);
+    gl.uniform2f(u.R, w, h); gl.uniform1f(u.T, time); gl.uniform1fv(u.K, eight(force)); gl.uniform1fv(u.G, eight(function (e) { return e.type === 'lightning' ? flash() : e.gone || 0; })); gl.uniform1f(u.juice, s.juice); gl.uniform1f(u.beat, s.music ? bass : 0); gl.uniform1f(u.stage, stage);
     gl.uniform1f(u.L, Math.max(0, Math.log2(wide / Math.max(w, h * A)) - 0.2));        // картинка крупнее экрана: берём её уменьшенную копию
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

@@ -4,10 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from animated_wall import browser, cdp, check, look, scene, wall, wishes
 from animated_wall.library import Library
+from tests.test_scene import flash, share
 
 EDGE = browser.find(browser.BROWSERS['edge'])
 LAKE = Path(__file__).parent / 'samples' / 'lake' / 'background.jpg'
@@ -78,6 +79,12 @@ class Looking(unittest.TestCase):
             cls.found = look.see(b, LAKE)
             Image.new('RGB', (1920, 1080), '#777777').save(cls.home / 'grey.jpg')
             cls.grey = look.see(b, cls.home / 'grey.jpg')
+            with Image.open(LAKE) as lake:                                             # то же озеро в грозу
+                cls.line = flash(lake.size, 3, (0.2, 0.02), (0.3, 0.45), 3)
+                storm = lake.convert('RGB')
+                storm.paste((228, 236, 255), mask=cls.line)
+            storm.save(cls.home / 'storm.jpg', quality=92)
+            cls.storm = look.see(b, cls.home / 'storm.jpg')
             pairs = [(m, e) for m in [*cls.found['effects'], *cls.found['spares']] for e in scene.clean({'effects': [m]})[1]]
             cls.marks, cls.baked = [m for m, _ in pairs], scene.fit(b, [e for _, e in pairs], LAKE)
 
@@ -90,6 +97,15 @@ class Looking(unittest.TestCase):
         self.assertGreater(min(y for shape in sea['area'] for _, y in shape), 58)      # горы и лес не поплывут
         self.assertLess(max(y for shape in stars['area'] for _, y in shape), 55)
         self.assertEqual([e['name'] for e in self.found['spares']], ['Дождь', 'Снег', 'Туман', 'Светлячки'])
+
+    def test_lightning(self):
+        """Молнию видно, и звёзды рядом с ней остались звёздами."""
+        self.assertEqual([e['name'] for e in self.storm['effects']], ['Звёзды', 'Луна', 'Молния', 'Море'])
+        where = Image.new('L', self.line.size)
+        for shape in self.storm['effects'][2]['area']:
+            ImageDraw.Draw(where).polygon([(x / 100 * where.width, y / 100 * where.height) for x, y in shape], fill=255)
+        self.assertGreater(share(where, self.line), 0.9)
+        self.assertLess(sum(where.histogram()[128:]), 0.05 * where.width * where.height)
 
     def test_nothing_to_move(self):
         self.assertEqual(self.grey['effects'], [])

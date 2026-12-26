@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import math
 import random
 import tempfile
 import unittest
@@ -111,6 +112,27 @@ def points(*xy):
     return [(x * W, y * H) for x, y in xy]
 
 
+def flash(size, seed, start, end, thick=2):
+    """Молния: ломаная линия с ветками. Возвращает картинку, где она белая на чёрном. start и end в долях."""
+    w, h = size
+    rnd, where = random.Random(seed), Image.new('L', (2 * w, 2 * h))                    # рисуем вдвое крупнее: края выйдут мягкими
+    draw = ImageDraw.Draw(where)
+
+    def line(a, b, width):
+        way, step = [a, b], 0.16 * math.dist(a, b)
+        while step > 3:
+            way = [p for q, r in zip(way, way[1:]) for p in (q, ((q[0] + r[0]) / 2 + rnd.uniform(-step, step), (q[1] + r[1]) / 2 + rnd.uniform(-step, step) / 3))] + [b]
+            step /= 2
+        draw.line(way, fill=255, width=width)
+        return way
+
+    way = line(*((2 * w * x, 2 * h * y) for x, y in (start, end)), 2 * thick)
+    for share, side in ((0.3, 1), (0.5, -1), (0.7, 1)):
+        x, y = way[int(share * len(way))]
+        line((x, y), (x + side * 0.12 * h, y + 0.2 * h), thick)
+    return where.resize((w, h), Image.LANCZOS)
+
+
 def share(mask, where):
     """Какая доля места закрыта маской, от 0 до 1."""
     whole = sum(where.histogram()[128:]) or 1
@@ -212,6 +234,23 @@ class Masks(unittest.TestCase):
         self.assertGreater(behind.stddev[0], 0.5 * real.stddev[0])
 
 
+    def test_lightning_stays_where_it_is(self):
+        """Молния стоит на месте, тучи идут сквозь неё. Чат обвёл её примерно и концы не захватил."""
+        clouds = Image.effect_noise((W // 40, H // 40), 60).resize((W, H), Image.BICUBIC).point(lambda v: max(0, v - 90) * 2)
+        img = Image.composite(Image.new('RGB', (W, H), (74, 92, 132)), Image.new('RGB', (W, H), (18, 26, 48)), clouds)
+        where = flash((W, H), 4, (0.6, 0.06), (0.52, 0.55))
+        img = Image.composite(Image.new('RGB', (W, H), (232, 238, 255)), img, where)
+        img, _ = layer(img, (16, 40, 52), 0.4, 22, lambda d: d.rectangle((0, 0.75 * H, W, H), fill=255))
+        sky = {'type': 'clouds', 'name': 'Тучи', 'area': [[[0, 0], [1, 0], [1, 0.75], [0, 0.75]]]}
+        bolt = {'type': 'lightning', 'name': 'Молния', 'area': [[[0.55, 0.12], [0.63, 0.12], [0.6, 0.45], [0.5, 0.45]]]}
+        (sky, _), (m, line) = self.bake(img, [sky, bolt])
+        self.assertGreater(share(line, where), 0.9)
+        self.assertLess(share(line, ImageChops.invert(where.filter(ImageFilter.MaxFilter(25)))), 0.005)
+        self.assertGreater(share(m, where), 0.9)                                       # тучи проходят и здесь
+        carried = Image.open(io.BytesIO(base64.b64decode(sky['sky'].split(',')[1]))).convert('L')      # а с собой её не несут
+        self.assertLess(carried.getextrema()[1], 170)
+
+
 @unittest.skipUnless(EDGE, 'нужен Edge')
 class WeakCard(unittest.TestCase):
     """Слабую видеокарту изображаем так: время кадра, которое она сообщает движку, умножаем."""
@@ -305,6 +344,8 @@ class Engine(unittest.TestCase):
         for _ in range(400):                              # «звёзды»: мерцать должно то, что уже есть на картинке
             x, y = random.randrange(W), random.randrange(H)
             d.rectangle((x, y, x + 1, y + 1), fill=(255, 250, 235))
+        if any(kind == 'lightning' for kind, _, _ in effects):
+            img.paste((240, 244, 255), mask=flash((W, H), 5, (0.6, 0.03), (0.58, 0.4)))
         with tempfile.TemporaryDirectory() as folder:
             background = Path(folder, 'background.jpg')
             img.save(background, quality=95)
@@ -325,7 +366,7 @@ class Engine(unittest.TestCase):
     def test_storm_and_home(self):
         self.run_all([('water', (0, 55, 100, 100), {'waves': 1}), ('rain', (5, 5, 45, 45), {'glass': True}),
                       ('smoke', (60, 20, 70, 45), {'at': [65, 45], 'size': 20}), ('sway', (50, 0, 100, 45), {}),
-                      ('twinkle', (0, 0, 50, 55), {}), ('fire', (55, 60, 75, 85), {}),
+                      ('twinkle', (0, 0, 50, 55), {}), ('fire', (55, 60, 75, 85), {}), ('lightning', (52, 2, 68, 42), {}),
                       ('light', (80, 20, 84, 30), {'kind': 'candle', 'at': [82, 25], 'size': 5})])
 
 

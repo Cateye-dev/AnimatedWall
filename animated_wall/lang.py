@@ -100,7 +100,7 @@ EN = {
 
     # что программа нашла на картинке сама и что умеет добавить
     'Небо': 'Sky', 'Луна': 'Moon', 'Солнце': 'Sun', 'Море': 'Sea', 'Лампа': 'Lamp', 'Свеча': 'Candle', 'Свет в окнах': 'Lit windows',
-    'Дождь за окном': 'Rain outside', 'Снег за окном': 'Snow outside', 'Светлячки': 'Fireflies', 'Пылинки': 'Dust', 'Луч': 'Beam of light',
+    'Дождь за окном': 'Rain outside', 'Снег за окном': 'Snow outside', 'Светлячки': 'Fireflies', 'Пылинки': 'Dust', 'Луч': 'Beam of light', 'Молния': 'Lightning',
     'Спросить у чата': 'Ask the chat',
 }
 
