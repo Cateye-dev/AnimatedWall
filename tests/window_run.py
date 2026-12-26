@@ -29,7 +29,8 @@ STEPS = '<script>window.realTimeout = setTimeout.bind(window);</script><script>'
 { const raf = requestAnimationFrame; let asked = 0; window.requestAnimationFrame = f => { asked++; return raf(f); };
   addEventListener('message', async e => { if (e.data[0] !== 'step') { return; }
     for (let i = 0; i < 400 && !asked; i++) { await new Promise(r => realTimeout(r, 20)); }
-    __awStep(e.data[1], true); parent.postMessage(['stepped'], '*'); }); }</script>'''
+    __awStep(e.data[1], true); parent.postMessage(['stepped'], '*'); });
+  addEventListener('resize', () => parent.postMessage(['wiped'], '*')); }</script>'''
 
 
 class Hands:
@@ -215,7 +216,7 @@ def settings(h):
 
     def shot(title, s=None):
         h.open(title)
-        h.js('''const step = () => new Promise(r => { const f = e => { if (e.data[0] === 'stepped') { removeEventListener('message', f); r(); } }; addEventListener('message', f); preview.send('step', 1500); });
+        h.js('''wiped = 0; const step = () => new Promise(r => { const f = e => { if (e.data[0] === 'stepped') { removeEventListener('message', f); r(); } }; addEventListener('message', f); preview.send('step', 1500); });
           $('cover').hidden = true; preview.frame.style.transition = 'none'; preview.frame.classList.add('seen'); await step();
           const s = preview.wall.settings.find(s => s.name === NAME);
           if (s) { const i = document.getElementById('knob-' + NAME); if (s.type === 'checkbox') { i.click(); } else {
@@ -226,9 +227,9 @@ def settings(h):
         if s:
             time.sleep(0.3)
             h.program.saved.put(s.name, s.value)
-        return image
-    h.open('Море точек')                               # первый раз просмотр встаёт в свой размер не сразу, а новый размер стирает холст. Часы у этих обоев стоят, заново рисовать некому
-    h.wait('Math.abs(parseFloat(preview.frame.style.height) - $("screen").clientHeight * screen.width / $("screen").clientWidth) < 0.01')
+        # Новый размер, если пришёл поздно, стирает холст, а часы у этих обоев стоят, и нарисовать его некому: снимаем ещё раз
+        return shot(title, s) if h.js('return wiped') else image
+    h.js('window.wiped = 0; addEventListener("message", e => { if (e.data[0] === "wiped") { wiped++; } })')
     for title in ('Море точек', 'Проба'):
         base = shot(title)
         out[title] = {'noise': live.difference(base, shot(title), 0)}
@@ -428,10 +429,10 @@ def share(h):
     out['fails'] = press()
     # программу удалили, потом поставили снова: лист замечает сам
     p.stands.update(lively=False, engine=False)
-    h.wait('!share.found.places.length', 6)
+    h.wait('share.found && !share.found.places.length', 6)
     out['nothing'] = sheet()
     p.stands['lively'] = True
-    h.wait('share.found.places.length', 6)
+    h.wait('share.found && share.found.places.length', 6)
     out['found'] = sheet()
     out['ticks'].append(Library(h.program.library.home).choices['to'])
     return out
