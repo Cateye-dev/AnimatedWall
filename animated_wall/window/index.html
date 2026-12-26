@@ -10,6 +10,7 @@
 <script src="meet.js" defer></script>
 <script src="app.js" defer></script>
 <script src="workshop.js" defer></script>
+<script src="find.js" defer></script>
 </head>
 <body class="start">
 
@@ -26,6 +27,9 @@
   <symbol id="i-sound" viewBox="0 0 20 20"><path d="M7.5 15V5.2l8-1.7v9.7"/><circle cx="5.4" cy="15" r="2.1"/><circle cx="13.4" cy="13.2" r="2.1"/></symbol>
   <symbol id="i-pause" viewBox="0 0 20 20"><path d="M7 4.5v11M13 4.5v11"/></symbol>
   <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.5 4.3v11.4L15.5 10z"/></symbol>
+  <symbol id="i-find" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.2"/><path d="m13 13 3.8 3.8"/></symbol>
+  <symbol id="i-water" viewBox="0 0 20 20"><path d="M3 7.5c1.8-1.7 3.4-1.7 5 0s3.2 1.7 5 0 3-1.5 4-.6M3 12.7c1.8-1.7 3.4-1.7 5 0s3.2 1.7 5 0 3-1.5 4-.6"/></symbol>
+  <symbol id="i-sky" viewBox="0 0 20 20"><path d="M6.2 15h7.9a3.1 3.1 0 0 0 .5-6.2 4.7 4.7 0 0 0-9-.8A3.6 3.6 0 0 0 6.2 15z"/></symbol>
   <symbol id="i-full" viewBox="0 0 20 20"><path d="M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4"/></symbol>
   <defs>
     <linearGradient id="g-sky" x2="0" y2="1"><stop class="a1"/><stop class="a2" offset=".62"/><stop class="a3" offset="1"/></linearGradient>
@@ -142,6 +146,19 @@
   </div>
 </section>
 
+<section id="find">
+  <div>
+    <p id="look"><svg><use href="#i-find"/></svg><input id="f-what" type="text" maxlength="200" spellcheck="false" autocomplete="off"><button id="f-wipe" hidden><svg><use href="#i-cross"/></svg></button></p>
+    <label><input id="f-free" type="checkbox" checked><span data-word="fFree"></span></label>
+    <div class="menu" id="pixabay" hidden>
+      <button class="quiet" aria-haspopup="menu" aria-expanded="false"><span>Pixabay</span><svg><use href="#i-down"/></svg></button>
+      <div role="menu" hidden></div>
+    </div>
+  </div>
+  <div id="topics"></div>
+  <div id="finds"></div>
+</section>
+
 <main>
   <section id="stage">
     <div id="screen">
@@ -171,6 +188,7 @@
   <aside id="tuning">
     <h2 data-word="settings"></h2>
     <div id="knobs"></div>
+    <button id="origin" class="link" hidden></button>
   </aside>
 
   <aside id="export">
@@ -178,6 +196,7 @@
     <div id="places"></div>
     <h2 data-word="everyone"></h2>
     <button id="workshop" class="plain" data-word="workshop"></button>
+    <p id="rights" data-word="rights" hidden></p>
   </aside>
 
   <section id="strip">
@@ -190,6 +209,7 @@
       <button id="scratch" role="tab" aria-selected="true"><b data-word="scratch"></b> <span class="by"></span></button>
       <button id="picture" role="tab" aria-selected="false"><b data-word="picture"></b> <span class="by"></span></button>
       <button id="local" role="tab" aria-selected="false"><b data-word="picture"></b> <span data-word="local"></span></button>
+      <button id="ready" role="tab" aria-selected="false"><b data-word="fTab"></b> <span data-word="fNet"></span></button>
     </div>
     <div class="field">
       <textarea id="what" spellcheck="false" maxlength="2000"></textarea>

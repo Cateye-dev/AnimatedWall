@@ -26,8 +26,8 @@ class Leash:
     """Поводок: запущенная нами программа и все процессы, которые она потом запустит сама. Закрываются они разом. А если
     оборвут нашу программу, их закроет Windows: невидимый браузер не останется жить сам по себе."""
 
-    def __init__(self, proc):
-        """proc: subprocess.Popen, запущенный только что."""
+    def __init__(self, proc, quiet=False):
+        """proc: subprocess.Popen, запущенный только что. quiet: все эти процессы уступают процессор остальным."""
         k = self.k = ctypes.WinDLL('kernel32', use_last_error=True)
         k.CreateJobObjectW.restype, k.CreateJobObjectW.argtypes = W.HANDLE, [ctypes.c_void_p, W.LPCWSTR]
         k.SetInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.DWORD]
@@ -36,6 +36,8 @@ class Leash:
         k.CloseHandle.argtypes = [W.HANDLE]
         self.proc, self.job = proc, k.CreateJobObjectW(None, None)
         limits = LIMITS(LimitFlags=0x2000)                             # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if quiet:
+            limits.LimitFlags, limits.PriorityClass = 0x2020, 0x4000   # ещё JOB_OBJECT_LIMIT_PRIORITY_CLASS: BELOW_NORMAL_PRIORITY_CLASS
         k.SetInformationJobObject(self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
         self.held = k.AssignProcessToJobObject(self.job, int(proc._handle))
 

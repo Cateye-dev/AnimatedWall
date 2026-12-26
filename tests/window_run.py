@@ -542,6 +542,46 @@ def kept(h):
     return out
 
 
+def ready(h):
+    """«Взять готовую» и просьбы словами. Собрания картинок отвечают записанным, остальное всё настоящее: модели, края, само окно."""
+    from animated_wall import gallery
+    from tests.test_gallery import Net
+    lake, net = (ROOT / 'tests' / 'samples' / 'lake' / 'background.jpg').read_bytes(), Net()
+
+    def fetch(url, *args, **more):
+        data = net(url, *args, **more)
+        return lake if data[:2] == b'\xff\xd8' else data
+
+    def moves():
+        now = h.program.saved.version()
+        return {s.text: now.value(s) for s in now.settings if s.name.startswith('fx')}
+
+    def ask(what):                                     # просьба на листе с готовыми обоями
+        h.js(f'$("wish").value = {json.dumps(what)}; now.old = true')
+        h.click('#send')
+        h.wait('(!now.old || !$("choice").hidden) && preview.ready', 60)
+        return h.js('return [$("hint").textContent, $("choice").hidden ? 0 : $("choice").children.length]')
+    gallery.fetch = fetch
+    h.click('#ready')
+    h.wait('on("find") && find.cards.size && !find.busy && [...find.cards.values()].every(c => c.image.naturalWidth)')
+    out = {'cards': h.js('return [...find.cards.values()].map(c => [c.title, c.by])')}
+    h.wait('document.querySelector("#finds .alive")', 60)                               # модель посмотрела на карточки
+    out['will'] = h.js('return [...find.cards.values()][0].kinds')
+    out['before'] = h.js('return $("next").disabled')
+    h.click('#finds .shot')
+    out['chosen'] = h.js('return [$("next").disabled, $("hint").textContent]')
+    h.click('#next')
+    h.wait('on("tune") && !on("work") && preview.ready', 90)
+    out['made'], out['title'] = moves(), h.js('return [$("title").textContent, $("origin").textContent]')
+    out['words'], out['after_words'] = ask('пусть летят птицы, а море не двигается'), moves()
+    out['mood'], out['after_mood'] = ask('сделай романтично'), moves()
+    time.sleep(1)
+    a = h.picture()
+    time.sleep(0.5)
+    out['moves'] = live.difference(a, h.picture())
+    return out
+
+
 def alive(h):
     return {'tries': h.window.tries, 'title': h.js('return document.title')}
 

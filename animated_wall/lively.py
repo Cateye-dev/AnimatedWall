@@ -117,8 +117,8 @@ def make_folder(lively, name, wall, cover):
     files.save_covers(cover, place)
     args = ('--audio ' if 'livelyAudioListener' in wall.html else '') + '--pause-event true'
     files.write_json(place / 'LivelyInfo.json', {
-        'AppVersion': '2.2.1.0', 'Title': wall.title, 'Desc': wall.description, 'Author': 'Animated Wall',
-        'License': '', 'Contact': '', 'Thumbnail': 'thumbnail.jpg', 'Preview': 'preview.jpg', 'Type': 1,
+        'AppVersion': '2.2.1.0', 'Title': wall.title, 'Desc': wall.description, 'Author': wall.author or 'Animated Wall',
+        'License': wall.licence, 'Contact': '', 'Thumbnail': 'thumbnail.jpg', 'Preview': 'preview.jpg', 'Type': 1,
         'FileName': 'index.html', 'Arguments': args})
     return place
 

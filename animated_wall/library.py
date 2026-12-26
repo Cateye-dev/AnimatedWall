@@ -19,8 +19,9 @@ import time
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
-from . import check, scene, wall, wengine, workshop
+from . import check, gallery, scene, things, wall, wengine, workshop
 from .files import folder_name, write_json, write_text
+from .lang import tr
 from .walls import Wall
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ CHOICES = {
     'tab': 'chat',                 # с чего начали в прошлый раз: chat из слов, web из картинки через чат, own из неё же без интернета
     'to': [],                      # в какие программы человек кладёт обои: lively и engine. Пусто: он ещё не выбирал
     'show_in': '',                 # где включать обои, когда программы для них запущены обе: lively или engine
+    'pixabay': '',                 # свой ключ Pixabay, если человек его вписал
     'window': []}                  # каким человек оставил окно: левый, верхний, правый и нижний край, 1 если развёрнуто
 
 
@@ -106,6 +108,7 @@ class Saved:
         self.story = about.get('story', '')            # описание для Steam Workshop, если человек его поправил
         self.genre, self.rating = about.get('genre', ''), about.get('rating', 'Everyone')      # жанр пуст: угадываем по описанию
         self.chat, self.talk = about.get('chat', ''), about.get('talk', '')        # в каком чате делали и адрес разговора
+        self.source = about.get('source', {})          # картинка из чужого собрания: gallery.Found.about()
         self.current = about.get('current', 0)
         self.versions = [Version.read(v) for v in about.get('versions', [])]
 
@@ -120,7 +123,7 @@ class Saved:
     def save(self):
         write_json(self.folder / 'wall.json', {
             'number': self.number, 'title': self.title, 'description': self.description, 'story': self.story, 'genre': self.genre,
-            'rating': self.rating, 'chat': self.chat, 'talk': self.talk, 'current': self.current,
+            'rating': self.rating, 'chat': self.chat, 'talk': self.talk, 'source': self.source, 'current': self.current,
             'versions': [asdict(v) for v in self.versions]})
 
     # --- файлы ---
@@ -192,22 +195,65 @@ class Saved:
         self.save()
         return v
 
+    def offers(self):
+        """Что можно добавить кнопкой: сначала то, что бывает в таком месте, потом вещи, которых на картинке не было."""
+        effects, spares = self.effects(), self.spares().get('effects', [])
+        if not self.version().own or len(effects) >= scene.MAX_EFFECTS:
+            return []
+        return [e['name'] for e in spares] + [tr(things.NAMES[kind]) for kind in things.offers([*effects, *spares])]
+
     def grow(self, name):
-        """Добавить движение из запасных прямо в нынешнюю версию: отдельная ради одного нажатия не нужна."""
-        spares, v = self.spares(), self.version()
-        names = [e['name'] for e in spares.get('effects', [])]
-        title, effects, masks = scene.read(self.html())
-        if name not in names or len(effects) >= scene.MAX_EFFECTS:
+        """Добавить движение с этой подписью прямо в нынешнюю версию: отдельная ради одного нажатия не нужна."""
+        if name not in self.offers():
             raise KeyError(f'нечего добавить: {name}')
+        spares = self.spares()
+        names = [e['name'] for e in spares.get('effects', [])]
+        if name not in names:
+            self.plant(next(kind for kind, own in things.NAMES.items() if tr(own) == name))
+            return
+        title, effects, masks = scene.read(self.html())
         i, rest = names.index(name), [k for k in range(len(names)) if names[k] != name]
-        html = scene.page(title, [*effects, spares['effects'][i]], scene.strip((masks, len(effects), range(len(effects))), (spares['masks'], len(names), [i])),
-                          about=v.about)
+        self.redo(title, [*effects, spares['effects'][i]], [spares['marks'][i]],
+                  scene.strip((masks, len(effects), range(len(effects))), (spares['masks'], len(names), [i])), scene.only(spares, rest))
+
+    def plant(self, kind, text=''):
+        """Добавить вещь, которой на картинке не было. text: что человек о ней сказал."""
+        title, effects, masks = scene.read(self.html())
+        spares = self.spares()
+        more = spares.get('effects', [])
+        if len(effects) >= scene.MAX_EFFECTS:
+            raise KeyError(f'некуда добавить: {kind}')
+        e = things.make(kind, text, {x['name'] for x in [*effects, *more]})
+        from PIL import Image
+        with Image.open(self.background) as picture:
+            size = picture.size
+        marks = self.markup().get('effects', [])
+        marks = marks if len(marks) == len(effects) else [{}] * len(effects)
+        now, marks, masks = scene.plant([(e, things.where(kind, text, [*effects, *more]))], effects, marks, masks, size,
+                                        (more, spares.get('marks', []), spares.get('masks', '')))
+        self.redo(title, now, marks[-1:], masks)
+
+    def tune(self, i, changed):
+        """Человек поправил вещь словами: другой цвет, крупнее, в другую сторону. i: которое это движение по счёту."""
+        title, effects, masks = scene.read(self.html())
+        effects[i] = effects[i] | changed
+        markup = self.markup()
+        if len(markup.get('effects', [])) == len(effects):
+            markup['effects'][i] = markup['effects'][i] | changed
+            write_json(self.place(self.current) / 'markup.json', markup)
+        self.redo(title, effects, [], masks)
+
+    def redo(self, title, effects, marks, masks, spares=None):
+        """Собрать нынешнюю версию заново из этих движений. marks: разметка новых, spares: что ещё можно добавить, если это изменилось."""
+        v = self.version()
+        html = scene.page(title, effects, masks, about=v.about)
         _, settings = check.check_text(wall.Answer(html, own=True))
         markup, place = self.markup(), self.place(v.n)
-        if markup:
-            write_json(place / 'markup.json', {**markup, 'effects': [*markup['effects'], spares['marks'][i]]})
+        if markup and marks:
+            write_json(place / 'markup.json', {**markup, 'effects': [*markup['effects'], *marks]})
         write_text(place / 'index.html', html)
-        write_json(place / 'spares.json', scene.only(spares, rest))
+        if spares is not None:
+            write_json(place / 'spares.json', spares)
         v.settings, v.raw = settings.items, True
         self.save()
 
@@ -270,9 +316,16 @@ class Saved:
     def wall(self):
         """Нынешняя версия для экспорта: начальные значения такие, какие выбрал человек."""
         v = self.version()
-        return Wall(self.number, self.title, self.html(), [replace(s, value=v.value(s)) for s in v.settings],
-                    self.story or workshop.story(v.about), self.background,
-                    self.genre or workshop.guess(f'{self.title}. {self.description}. {v.about}'), self.rating, v.own)
+        return Wall(self.number, self.title, self.html(), [replace(s, value=v.value(s)) for s in v.settings], self.told(), self.background,
+                    self.genre or workshop.guess(f'{self.title}. {self.description}. {v.about}'), self.rating, v.own, self.source.get('author', ''), self.source.get('licence', ''))
+
+    def told(self):
+        """Описание для всех. Автора чужой картинки называем всегда, даже если человек написал своё."""
+        about = self.version().about
+        if not self.source:
+            return self.story or workshop.story(about)
+        text = self.story or about.strip()
+        return text if self.source['page'] in text else '\n\n'.join(x for x in (text, gallery.credit(self.source)) if x)
 
     def tell(self, name, value):
         """Человек поправил то, что увидят в Steam Workshop. False: так нельзя, осталось прежнее."""

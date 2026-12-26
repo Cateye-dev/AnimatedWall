@@ -157,7 +157,9 @@ aside { grid-area: side; }
 #leave { position: absolute; bottom: 6%; left: 50%; padding: 8px 16px; border-radius: 99px; background: rgb(0 0 0 / 60%); color: #fff; transform: translateX(-50%); opacity: 0; transition: opacity .5s; }
 #tools { display: flex; gap: 8px; margin-top: -6px; }
 #spares > div { top: auto; right: auto; bottom: calc(100% + 7px); left: 0; min-width: 150px; }
-#spares > div button { padding: 0 14px; }
+#spares > div.many { grid-auto-flow: column; grid-template-rows: repeat(var(--rows), auto); grid-auto-columns: auto; }
+#spares > div.many:not([hidden]) { display: grid; }
+#spares > div button { padding: 0 14px; white-space: nowrap; }
 
 .wide { background: #000; }
 .wide > :not(main), .wide main > :not(#stage), .wide #tools { display: none; }
@@ -267,12 +269,18 @@ textarea:focus { border-color: var(--accent); outline: none; }
 #change textarea { max-height: 112px; field-sizing: content; }
 #send { flex: none; height: 48px; border-radius: 12px; }
 
-.tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--thin); border-radius: 13px; background: var(--card); }
+.tabs { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--thin); border-radius: 13px; background: var(--card); }
 .tabs button { height: 36px; padding: 0 10px; border-radius: 9px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background .15s, color .15s; }
 .tabs b { color: var(--text); font-weight: 600; transition: color .15s; }
 .tabs button:hover { background: var(--veil); }
 .tabs [aria-selected=true], .tabs [aria-selected=true]:hover { background: var(--tint); }
 .tabs [aria-selected=true] b { color: var(--accent); }
+#begin { container-type: inline-size; }
+@container (max-width: 960px) {                         /* в строку не помещается: пишем в две */
+  .tabs button { height: 48px; line-height: 1.32; }
+  .tabs :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .tabs span { font-size: 13px; }
+}
 
 /* --- низ --- */
 
@@ -296,7 +304,7 @@ footer .plain { height: 46px; padding: 0 24px; border-radius: 12px; font-size: 1
 .meet, .post { --beside: max(clamp(20px, 5vw, 58px), (100vw - 1080px) / 2); }
 .meet #meet { flex: 1; display: flex; min-height: 0; padding: clamp(18px, 5vh, 46px) var(--beside) clamp(14px, 3vh, 30px); overflow: hidden auto; }
 .meet main, .post main, body:not(.post) #post, .meet #again, .meet #title, .meet .menu:not(#tongue) { display: none; }
-.meet #back, .post #back { display: inline-flex; }
+.meet #back, .post #back, .find #back { display: inline-flex; }
 .page-a #back { display: none; }
 #meet > div { display: none; flex: 1; flex-direction: column; gap: clamp(14px, 3vh, 26px); min-width: 0; min-height: min-content; }
 .page-b #meet, .page-c #meet { padding-top: clamp(18px, (100vh - 560px) / 3, 200px); }       /* заголовок и чаты не прыгают, что бы ни появилось ниже */
@@ -389,10 +397,60 @@ h1 { margin: 0; font-size: clamp(21px, 2.7vw, 32px); font-weight: 600; line-heig
 .left li::before { content: counter(step) "."; position: absolute; left: 0; color: var(--accent); font-weight: 600; }
 .left li span { display: block; margin-top: 3px; color: var(--soft); font-size: 13.5px; }
 
+/* --- «Взять готовую» --- */
+
+.find { --beside: max(20px, (100vw - 1560px) / 2); }
+.find main, body:not(.find) #find, .find #again, .find header .menu:not(#tongue) { display: none; }
+#find { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 18px var(--beside) 0; }
+#find > div:first-child { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; }
+#look { flex: 1 1 340px; position: relative; }
+#look input { width: 100%; height: 46px; padding: 0 46px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); font-size: 15px; user-select: text; cursor: text; transition: border-color .15s; }
+#look input::placeholder { color: var(--faint); }
+#look input:hover { border-color: var(--faint); }
+#look input:focus { border-color: var(--accent); outline: none; }
+#look > svg { position: absolute; top: 14px; left: 15px; color: var(--soft); pointer-events: none; }
+#look button { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--soft); }
+#look button:hover { background: var(--veil-hover); color: var(--text); }
+#find label { display: flex; align-items: center; gap: 10px; }
+#pixabay > div { width: 330px; padding: 14px 16px 16px; }
+#pixabay p { color: var(--soft); line-height: 1.4; }
+#pixabay > div button { display: inline-flex; width: auto; margin-top: 12px; padding: 0 15px; }
+#pixabay > div input { margin-top: 10px; }
+#topics { flex: none; gap: 8px 26px; color: var(--soft); }
+#topics, #topics div { display: flex; flex-wrap: wrap; align-items: center; }
+#topics div { gap: 8px; }
+.topic { height: 32px; padding: 0 14px; border: 1px solid var(--thin); border-radius: 99px; background: var(--veil); color: var(--text); transition: background .15s, color .15s; }
+.topic:hover { background: var(--veil-hover); }
+.topic[aria-pressed=true] { border-color: transparent; background: var(--tint); color: var(--accent); }
+#finds {
+  flex: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(200px, 22.5vw, 340px), 1fr)); align-content: start; gap: 18px 16px;
+  min-height: 0; margin: 0 -11px 0 -5px; padding: 5px 5px 20px; overflow: hidden auto; scrollbar-gutter: stable;
+}
+#finds.none { align-content: center; justify-items: center; grid-template-columns: minmax(0, 470px); justify-content: center; gap: 16px; text-align: center; font-size: 15px; }
+.shot { display: block; min-width: 0; text-align: left; }
+.shot i { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 12px; background: var(--card); }
+.shot img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; transition: filter .15s; }
+.shot img:not([src]) { visibility: hidden; }
+.shot:hover img { filter: brightness(1.1); }
+.shot b, .shot span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shot b { margin-top: 8px; font-weight: 600; }
+.shot span { color: var(--soft); font-size: 13px; }
+.shot[aria-pressed=true] i { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shot[aria-pressed=true] b { color: var(--accent); }
+.shot:focus-visible { outline: none; }
+.shot:focus-visible i { outline: 2px solid var(--text); outline-offset: 2px; }
+.shot em { position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 5px; padding: 2px 10px 3px 8px; border-radius: 99px; background: rgb(12 10 8 / 72%); font-size: 12.5px; font-style: normal; }
+.shot em svg { width: 15px; height: 15px; color: var(--accent); }
+.shot em svg:not(:first-child) { margin-left: 5px; }
+.shot .small { left: auto; right: 8px; }
+span.shot { padding-bottom: 49px; }
+#origin { flex: none; align-self: flex-start; max-width: 100%; margin-top: 9px; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+#rights { flex: none; color: var(--soft); font-size: 13px; }
+
 /* --- какой лист виден --- */
 
 .start #tools, .start #change, .start #shield, .start:not(.draft) #again, .tune #begin, .tune #empty, .draft #empty { display: none; }
-.export #tuning, body:not(.export) #export, body:not(.export, .meet, .post) #back { display: none; }
+.export #tuning, body:not(.export) #export, body:not(.export, .meet, .post, .find) #back { display: none; }
 .first #slots { gap: 12px; }
 .first #slots button { flex: 1; max-width: 260px; min-width: 0; height: 40px; }
 .first #slots [aria-pressed=true] { border-color: var(--accent); }

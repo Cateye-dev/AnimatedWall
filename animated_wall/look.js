@@ -423,13 +423,16 @@
   // ---- разметка целиком ----
   // effects: то же, что ответ чата. off: место похоже, но уверенности нет, поэтому оно стоит. spares: что можно добавить.
   // seen и ms для журнала: доля места, уверенность, время
-  window.awLook = async function (image, urls) {              // urls: где лежат модели, { scene, parts, points }
+  var kept = null;
+  // urls: где лежат модели, { scene, parts, points }. keep: смотрим подряд много маленьких картинок. Модель держим в памяти, людей не ищем
+  window.awLook = async function (image, urls, keep) {
     ready();
-    var t0 = performance.now(), session = await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), t1 = performance.now();
+    var t0 = performance.now(), session = kept || await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), t1 = performance.now();
+    kept = keep ? session : null;
     H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H;
     var a = await look(session, image, false), b = await look(session, image, true), t2 = performance.now(), sure = [], unsure = [];
-    await session.release();
-    var who = await people(image, a, b, urls), t3 = performance.now();
+    if (!keep) { await session.release(); }
+    var who = keep ? null : await people(image, a, b, urls), t3 = performance.now();
     var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), px, i, mean = 0; cv.width = W; cv.height = H; g.drawImage(image, 0, 0, W, H); px = g.getImageData(0, 0, W, H).data;
     for (i = 0; i < N; i++) { mean += (0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]) / N; }
     var sky = place(a, b, 'sky', 0.03), water = place(a, b, 'water', 0.02), glass = place(a, b, 'glass', 0.02);

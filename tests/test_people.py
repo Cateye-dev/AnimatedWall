@@ -168,8 +168,8 @@ class Words(unittest.TestCase):
         breath, hair, cloth = {'type': 'breath', 'name': 'Дыхание'}, {'type': 'sway', 'kind': 'hair', 'name': 'Волосы'}, {'type': 'sway', 'kind': 'cloth', 'name': 'Одежда'}
         for text, off, more in (('пусть волосы развеваются на ветру, а она дышит', [], False), ('без волос', ['Волосы'], False), ('без ветра', ['Волосы', 'Одежда'], False),
                                 ('hair in the wind', [], False), ('пусть моргает', [], True)):
-            effects, _, left = wishes.grant(text, [breath, hair, cloth], [])
-            self.assertEqual(([e['name'] for e in effects if e.get('off')], left), (off, more), text)
+            plan = wishes.grant(text, [breath, hair, cloth], [])
+            self.assertEqual(([e['name'] for e in plan.effects if e.get('off')], plan.more), (off, more), text)
 
 
 if __name__ == '__main__':

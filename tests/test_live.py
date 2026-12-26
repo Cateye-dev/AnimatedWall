@@ -1,4 +1,5 @@
 """Проверка обоев в невидимом браузере и переходник для Wallpaper Engine. Нужен Edge или Chrome, иначе пропускаем."""
+import ctypes
 import json
 import os
 import shutil
@@ -62,6 +63,12 @@ class Profile(unittest.TestCase):
             shutil.rmtree(folder, ignore_errors=True)
             time.sleep(0.1)
         self.assertFalse(folder.exists())
+
+    def test_quiet_one_gives_way(self):
+        """Пока человек листает готовые картинки, модель смотрит на них, только когда процессор никому не нужен."""
+        for quiet, priority in ((False, 0x20), (True, 0x4000)):                        # обычный и ниже обычного
+            with cdp.Browser(EXE, quiet=quiet) as b:
+                self.assertEqual(ctypes.windll.kernel32.GetPriorityClass(int(b.proc._handle)), priority)
 
 
 @unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')

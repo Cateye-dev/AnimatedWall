@@ -104,6 +104,15 @@ EN = {
     'Дыхание': 'Breathing', 'Взгляд за мышкой': 'Eyes follow the mouse', 'Моргание': 'Blinking', 'Волосы': 'Hair', 'Одежда': 'Clothes',
     'Дождь за окном': 'Rain outside', 'Снег за окном': 'Snow outside', 'Светлячки': 'Fireflies', 'Пылинки': 'Dust', 'Луч': 'Beam of light', 'Молния': 'Lightning',
     'Спросить у чата': 'Ask the chat',
+
+    # «Взять готовую» (gallery.py)
+    'картинка не скачалась. Попробуй ещё раз или возьми другую': 'the picture did not download. Try again or pick another one',
+    'Без названия': 'Untitled', 'права у автора': 'rights belong to the author', '«{}»': '“{}”',
+    'Картинка: {}': 'Picture: {}', 'Лицензия: {}': 'Licence: {}', 'Движение добавлено в Animated Wall.': 'Motion added in Animated Wall.', 'Обои под той же лицензией.': 'The wallpaper is under the same licence.',
+
+    # чего на картинке не было (things.py)
+    'Лепестки': 'Petals', 'Листья': 'Leaves', 'Перья': 'Feathers', 'Конфетти': 'Confetti', 'Сердечки': 'Hearts', 'Бабочки': 'Butterflies', 'Птицы': 'Birds',
+    'Пузыри': 'Bubbles', 'Блёстки': 'Glitter', 'Искры': 'Sparks', 'Пушинки': 'Fluff', 'Северное сияние': 'Northern lights', 'Радуга': 'Rainbow', 'Звездопад': 'Shooting stars',
 }
 
 

@@ -9,11 +9,13 @@ import logging
 import queue
 import re
 import threading
+import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import desktop, export, lang, scene, server, wengine, wishes, workshop
+from . import desktop, export, hear, lang, scene, server, wengine, wishes, workshop
 from .chats import CHATS, LOCAL, OTHER, address, other, sends
+from .gallery import Gallery
 from .job import Job, Stopped, Trouble
 from .lang import LANGUAGES, tr
 from .library import Library
@@ -43,10 +45,12 @@ class Program:
         self.saved = self.library.open(first) if first and not self.first else None
         self.job = self.thread = None                  # работа, которая идёт прямо сейчас, и её поток
         self.maker = Maker(self.library, lambda: self.window)
+        self.gallery = Gallery(self.tell, lambda: self.library.choices['pixabay'])
         self.led = None                                # чьи подсказки висят над окнами Wallpaper Engine
         self.drafts = {'chat': None, 'own': None}      # картинки, из которых обои ещё не сделали: от чата и своя
         self.tab = self.library.choices['tab']         # из чего делаем: chat, web или own, как в library.CHOICES
         self.back = None                               # вернуть то, что человек только что удалил
+        self.doubt = None                              # просьба, которую модель поняла неуверенно: на что она похожа, решит человек
         self.shows = 0                                 # сколько раз показывали обои: у каждого показа свой адрес
         self.page = ''                                 # адрес нынешнего показа
         self.fell = -1                                 # какой по счёту показ упал в прошлый раз
@@ -94,10 +98,8 @@ class Program:
             return f'{UI}/{saved.id}/{v.n}/{name}.jpg' + (f'?{self.shows}' if v.looked else '')
         self.page = f'{WALL.format(self.shows)}/{saved.id}/{now.n}/index.html'
         fx = [s.name for s in now.settings if now.own and re.fullmatch(r'fx\d+', s.name)]
-        full = len(fx) >= scene.MAX_EFFECTS
-
         return {'id': saved.id, 'title': saved.title, 'own': now.own, 'local': now.own and not saved.chat, 'glow': now.glow, 'looked': now.looked, 'raw': now.raw,
-                'spares': [] if full else [e['name'] for e in saved.spares().get('effects', [])],
+                'spares': saved.offers(), 'origin': ', '.join(x for x in (saved.source.get('author'), saved.source.get('licence')) if x), 'free': saved.source.get('free', True),
                 'page': self.page, 'cover': picture(now), 'aura': picture(now, 'aura'),
                 'versions': [{'n': v.n, 'cover': picture(v), 'title': v.asked, 'current': v.n == now.n} for v in saved.versions],
                 'settings': [{'name': s.name, 'type': s.type, 'text': s.text, 'min': s.min, 'max': s.max, 'step': s.step,
@@ -125,7 +127,7 @@ class Program:
         """Страница загрузилась: что ей показать. met: человек здесь уже был, знакомиться не надо."""
         choices, self.led = self.library.choices, None
         return {'language': lang.now, 'languages': list(LANGUAGES.items()), 'met': choices['met'] or bool(self.first or self.saved),
-                'claude_sends': choices['claude_sends'], **self.chats(), **self.sheet()}
+                'claude_sends': choices['claude_sends'], 'pixabay': bool(choices['pixabay']), **self.chats(), **self.sheet()}
 
     def chats(self):
         """Все чаты и выбранный. sends: Enter в нём нажимаем сами."""
@@ -254,7 +256,7 @@ class Program:
     def post(self):
         """Что уже заполнено для Steam Workshop. None: Wallpaper Engine на компьютере нет."""
         saved, engine = self.saved, wengine.find()
-        if not saved or not engine:
+        if not saved or not engine or not saved.source.get('free', True):      # чужое без разрешения автора публиковать нельзя
             return None
         self.shows += 1
         w = saved.wall()
@@ -272,7 +274,7 @@ class Program:
         """Записать проект, выбрать эти обои в Wallpaper Engine и открыть её окно. Возвращает, что не вышло. Пусто: пробуем, а
         чем кончилось, скажет новость engine."""
         engine = wengine.find()
-        if not self.saved or not engine:
+        if not self.saved or not engine or not self.saved.source.get('free', True):
             return tr('Wallpaper Engine не нашлась')
         try:
             folder = wengine.make_folder(engine, self.saved.id, self.saved.wall(), workshop.cover(self.saved))
@@ -358,6 +360,7 @@ class Program:
                     self.drafts['own' if made.own else 'chat'] = made
                 else:
                     self.saved, self.drafts = made, {'chat': None, 'own': None}
+                    more |= self.unsure(more.pop('doubt', []))
                 done = not isinstance(made, dict)
             except Stopped:
                 pass
@@ -414,6 +417,50 @@ class Program:
         """Картинку человека уже можно показать: она видна за шагами, пока программа её рассматривает."""
         self.tell('picture', self.sketch('own', draft)['picture'])
 
+    # --- «Взять готовую» ---
+
+    @for_page
+    def find(self, turn, what='', topic='', alive=(), free=True):
+        """Искать картинки в открытых собраниях. Находки придут новостями finds с этим номером turn, а за ними preview и alive."""
+        self.gallery.find(str(what)[:200], str(topic), [str(x) for x in alive], bool(free), int(turn))
+
+    @for_page
+    def more(self):
+        threading.Thread(target=self.gallery.more, daemon=True).start()
+
+    @for_page
+    def visible(self, keys):
+        """Эти карточки сейчас на экране: смотрим, что на них оживёт. Лист закрыли: пустой список."""
+        self.gallery.eyes.watch([str(key) for key in keys])
+
+    @for_page
+    def take(self, key):
+        """Взять эту картинку и оживить её."""
+        if key in self.gallery.found:
+            self.tab = 'own'
+            self.work(lambda job: self.maker.take(job, self.gallery, key, self.placed), 'find')
+
+    @for_page
+    def origin(self, key=''):
+        """Открыть в браузере страницу, откуда картинка: на карточке или у нынешних обоев."""
+        page = self.gallery.found[key].page if key else self.saved.source.get('page', '') if self.saved else ''
+        if page.startswith('https://'):
+            webbrowser.open(page)
+
+    @for_page
+    def pixabay(self, key):
+        """Человек вписал свой ключ Pixabay. Пусто: убрал. Возвращает, подошёл ли он."""
+        key = str(key).strip()
+        if key and not self.gallery.good(key):
+            return False
+        self.library.choose(pixabay=key)
+        return True
+
+    @for_page
+    def pixabay_page(self):
+        """Где Pixabay выдаёт ключ: на этой странице он виден, если войти."""
+        webbrowser.open('https://pixabay.com/api/docs/#api_search_images')
+
     # --- чат ---
 
     @for_page
@@ -454,13 +501,40 @@ class Program:
         saved, what = self.saved, str(what).strip()
         if not saved or self.job or not saved.version().own:
             return self.sheet()
-        steps, rest = wishes.change(what, saved)
-        if steps:
+        with hear.Ear() as ear:
+            plan = wishes.change(what, saved, ear)
+        self.make(what, plan)
+        return self.sheet() | {'tweaked': bool(plan.steps), 'rest': plan.more} | self.unsure(plan.doubt)
+
+    def make(self, what, plan):
+        if plan.steps:
             self.back = None
-            saved.twin(what)
-            for do, *about in steps:
-                getattr(saved, do)(*about)
-        return self.sheet() | {'tweaked': bool(steps), 'rest': rest}
+            self.saved.twin(what)
+            for do, *about in plan.steps:
+                getattr(self.saved, do)(*about)
+
+    def unsure(self, doubt):
+        """Модель не уверена, что значит эта просьба: предложим похожее. doubt: из wishes.Plan."""
+        self.doubt = {'words': doubt[0][0], 'kinds': doubt[0][1], 'wall': self.saved.id, 'base': self.saved.current, 'tried': 0} if doubt else None
+        return {'doubt': self.alike('')} if doubt else {}
+
+    def alike(self, chosen):
+        names = [(kind, wishes.MEANS.get(kind, (kind,))[0]) for kind in self.doubt['kinds']]
+        return {'words': self.doubt['words'], 'kinds': [{'id': kind, 'name': tr(scene.KINDS[own][0]), 'on': kind == chosen} for kind, own in names]}
+
+    @for_page
+    def meant(self, kind):
+        """Человек выбрал, на что похожа его просьба. Нажал на другое: первая проба уходит, на её месте будет новая."""
+        saved, doubt = self.saved, self.doubt
+        if not saved or self.job or not doubt or doubt['wall'] != saved.id or kind not in doubt['kinds']:
+            return self.sheet()
+        if doubt['tried'] and doubt['tried'] == saved.current:
+            saved.drop([doubt['tried']], self.library.away)
+        if any(v.n == doubt['base'] for v in saved.versions):
+            saved.pick(doubt['base'])
+        self.make(doubt['words'], wishes.change(doubt['words'], saved, lambda words: [(kind, 1)]))
+        doubt['tried'] = saved.current if saved.current != doubt['base'] else 0
+        return self.sheet() | {'doubt': self.alike(kind)}
 
     @for_page
     def mark(self):

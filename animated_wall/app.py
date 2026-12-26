@@ -61,7 +61,7 @@ class Window:
         import webview
         from webview.platforms import edgechromium
         self.webview, self.program = webview, program
-        self.pages = Pages(program.library)
+        self.pages = Pages(program.library, program.gallery.shots)
         self.place, self.opened = self.kept_place() or self.usual_place(), None                # каким открыть окно и каким оно открылось
         left, top, right, bottom = desktop.monitors()[0][1] if self.place[4] else self.place[:4]
         self.rect = left, top, right - left, bottom - top              # пока окно не показано: страница сразу складывается под этот размер

@@ -17,13 +17,15 @@ KINDS = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
          '.svg': 'image/svg+xml', '.jpg': 'image/jpeg'}
 RULES = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
          "frame-src https://*.example; base-uri 'none'; form-action 'none'")
+FOUND = re.compile(r'/find/(\d+)\.jpg')               # маленькие картинки листа «Взять готовую»: они только в памяти
 DRAFT = re.compile(r'/draft/(own|chat)/(\d+\.jpg)')
 WALL_FILE = re.compile(r'/([\w-]+)/(\d+)/(index\.html|background\.jpg|cover\.jpg|aura\.jpg)')
 
 
 class Pages:
-    def __init__(self, library):
-        self.library = library
+    def __init__(self, library, shots=None):
+        """shots: маленькие картинки по номерам, gallery.Gallery.shots."""
+        self.library, self.shots = library, {} if shots is None else shots
         self.files = {f'/{p.name}': p for p in FOLDER.iterdir() if p.suffix in KINDS}
 
     def answer(self, url):
@@ -36,6 +38,9 @@ class Pages:
                 if path in self.files:
                     file = self.files[path]
                     return KINDS[file.suffix], file.read_bytes(), RULES if file.suffix == '.html' else ''
+                m = FOUND.fullmatch(path)
+                if m:
+                    return KINDS['.jpg'], self.shots[m[1]], ''
                 m = DRAFT.fullmatch(path)
                 if m:
                     return KINDS['.jpg'], (self.library.home / 'draft' / m[1] / m[2]).read_bytes(), ''

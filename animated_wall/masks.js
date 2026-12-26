@@ -398,7 +398,7 @@
     m = raster(g, list); cut = raster(g, polys(e.except));
     if (e.type === 'fog') { return mean(mean(map(m, cut, function (a, b) { return a * (1 - b); }), 14), 14); }
     if (e.type === 'sway') { return growing(e, m, mean(mean(cut, 2), 2), t, c); }
-    if (e.type === 'glow' || e.type === 'twinkle' || e.type === 'rays') { i = e.fan ? 26 : 6; return mean(mean(map(m, cut, function (a, b) { return a * (1 - b); }), i), i); }
+    if (/^(glow|twinkle|rays|petal|leaf|feather|confetti|heart|butterfly|bubble|star|spark|dust)$/.test(e.type)) { i = e.fan ? 26 : 6; return mean(mean(map(m, cut, function (a, b) { return a * (1 - b); }), i), i); }
     near = mean(mean(m, 16), 12);
     if (e.type === 'fire') {                                 // самое горячее рядом с обводкой: по нему движок пускает языки. Стены, которые огонь только освещает, не горят
       var heat = new Float32Array(N), levels = [], top;
@@ -407,7 +407,7 @@
       for (i = 0; i < N; i++) { m[i] = smooth(0.02, 0.2, near[i]) * smooth(top * 0.62, top * 0.9, heat[i]); }
       return each(mean(spots(m, function (list) { return list.some(function (j) { return heat[j] >= top; }); }), 2), 0.05, 0.4);
     }
-    var sky = e.type === 'clouds' || e.type === 'stars', wave = e.type === 'water', area, zone = mean(mean(m, 40), 40), prior = mean(mean(m, sky ? 20 : 9), sky ? 20 : 9), sum = 0, step, l, line = -1;
+    var sky = /^(clouds|stars|bird|aurora|rainbow|meteors)$/.test(e.type), wave = e.type === 'water', area, zone = mean(mean(m, 40), 40), prior = mean(mean(m, sky ? 20 : 9), sky ? 20 : 9), sum = 0, step, l, line = -1;
     cut = mean(mean(cut, 3), 3); area = m.slice();
     if (sky) { cut = map(cut, disc, function (a, b) { return a * (1 - b); }); }      // луну вырежем ровным кругом, а сияние вокруг неё тоже небо
     for (i = 0; i < N; i++) { sum += m[i]; m[i] *= 1 - cut[i]; prior[i] -= 0.8 * cut[i]; }        // что чат велел обойти, обходим, если и цвет там другой

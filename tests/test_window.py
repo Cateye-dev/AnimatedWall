@@ -16,7 +16,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from animated_wall import browser, desktop, making, scene, wall
+from animated_wall import browser, desktop, gallery, making, scene, wall
 from animated_wall.job import Job, Stopped, Trouble
 from animated_wall.library import CHOICES, Library, Version, fit
 from animated_wall.pages import UI, WALL, Pages
@@ -180,6 +180,11 @@ class Served(Home):
                     f'{WALL.format(1)}/{i}/1/background.jpg', 'https://wall-1.example.com/x/1/index.html', 'file:///C:/Windows/win.ini'):
             self.assertIsNone(self.pages.answer(url), url)
 
+    def test_found_pictures(self):
+        """Маленькие картинки листа «Взять готовую» лежат только в памяти."""
+        self.assertEqual(Pages(self.library, {'7': b'\xff\xd8'}).answer(f'{UI}/find/7.jpg'), ('image/jpeg', b'\xff\xd8', ''))
+        self.assertIsNone(self.pages.answer(f'{UI}/find/7.jpg'))
+
     def test_covers(self):
         for name in ('cover', 'aura'):
             self.assertEqual(self.pages.answer(f'{UI}/{self.saved.id}/1/{name}.jpg')[1][:2], b'\xff\xd8')
@@ -290,6 +295,61 @@ class Asked(Home):
             self.until(lambda: len(self.news) == 2)
         self.assertIn('диск', self.news[-1]['value']['trouble'])
 
+    def test_ready_picture_keeps_its_author(self):
+        """«Взять готовую»: сама скачала, автора запомнила. Не скачалась: возвращаемся к находкам."""
+        about = {'source': 'Openverse', 'title': 'Lake', 'author': 'Ann', 'licence': 'CC BY 4.0', 'terms': 'https://by', 'page': 'https://x.org/lake', 'free': True}
+
+        def take(key, target, going):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            COVER.save(target, 'JPEG')
+            return unittest.mock.Mock(title='Lake', about=lambda: about)
+        shop, self.program.saved = self.program.gallery, None
+        shop.found['1'] = object()
+        with unittest.mock.patch.object(shop, 'take', side_effect=gallery.Silence('нет сети')), self.assertLogs('animated_wall.making', 'WARNING'):
+            self.ask('take', '1')
+            self.until(lambda: self.news and self.news[-1]['news'] == 'sheet')
+        sheet = self.news[-1]['value']
+        self.assertEqual((sheet['at'], sheet['done'], 'не скачалась' in sheet['trouble']), ('find', False, True))
+        with unittest.mock.patch.object(shop, 'take', take), unittest.mock.patch.object(making.Maker, 'alive', return_value=None):       # модели здесь нет: остаётся чат
+            self.ask('take', '1')
+            self.until(lambda: self.news[-1]['news'] == 'sheet' and self.news[-1]['value']['done'])
+        draft = self.program.drafts['own']
+        self.assertEqual((draft.source, draft.name, self.news[-1]['value']['tab'], [p.name for p in draft.folder.iterdir()]), (about, 'Lake', 'web', ['1.jpg']))
+        self.ask('take', '2')                                                          # такой карточки нет
+        self.assertIsNone(self.program.job)
+
+    def test_refused_is_off_and_not_unsure(self):
+        """«Без воды» выключает воду, как галочка. «Не уверена» стоит только там, где сомневается модель."""
+        area = {'area': [[[0, 0], [100, 0], [100, 50], [0, 50]]]}
+        marks = [{'type': 'clouds', 'name': 'Небо'} | area, {'type': 'water', 'name': 'Вода'} | area, {'type': 'fog', 'name': 'Туман', 'off': True} | area]
+        masks = scene.glue([Image.new('RGB', (64, 36), (255, 255, 255))] * len(marks))
+        picture = self.home / 'lake.jpg'
+        COVER.save(picture)
+        with unittest.mock.patch.object(making.cdp, 'Browser'), unittest.mock.patch.object(making.scene, 'fit', lambda browser, effects, *_: (effects, masks)), \
+                unittest.mock.patch.object(making.look, 'see', return_value={'effects': marks, 'spares': [], 'seen': {}, 'ms': {}}):
+            self.ask('drop', 'без воды', files=[str(picture)])
+            self.until(lambda: self.news and self.news[-1]['news'] == 'sheet' and self.news[-1]['value']['done'])
+        places = [(s['text'], s['now'], s['sure']) for s in self.news[-1]['value']['wall']['settings'] if s['place'] >= 0]
+        self.assertEqual(places, [('Небо', 1, True), ('Вода', 0, True), ('Туман', 0, False)])
+
+    def test_somebody_elses_picture_stays_at_home(self):
+        self.assertEqual((self.ask('begin')['value']['wall']['origin'], self.saved.wall().author), ('', ''))
+        self.saved.source = {'title': 'Lake', 'author': 'Ann', 'licence': 'CC BY 4.0', 'terms': 'https://by', 'page': 'https://x.org/lake', 'free': True}
+        self.saved.save()
+        saved = self.library.open(self.saved.id)
+        self.assertEqual((saved.source, saved.wall().author, saved.wall().licence), (self.saved.source, 'Ann', 'CC BY 4.0'))
+        self.assertIn(gallery.credit(saved.source), saved.wall().description)
+        self.assertNotIn('Сделано в Animated Wall.', saved.wall().description)         # это уже сказано рядом с автором
+        saved.tell('story', 'Моё озеро')
+        self.assertEqual(saved.wall().description, 'Моё озеро\n\n' + gallery.credit(saved.source))
+        saved.tell('story', saved.wall().description)
+        self.assertEqual(saved.wall().description.count('https://x.org/lake'), 1)      # второй раз автора не дописываем
+        with unittest.mock.patch('animated_wall.wengine.find'):
+            self.program.saved = saved
+            saved.source['free'] = False
+            self.assertIsNone(self.ask('post')['value'])
+            self.assertTrue(self.ask('to_engine')['value'])
+
     def test_fallen_preview_opens_again_only_once(self):
         self.ask('pick', 1)
         self.program.fallen()
@@ -392,6 +452,17 @@ class RealWindow(unittest.TestCase):
         self.assertEqual(frame['full'], [True, True, True])
         self.assertEqual((frame['back'], frame['back_from_full']), (frame['start'], frame['start']))
         self.assertEqual(frame['small'], [True, 'hidden'])                             # свёрнутое окно ничего не рисует
+
+    def test_a_ready_picture_and_two_wishes(self):
+        """«Взять готовую»: значки на карточке, выбор, движения, автор рядом. Потом две просьбы словами. Чата нет нигде."""
+        out = self.run_window('ready', 150)
+        self.assertEqual((out['cards'], sorted(out['will'])), ([['Lake Bled from the mountain', 'Ann Lee, CC BY-SA 4.0']], ['sky', 'water']))
+        self.assertEqual((out['before'], out['chosen'][0]), (True, False))             # «Оживить» нажимается, когда уже есть что
+        self.assertIn('Ann Lee, CC BY-SA 4.0', out['chosen'][1])
+        self.assertEqual((out['made'], out['title']), ({'Звёзды': 1, 'Луна': 1, 'Море': 1}, ['Lake Bled from the mountain', 'Картинка: Ann Lee, CC BY-SA 4.0']))
+        self.assertEqual((out['words'][1], out['after_words']), (0, out['made'] | {'Море': 0, 'Птицы': 1}))
+        self.assertEqual((out['mood'][1], out['after_mood']), (0, out['after_words'] | {'Сердечки': 1}))                       # «романтично» в списке слов нет: поняла модель
+        self.assertGreater(out['moves'], 0.0005)
 
     def test_second_start_opens_the_file_in_the_first_window(self):
         out = self.run_window('twice')

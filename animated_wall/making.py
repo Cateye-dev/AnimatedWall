@@ -8,8 +8,9 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cdp, check, look, prompts, scene, wall, wishes
+from . import cdp, check, hear, look, prompts, scene, things, wall, wishes
 from .chats import chosen, sends
+from .gallery import Silence
 from .job import Trouble, checker
 from .lang import tr
 from .live import STILL
@@ -37,6 +38,7 @@ class Draft:
     count: int = 0
     current: int = 0
     blind: bool = False                                # сама программа эту картинку оживить не смогла, остался чат
+    source: dict = field(default_factory=dict)         # из чужого собрания: gallery.Found.about()
 
     def place(self, n):
         return self.folder / f'{int(n)}.jpg'
@@ -148,10 +150,28 @@ class Maker:
         placed(draft)
         return self.alive(job, draft, always=True) or draft
 
-    def alive(self, job, draft, always=False):
-        """Оживить картинку самой, без чата. always: и когда двигать нечего, покажем её и что в неё можно добавить. None: на
-        ней самой ничего не нашлось или посмотреть не вышло, и это сделает чат."""
-        job.plan('look', 'fit', 'show')
+    def take(self, job, gallery, key, placed=lambda draft: None):
+        """Картинка из чужого собрания: скачать и оживить, как свою. Автор и лицензия остаются с обоями."""
+        job.plan('load', 'look', 'fit', 'show')
+        job.step('load')
+        draft = Draft(True, self.sketch('own'))
+        raw = draft.folder / 'raw'
+        try:
+            found = gallery.take(key, raw, lambda: not job.stopped)
+        except Silence as e:
+            job.go_on()
+            log.warning('картинка не скачалась: %s', e)
+            raise Trouble(tr('картинка не скачалась. Попробуй ещё раз или возьми другую')) from e
+        draft.name, draft.source = found.title, found.about()
+        draft.add(raw)
+        raw.unlink()
+        placed(draft)
+        return self.alive(job, draft, always=True, before=('load',)) or draft
+
+    def alive(self, job, draft, always=False, before=()):
+        """Оживить картинку самой, без чата. always: и когда двигать нечего, покажем её и что в неё можно добавить. before: какие шаги
+        уже позади. None: на ней самой ничего не нашлось или посмотреть не вышло, и это сделает чат."""
+        job.plan(*before, 'look', 'fit', 'show')
         job.step('look')
         picture, what = draft.place(draft.current), draft.what
         try:
@@ -159,8 +179,10 @@ class Maker:
                 job.hold(browser.kill)
                 found = look.see(browser, picture)
                 log.info('на картинке: %s', found['seen'] | found['ms'])
-                marks, spares, more = wishes.grant(what, found['effects'], found['spares'], scene.MAX_EFFECTS)
-                if not always and all(e.get('off') or e in found['spares'] for e in marks):
+                with hear.Ear(browser) as ear:
+                    plan = wishes.grant(what, found['effects'], found['spares'], scene.MAX_EFFECTS, ear)
+                marks, spares = plan.effects, plan.spares
+                if not always and all(e.get('off') or e in found['spares'] for e in marks) and not plan.new:
                     return None
                 job.step('fit')
                 pairs = [(m, e) for m in [*marks[:scene.MAX_EFFECTS], *spares] for e in scene.clean({'effects': [m]})[1]]
@@ -174,19 +196,29 @@ class Maker:
             job.cut = None
         job.go_on()
         rest = scene.found({'effects': baked, 'marks': [m for m, _ in pairs], 'masks': masks})
-        marks = rest.get('marks', [])
+        baked, marks = rest.get('effects', []), rest.get('marks', [])
         n = sum(m not in spares for m in marks)
-        title = self.title(draft, [m['name'] for m in marks[:n] if not m.get('off')])
-        now = scene.only(rest, range(n))
-        answer = wall.Answer(scene.page(title, now.get('effects', []), now.get('masks', '')), own=True)
-        _, settings = check.check_text(answer)
+        title = self.title(draft, [m['name'] for m in marks[:n] if not m.get('off')] + [tr(things.NAMES[kind]) for kind, _ in plan.new])
+        now, left = scene.only(rest, range(n)), scene.only(rest, range(n, len(marks)))
+        saved = self.library.new(title, wall.new_number(), picture, description=' '.join(what.split()), source=draft.source)
         from PIL import Image
-        saved = self.library.new(title, wall.new_number(), picture, description=' '.join(what.split()))
         with Image.open(picture) as cover:
-            saved.add(answer.html, settings.items, cover, True, markup={'title': title, 'effects': marks[:n]},
-                      spares=scene.only(rest, range(n, len(marks))), looked=True, raw=True)
+            effects, own, masks = now.get('effects', []), now.get('marks', []), now.get('masks', '')
+            for kind, text in plan.new:                # чего на картинке не было: место берём у того, что на ней нашлось
+                e = things.make(kind, text, {x['name'] for x in baked})
+                effects, own, masks = scene.plant([(e, things.where(kind, text, [*effects, *left.get('effects', [])]))], effects, own, masks, cover.size,
+                                                  (left.get('effects', []), left.get('marks', []), left.get('masks', '')))
+            mute = [f'fx{i}' for i, e in enumerate(effects, 1) if e['name'] in plan.refused]
+            for e in (*effects, *own):
+                if e['name'] in plan.refused:          # не «не уверена», а выключено по просьбе, как галочкой
+                    e.pop('off', None)
+            answer = wall.Answer(scene.page(title, effects, masks), own=True)
+            _, settings = check.check_text(answer)
+            saved.add(answer.html, settings.items, cover, True, markup={'title': title, 'effects': own}, spares=left, looked=True, raw=True)
+        for name in mute:
+            saved.put(name, 0)
         shutil.rmtree(draft.folder, ignore_errors=True)
-        return saved, {'left': what if more and draft.own else ''}
+        return saved, {'left': what if plan.more and draft.own else '', 'doubt': plan.doubt[:1]}
 
     @staticmethod
     def title(draft, names):
@@ -246,7 +278,7 @@ class Maker:
         def first(number, new):
             return prompts.markup(what, number), grid
         made = self.good_markup(job, talk, talk.get(job, first, scene.find), first, picture)
-        saved = self.keep(talk, made, what, picture)
+        saved = self.keep(talk, made, what, picture, draft.source)
         shutil.rmtree(draft.folder, ignore_errors=True)
         return saved
 
@@ -272,7 +304,7 @@ class Maker:
             if got.picture:                            # для такой правки чат перерисовал саму картинку: это уже новые обои
                 before = saved.description.strip()
                 before += '' if not before or before[-1] in '.!?' else '.'
-                return self.drawn(talk, got.picture, f'{before} {what}'.strip())
+                return self.drawn(talk, got.picture, f'{before} {what}'.strip(), saved.source)
             self.plan(job, 'copy', 'fit', 'try', 'show')
             made = self.good_markup(job, talk, got, ask, saved.background, find)
             grid.unlink(missing_ok=True)
@@ -352,16 +384,16 @@ class Maker:
 
     # --- на диск ---
 
-    def drawn(self, talk, picture, what):
-        """Чат нарисовал картинку: лист 2."""
-        draft = Draft(False, self.sketch('chat'), what)
+    def drawn(self, talk, picture, what, source=None):
+        """Чат нарисовал картинку: лист 2. source: он перерисовал чужую, автора помним и дальше."""
+        draft = Draft(False, self.sketch('chat'), what, source=source or {})
         draft.add(picture)
         talk.about = draft.folder
         return draft
 
-    def keep(self, talk, made, what, picture=None):
+    def keep(self, talk, made, what, picture=None, source=None):
         title = made.settings.title or what[:40] or tr('Живые обои')
-        saved = self.library.new(title, made.number, picture, description=' '.join(what.split()))
+        saved = self.library.new(title, made.number, picture, description=' '.join(what.split()), source=source or {})
         saved.add(made.html, made.settings.items, made.cover, made.markup is not None, markup=made.markup, about=made.settings.about)
         talk.about = saved.id
         self.remember(saved, talk)

@@ -12,7 +12,12 @@ Wallpaper or Wallpaper Engine. No API keys, no code. Free and open source.
 
 **From a picture, offline.** Drop it into the window. Animated Wall finds the sky, the water, the stars, the fire, the
 candles, the lamps and the moon by itself and shows the picture alive about ten seconds later. Turn off what you do not need,
-add rain, snow, stars or fog with one press. No chat, no account, and the picture never leaves your computer.
+add rain, snow, stars or fog with one press. Or ask in your own words: “falling petals”, “a flock of birds far away”, “northern
+lights”, “slower”. No chat, no account, and the picture never leaves your computer.
+
+**From a ready picture.** Do not have one? Press “Find a picture” and search Wikimedia Commons, Openverse and three museums. Such
+pictures may be changed and shared. Animated Wall writes down the author and the license, and they go to the Steam Workshop
+together with the wallpaper.
 
 **A drawn character comes alive too.** They breathe, blink and look after your mouse, and the wind moves their hair and clothes.
 The program finds the eyes and the hair by itself, and every movement has its own slider. A large face that looks at you works
@@ -31,7 +36,8 @@ Then move the sliders until you like it, or ask for a change in your own words. 
 Lively, to Wallpaper Engine or to both at once.
 
 A picture does not become a video. Animated Wall only moves the places that would move in real life. The picture stays as it
-was, and the computer hardly notices the wallpaper. If the program misses something, the chat can show it the place.
+was, and the computer hardly notices the wallpaper. If the program misses something, the chat can show it the place. The chat is
+also the one to ask about animals and vehicles.
 
 ![The first page: what to make, and the wallpapers made before](docs/pictures/start-en.jpg)
 
@@ -51,7 +57,9 @@ description you also need an account in one of the chats.
 - The code of a wallpaper comes from a chat, so Animated Wall treats it as a stranger's. It is checked first, then runs in a
   closed frame without access to the network, to your files or to the program. The same lock goes with it to Lively and
   Wallpaper Engine.
-- Your own picture is looked at on your computer. A chat gets it only if you ask the chat about it yourself.
+- Your own picture is looked at on your computer. A chat gets it only if you ask the chat about it yourself. Wishes in words are
+  understood on your computer too, without the internet.
+- The program itself goes to the internet only from the “Find a picture” sheet: it sends the words you search for and gets pictures.
 - Animated Wall sends nothing to its author: no statistics, no descriptions, no pictures. If something breaks, the details
   are in `log.txt` on your own computer.
 - It looks at the clipboard and at the Downloads folder only while it waits for an answer, and takes only its own.

@@ -9,6 +9,7 @@ import math
 import re
 from pathlib import Path
 
+from . import things
 from .lang import tr
 from .wall import line
 
@@ -24,10 +25,12 @@ KINDS = {
     'snow': ('Снег', ''), 'fire': ('Огонь', 'area'), 'light': ('Свет', 'at'), 'smoke': ('Пар', 'at'),
     'fog': ('Туман', 'area'), 'sway': ('Ветки', 'area'), 'rays': ('Лучи', 'area'), 'lightning': ('Молнии', 'area'),
     'glow': ('Огоньки', 'area'), 'twinkle': ('Огни', 'area'),
-    'breath': ('Дыхание', ''), 'gaze': ('Взгляд за мышкой', ''), 'blink': ('Моргание', '')}
+    'breath': ('Дыхание', ''), 'gaze': ('Взгляд за мышкой', ''), 'blink': ('Моргание', ''),
+    **{kind: (name, 'area' if kind in things.SKY else '') for kind, name in things.NAMES.items()}}
 WORN = ('hair', 'cloth')                               # sway с таким kind: волосы и одежда человека
 WORDS = {'kind': ('candle', 'lamp', 'moon', 'sun', 'fireflies', 'dust', *WORN), 'anchor': ('top', 'bottom', 'left', 'right')}
-NUMBERS = {'waves': (0, 1), 'speed': (0.2, 3), 'slant': (-0.6, 0.6), 'wind': (-1, 1), 'strength': (0.2, 2)}
+NUMBERS = {'waves': (0, 1), 'speed': (0.2, 3), 'slant': (-0.6, 0.6), 'wind': (-1, 1), 'strength': (0.2, 2),
+           'amount': (0.2, 2.4), 'scale': (0.4, 2.5)}
 
 
 # --- картинка с сеткой: по ней чат называет места точнее ---
@@ -365,17 +368,24 @@ def read(html):
     return about['title'], scene['effects'], scene['masks']
 
 
+def rows(masks, count):
+    """Полоса масок по одной: картинка на каждое движение."""
+    from PIL import Image
+    if not count:
+        return []
+    with Image.open(io.BytesIO(base64.b64decode(masks.split(',', 1)[1]))) as image:
+        image = image.convert('RGB')
+    high = image.height // count
+    return [image.crop((0, n * high, image.width, (n + 1) * high)) for n in range(count)]
+
+
 def strip(*parts):
     """Полоса масок из строк других полос, строка на движение. parts: (полоса, сколько в ней движений, какие взять)."""
+    return glue([found[n] for masks, count, take in parts if (found := rows(masks, count)) for n in take])
+
+
+def glue(rows):
     from PIL import Image
-    rows = []
-    for masks, count, take in parts:
-        if not count:
-            continue
-        with Image.open(io.BytesIO(base64.b64decode(masks.split(',', 1)[1]))) as image:
-            image = image.convert('RGB')
-        high = image.height // count
-        rows += [image.crop((0, n * high, image.width, (n + 1) * high)) for n in take]
     out = Image.new('RGB', (rows[0].width, sum(r.height for r in rows)))
     for n, row in enumerate(rows):
         out.paste(row, (0, n * row.height))
@@ -389,6 +399,41 @@ def only(spares, take):
     take = list(take)
     return {'effects': [spares['effects'][i] for i in take], 'marks': [spares['marks'][i] for i in take],
             'masks': strip((spares['masks'], len(spares['effects']), take))} if take else {}
+
+
+def whole(row, effects):
+    """Маска неба без дыр: луну из неё вырезали, чтобы её не уносило вместе с облаками, а птицы пролетают и перед ней."""
+    from PIL import Image, ImageChops, ImageDraw
+    w, h = row.size
+    for e in effects:
+        if e['type'] == 'light' and e.get('kind') in ('moon', 'sun') and e.get('at'):
+            x, y, r = e['at'][0] * w, e['at'][1] * h, e.get('size', 0.05) * h * 1.3
+            around = [row.getpixel((round(x + dx * r * 1.6), round(y + dy * r * 1.6)))[0] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (.7, .7), (-.7, .7), (.7, -.7), (-.7, -.7))
+                      if 0 <= round(x + dx * r * 1.6) < w and 0 <= round(y + dy * r * 1.6) < h]
+            if around and min(around) > 180:           # луна за горой: дорисовали бы и гору, поэтому оставляем как есть
+                disc = Image.new('RGB', row.size)
+                ImageDraw.Draw(disc).ellipse((x - r, y - r, x + r, y + r), fill=(255, 255, 255))
+                row = ImageChops.lighter(row, disc)
+    return row
+
+
+def plant(new, effects, marks, masks, size, spares=()):
+    """Добавить вещи, которых на картинке не было. new: [(вещь, номер места или None)], номер в effects и сразу за ними в
+    spares: (движения, разметка, маски). size: ширина и высота картинки. Возвращает (движения, разметка, маски)."""
+    from PIL import Image
+    more, more_marks, more_masks = spares or ([], [], '')
+    mine, all_effects, all_marks = rows(masks, len(effects)), [*effects, *more], [*marks, *more_marks]
+    known = [*mine, *rows(more_masks, len(more))]
+    width = known[0].width if known else 640
+    high = known[0].height if known else round(640 * size[1] / size[0])
+    effects, marks = list(effects), list(marks)
+    for e, i in new:
+        mine.append(Image.new('RGB', (width, high), (255, 255, 255)) if i is None else whole(known[i], all_effects))
+        if e['type'] == 'spark' and i is None:
+            e = e | things.fire(all_effects)
+        effects.append(e | ({'box': all_effects[i]['box']} if i is not None and all_effects[i].get('box') else {}))
+        marks.append(e | ({'at': [100 * v for v in e['at']]} if 'at' in e else {}) | {k: v for k, v in (all_marks[i] if i is not None else {}).items() if k in ('area', 'except')})
+    return effects, marks, glue(mine)
 
 
 def fresh(html):

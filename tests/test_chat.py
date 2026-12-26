@@ -284,10 +284,13 @@ class Together(Play):
         out = self.play('own')
         self.assertEqual((out['choose']['next'], out['choose']['hint']), ('Выбрать картинку', 'Выбери картинку. Она оживёт сама, прямо на этом компьютере.'))
         self.assertEqual(out['choose']['chat'], 'Без интернета')
-        self.assertEqual((out['own']['body'], out['own']['title'], out['own']['spares'], out['own']['mark']),
-                         ('tune', 'моя картинка', ['Снег'], 'Нашла не всё? Спросить у чата'))
+        self.assertEqual((out['own']['body'], out['own']['title'], out['own']['spares'][0], out['own']['mark']),
+                         ('tune', 'моя картинка', 'Снег', 'Нашла не всё? Спросить у чата'))
+        self.assertTrue('Лепестки' in out['own']['spares'] and 'Птицы' not in out['own']['spares'])              # неба здесь нет, и летать птицам негде
         self.assertEqual(out['own']['hint'], 'Сама не нашла, что здесь двигать. Нажми «Добавить» или спроси у чата.')
-        self.assertEqual((out['own_living']['hint'], out['own_marked']), (READY, [True, ['Скорость', 'Вода', 'Снег', 'Сочность', 'Под музыку'], [], 2]))
+        asked, rows, spares, versions = out['own_marked']
+        self.assertEqual((out['own_living']['hint'], asked, rows, versions), (READY, True, ['Скорость', 'Вода', 'Снег', 'Сочность', 'Под музыку'], 2))
+        self.assertNotIn('Снег', spares)                                               # он уже идёт
         self.assertEqual((out['sheet3']['chip'], out['sheet3']['hint']),
                          ('моя картинка.jpg', 'Сама эту картинку оживить не смогла. Напиши, что должно двигаться, и я покажу её чату.'))
         self.assertEqual((out['blind']['hint'], out['blind_asked'], out['drafts']), (READY, [False, True, True], []))
@@ -312,8 +315,8 @@ class Together(Play):
         self.assertEqual((out['off'][0], out['off'][1].get('fx2')), (['Луна', False, '0%'], 0))
         self.assertEqual((out['on'][0], out['on'][1].get('fx2', 1)), (['Луна', True, '100%'], 1))
         rows, spares, versions, wish = out['added']
-        self.assertEqual(out['spares'], ['Дождь', 'Туман', 'Светлячки'])
-        self.assertEqual((rows, spares, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман')]], ['Дождь', 'Светлячки'], 1))
+        self.assertEqual((out['spares'][:3], out['spares'][-1]), (['Дождь', 'Туман', 'Светлячки'], 'Звездопад'))
+        self.assertEqual((rows, spares, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман')]], [s for s in out['spares'] if s != 'Туман'], 1))
         self.assertEqual(wish, 'Пусть идёт снег, а кот спит')                          # добавила туман, а непрошенное слово не стёрла
         self.assertEqual((out['sent'], out['library']), ([True, False, 0], ['preview.jpg', True]))          # картинка в обеих программах нынешняя
         self.assertEqual(out['edited']['hint'], READY)
@@ -336,7 +339,7 @@ class Together(Play):
         made = out['made']
         self.assertEqual((made['chat'], made['versions'], made['wipe']), ('Без интернета', [[1, '', True]], False))
         self.assertEqual((out['unknown']['versions'], out['unknown']['wish']), (made['versions'], 'пусть кот бежит'))             # не поняла: ничего не трогаем
-        self.assertIn('понимаю только простое', out['unknown']['hint'])
+        self.assertIn('Такого сама не умею', out['unknown']['hint'])
         slow, fog = out['slower'], out['fog']
         self.assertEqual((slow['rows']['Скорость'], slow['rows']['Снег'], slow['wish'], slow['hint']), (0.7, 0.7, '', 'Готово. Прежняя версия осталась рядом.'))
         self.assertEqual((fog['rows']['Туман'], fog['rows']['Снег'], fog['hint']), (1, 0.7, 'Сделала, что поняла. Остальное умеет только чат: выбери его вверху.'))

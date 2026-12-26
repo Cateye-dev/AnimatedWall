@@ -18,6 +18,43 @@ PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></
 i.onload = function () { %s.then(function (r) { window.done = { found: r }; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = '/background.jpg';</script>'''
 
 
+PEOPLE = ('people.js', 'parts.onnx', 'points.onnx')
+
+
+def files(*skip):
+    return {f'/{path.name}': (KINDS[path.suffix], path.read_bytes()) for path in (HERE / 'look.js', HERE / 'people.js', *MODEL.iterdir())
+            if path.suffix in KINDS and path.name not in skip}
+
+
+class Glance:
+    """Взглянуть на много маленьких картинок подряд: что на них оживёт. Модель загружаем один раз, поэтому это вдвое быстрее, чем see().
+    Людей здесь не ищем: на карточке глаз не разглядеть, а две их сети работают дольше всего остального."""
+    PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/look.js"></script>
+<script>function glance(src) { window.done = window.failed = null; var i = new Image(); i.onerror = function () { window.failed = 'картинка не открылась'; };
+i.onload = function () { awLook(i, { scene: '/model.onnx' }, true).then(function (r) { window.done = r; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = src; }</script>'''
+
+    def __init__(self, browser):
+        self.count = 0
+        self.page = cdp.Page(browser, files(*PEOPLE) | {'/index.html': ('text/html; charset=utf-8', self.PAGE.encode('utf-8'))}, 640, 360)
+        self.page.open(timeout=WAIT)
+
+    def __call__(self, jpeg, going=lambda: True):
+        """Виды движения, в которых модель уверена: {'water', 'clouds'}. None: смотреть уже не нужно."""
+        page = self.page
+        self.count += 1
+        name = f'/{self.count}.jpg'
+        page.files[name] = ('image/jpeg', jpeg)
+        page.js(f"glance('{name}')", WAIT)
+        page.pump(WAIT, lambda: not going() or page.errors or page.js('!!(window.done || window.failed)', WAIT))
+        del page.files[name]
+        if not going():
+            return None
+        trouble = page.errors[0]['text'] if page.errors else page.js('window.failed')
+        if trouble:
+            raise cdp.CdpError(trouble)
+        return {e['type'] for e in page.js('window.done.effects') if not e.get('off')}
+
+
 def see(browser, background):
     """Что нашлось на картинке. effects: разметка, как от чата, у места, в котором модель не уверена, стоит off. spares:
     чего на картинке нет, но можно добавить. who: люди на ней, для scene.fit(). seen и ms: доли, уверенность и время, для
@@ -38,10 +75,8 @@ def people(browser, background, hints=()):
 
 
 def ask(browser, background, call):
-    files = {f'/{path.name}': (KINDS[path.suffix], path.read_bytes()) for path in (HERE / 'look.js', HERE / 'people.js', *MODEL.iterdir()) if path.suffix in KINDS}
-    files['/background.jpg'] = ('image/jpeg', Path(background).read_bytes())
-    files['/index.html'] = ('text/html; charset=utf-8', (PAGE % call).encode('utf-8'))
-    page = cdp.Page(browser, files, 640, 360, alone=True)
+    own = {'/background.jpg': ('image/jpeg', Path(background).read_bytes()), '/index.html': ('text/html; charset=utf-8', (PAGE % call).encode('utf-8'))}
+    page = cdp.Page(browser, files() | own, 640, 360, alone=True)
     try:
         page.open(timeout=WAIT)
         page.pump(WAIT, lambda: page.errors or page.js('!!(window.done || window.failed)', WAIT))

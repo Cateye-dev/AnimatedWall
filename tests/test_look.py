@@ -1,13 +1,14 @@
 """Программа сама видит, что на картинке движется, без чата и без сети. Окно с этим проверяет tests/chat_run.py, сценарий alive."""
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
 from PIL import Image, ImageDraw, ImageOps
 
-from animated_wall import browser, cdp, check, look, scene, wall, wishes
+from animated_wall import browser, cdp, check, gallery, look, scene, wall, wishes
 from animated_wall.library import Version
 from animated_wall.library import Library
 from tests.test_scene import flash, share
@@ -23,9 +24,9 @@ class Wishes(unittest.TestCase):
 
     def granted(self, text):
         """(что двигаем, что выключили, спросить ли ещё и чат)"""
-        effects, spares, more = wishes.grant(text, [SKY, SEA, LAMP], SPARES)
-        self.assertEqual(len(effects) + len(spares), 3 + len(SPARES))                  # ничего не пропало
-        return [e['name'] for e in effects if not e.get('off')], [e['name'] for e in effects if e.get('off')], more
+        plan = wishes.grant(text, [SKY, SEA, LAMP], SPARES)
+        self.assertEqual(len(plan.effects) + len(plan.spares), 3 + len(SPARES))        # ничего не пропало
+        return [e['name'] for e in plan.effects if not e.get('off')], [e['name'] for e in plan.effects if e.get('off')], plan.more
 
     def test_what_we_can_do_ourselves(self):
         for text, on, off in (('', ['Небо', 'Лампа'], ['Море']),
@@ -43,8 +44,8 @@ class Wishes(unittest.TestCase):
             self.assertEqual((on, more), (['Небо', 'Лампа', *extra], True), text)
 
     def test_no_more_places_than_the_engine_has(self):
-        effects, spares, _ = wishes.grant('снег и дождь', [LAMP] * scene.MAX_EFFECTS, SPARES, scene.MAX_EFFECTS)
-        self.assertEqual((len(effects), len(spares)), (scene.MAX_EFFECTS, len(SPARES)))
+        plan = wishes.grant('снег и дождь', [LAMP] * scene.MAX_EFFECTS, SPARES, scene.MAX_EFFECTS)
+        self.assertEqual((len(plan.effects), len(plan.spares), plan.more), (scene.MAX_EFFECTS, len(SPARES), True))
 
 
 class Change(unittest.TestCase):
@@ -57,8 +58,8 @@ class Change(unittest.TestCase):
         version = Version(1, own=True, settings=settings, values={'fx1': snow})
         saved = SimpleNamespace(version=lambda: version, effects=lambda: [{'type': 'snow', 'name': 'Снег'}, {'type': 'water', 'name': 'Вода'}],
                                 spares=lambda: {'effects': [{'type': 'rain', 'name': 'Дождь'}, {'type': 'fog', 'name': 'Туман'}]})
-        steps, more = wishes.change(text, saved)
-        return [step[1:] for step in steps], more
+        plan = wishes.change(text, saved)
+        return [step[1:] for step in plan.steps], plan.more
 
     def test_simple_words(self):
         for text, steps in (('добавь туман', [('Туман',)]), ('снега побольше и воду помедленнее', [('fx1', 1.4), ('speed', 0.7)]), ('убери снег', [('fx1', 0)]),
@@ -149,6 +150,26 @@ class Looking(unittest.TestCase):
             ImageDraw.Draw(where).polygon([(x / 100 * where.width, y / 100 * where.height) for x, y in shape], fill=255)
         self.assertGreater(share(where, self.line), 0.9)
         self.assertLess(sum(where.histogram()[128:]), 0.05 * where.width * where.height)
+
+    def test_small_copies_one_after_another(self):
+        """Значки на листе «Взять готовую»: модель загружаем один раз, а лист закрыли, и она ушла из памяти."""
+        news = []
+        shop = gallery.Gallery(lambda name, value: news.append(value))
+        for key, path in (('1', LAKE), ('2', self.home / 'grey.jpg')):
+            with Image.open(path) as image:
+                image.thumbnail(gallery.PREVIEW)
+                image.convert('RGB').save(self.home / 'small.jpg')
+            shop.shots[key] = (self.home / 'small.jpg').read_bytes()
+        shop.eyes.watch(['1', '2', 'нет такой'])
+        worker, end = shop.eyes.thread, time.monotonic() + 60
+        while len(news) < 2 and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(news, [{'key': '1', 'kinds': ['sky', 'water']}, {'key': '2', 'kinds': []}])
+        shop.eyes.watch([])
+        worker.join(20)
+        self.assertFalse(worker.is_alive())
+        self.assertIsNone(shop.eyes.thread)
+        shop.pool.shutdown()
 
     def test_an_orange_cat_is_not_a_candle(self):
         """Оба яркие и жёлтые, но светит только огонёк."""

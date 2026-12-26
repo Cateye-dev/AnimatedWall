@@ -68,6 +68,17 @@
     return 'float plume' + e.i + '(vec2 u) { vec2 q = (u - ' + v2(e.at[0], e.at[1]) + ') * vec2(A, 1.) / ' + f(e.size) + '; q.y = -q.y; float x = q.x / (.22 + .4 * max(q.y, 0.)); return smoothstep(.02, .3, q.y) * smoothstep(1.4, .8, q.y) * exp(-x * x); }\n';
   }
 
+  // ---- вещи, которых на картинке не было: лепестки, листья, птицы, пузыри. own: свои цвета, big: крупность, sway: как сильно
+  // качается, glow: светится ли сама, way: куда летит, если человек не сказал, some: сколько их обычно, far: насколько мелкие самые
+  // дальние. Просьба меняет color, amount, scale, speed и dir ----
+  var DOWN = [0.18, 1], UP = [0.08, -1], AROUND = [0.12, 0.05], THINGS = {
+    petal: { own: ['#FFD3DF', '#F59DB8'], big: 0.85, sway: 6, way: DOWN }, leaf: { own: ['#E08A2C', '#B5401F'], big: 1.1, sway: 8, way: DOWN },
+    feather: { own: ['#FFFFFF', '#E6ECF5'], big: 1.25, sway: 9, way: DOWN }, confetti: { own: ['#FFFFFF', '#FFFFFF'], big: 0.55, sway: 7, way: DOWN, some: 1.4 },
+    heart: { own: ['#FF4D6D', '#FF8FA3'], big: 0.8, sway: 5, way: UP }, bubble: { own: ['#FFFFFF', '#FFFFFF'], big: 1.1, sway: 6, way: UP },
+    spark: { own: ['#FFB24D', '#FF7A2C'], big: 0.34, sway: 7, glow: 8, way: UP, some: 1.6 }, dust: { own: ['#FFF1D6', '#FFFFFF'], big: 0.28, sway: 6, glow: 2, way: AROUND },
+    star: { own: ['#FFF6D8', '#CFE4FF'], big: 0.6, sway: 3, glow: 5, way: AROUND }, butterfly: { own: ['#FFB347', '#5BB8FF'], big: 0.9, sway: 9, way: AROUND, some: 0.45, far: 0.8 },
+    bird: { own: ['#E8EEF5', '#FFFFFF'], big: 1.5, sway: 2, way: [1, -0.04], far: 0.6 }
+  };
   // ---- живой человек: дышит, поворачивает голову, смотрит за мышкой и моргает ----
   // Место каждой точки лица считаем в его собственных осях: начало в середине головы, x вдоль глаз, единица примерно от бровей до подбородка. Поэтому наклон головы и её размер ничего не меняют
   function axes(h) { var a = h.turn || 0, c = Math.cos(a), n = Math.sin(a); return { m: 'mat2(' + [c, -n, n, c].map(f).join(', ') + ')', at: v2(h.at[0] * A, h.at[1]), u: f(h.size) }; }
@@ -98,7 +109,7 @@
   }
 
   // ---- эффекты: кусок шейдера на каждый. m маска, k сила, uv место на картинке, p то же без искажения пропорций ----
-  var INSIDE = ['water', 'clouds', 'fog', 'rays', 'stars', 'twinkle', 'rain', 'snow', 'glow'];      // вне своей области не считаются совсем
+  var INSIDE = ['water', 'clouds', 'fog', 'rays', 'stars', 'twinkle', 'rain', 'snow', 'glow', 'aurora', 'rainbow', 'meteors'].concat(Object.keys(THINGS));      // вне своей области не считаются совсем
   var MOVE = {                                               // меняют, откуда берётся точка картинки
     breath: function (e) {                                   // куда всё сдвинуто на полном вдохе, посчитано заранее. Двое дышат не в такт
       return 'vec4 b = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.fill) + '), 0.) * 255. / 127. - 1.; d += (b.rg * breath.x + b.ba * breath.y) * ' + v2(e.much / A, e.much) + ' * k;';
@@ -114,6 +125,24 @@
     }
   };
   var DRAW = {
+    aurora: function (e) {                                   // занавеси света: внизу ярче, кверху гаснут, медленно колышутся
+      var c = e.color ? ['pow(' + v3(e.color) + ', vec3(2.2))', 'mix(pow(' + v3(e.color) + ', vec3(2.2)), vec3(.54, .42, 1.), .45)'] : [v3('#4DFFB0'), v3('#8A6BFF')], b = e.b;      // светлый цвет в сиянии стал бы белым
+      return '{ vec3 sum = vec3(0.); float H = ' + f(Math.max(b[3] - b[1], 0.1)) + ', y = (uv.y - ' + f(b[1]) + ') / H; for (int i = 0; i < 4; i++) { float fi = float(i), x = p.x * (1.1 + fi * .23) + fi * 3.7; x += (fbm(vec2(x * 1.3 + T * .021, T * .03 + fi * 5.)) - .5) * 1.5;' +
+        'float base = .62 + .2 * sin(x * 2.1 + T * .07 + fi * 2.) + .3 * (fbm(vec2(x * 1.7, T * .035 + fi * 9.)) - .5) - fi * .07, up = base - y; float ray = .5 + .5 * n1(vec2(x * 17. + T * .11, fi * 7. + y * .7)) + .35 * (n1(vec2(x * 46. - T * .16, fi * 3.)) - .5);' +
+        'float a = smoothstep(-.05, .035, up) * exp(-max(up, 0.) * (3.1 + 1.4 * n1(vec2(x * 3., fi)))) * ray * smoothstep(.22, .62, fbm(vec2(x * .9 - T * .024, fi * 4. + T * .018)));' +
+        'sum += mix(' + c[0] + ', ' + c[1] + ', smoothstep(.04, .62, up)) * a * (.95 - fi * .13); } sum *= m * k * (.8 + beat * .5); c += sum * (1. - c * .75); live = max(live, min(lum(sum) * 6., 1.)); }';
+    },
+    rainbow: function (e) {
+      var b = e.b, w = b[2] - b[0], y = b[3] + 0.16;         // середина дуги под самым краем неба
+      return '{ vec2 q = (uv - ' + v2(b[0] + w * 0.5, y) + ') * vec2(A, 1.); float r = length(q), x = (r - ' + f(y - b[1] - Math.max(0.1, (b[3] - b[1]) * 0.28)) + ') / .062; vec3 s = clamp(vec3(1.5 - abs(x * 3.2 - 2.55), 1.35 - abs(x * 3.2 - 1.55), 1.35 - abs(x * 3.2 - .55)), 0., 1.) * smoothstep(-.12, .12, x) * smoothstep(1.12, .88, x);' +
+        'float a = (.62 + .38 * fbm(p * 2. + T * .04)) * (.85 + .15 * sin(T * .35)) * smoothstep(1., .45, abs(q.x) / ' + f(w * 0.95) + '); a *= m * min(k, 1.6); c = mix(c, c * .62, min(max(s.r, max(s.g, s.b)) * a * .5, 1.)) + s * a * .42 * (1.1 - c * .75); live = max(live, lum(s) * a); }';      // на светлом небе один свет не виден, поэтому небо под дугой чуть темнее
+    },
+    meteors: function (e) {                                  // метеоритный дождь: летят из одной стороны, каждый в своё время
+      var b = e.b, n = 3 + Math.round(4.5 * Math.min(e.amount || 1, 2));
+      return '{ for (int i = 0; i < ' + n + '; i++) { float fi = float(i), per = 2.6 + 3.1 * h4(vec2(fi, 5.)).x, ph = T / per + fi * .37, n = floor(ph); vec4 h = h4(vec2(n * 3. + fi * 11., 77.)); float t = fract(ph) * per / (.55 + .5 * h.w); if (t < 1.) {' +
+        'vec2 st = vec2(mix(' + f(b[0]) + ', ' + f(b[2]) + ', h.x) * A, mix(' + f(b[1]) + ', ' + f(b[3]) + ', h.y * .55)), dir = normalize(vec2(' + (e.dir && e.dir[0] < 0 ? '-' : '') + '(.62 + (h.x - .5) * .25), .52 + .2 * h.y)); vec2 r = p - st - dir * t * .34; float al = -dot(r, dir), al0 = max(al, 0.), ac = abs(r.x * dir.y - r.y * dir.x), br = sin(t * 3.14) * (.55 + .75 * h.z);' +
+        'float tail = step(0., al) * exp(-al0 * 9.) * exp(-ac * ac * 900000. / (1. + al0 * 9.)), head = exp(-dot(r, r) * 90000.); vec3 s = (vec3(.78, .9, 1.) * tail + vec3(1.) * head * 1.3) * br * k * m; c += s * (1. - c * .5); live = max(live, lum(s)); } } }';
+    },
     water: function (e) {                                    // у горизонта рябь мельче, ближе крупнее; блики те, что на картинке
       var w = e.waves === undefined ? 0.2 : e.waves, dir = e.dir || [0.3, 0.8];
       return 'float t = clamp((uv.y - ' + f(e.b[1]) + ') / ' + f(Math.max(e.b[3] - e.b[1], 0.02)) + ', 0., 1.), z = 1. / (t + .14);' +
@@ -223,6 +252,37 @@
         'vec3 col = mix(vec3(1.), normalize(wide(uv) + .05) * 1.7, .35) * (.5 + 1.2 * lum(wide(uv))); a = clamp(a * k, 0., 1.) * m; c = mix(c, min(col + .1, 1.), a); live = max(live, a); }';
     }
   };
+  // Как выглядит одна вещь. t: точка внутри неё, от -1 до 1. h: её случайные числа. a: сколько её здесь, l: свет и тень, tint: свой оттенок
+  var FORM = {
+    petal: 'float w = .62 * sqrt(max(1. - t.y * t.y, 0.)) * (1. - .32 * t.y), n = smoothstep(.0, .22, t.y - .62 + abs(t.x) * -1.1 + .16); a = smoothstep(w, w - .16, abs(t.x)) * step(abs(t.y), 1.) * (1. - n * step(.55, t.y)); l = .82 + .22 * t.y + .1 * smoothstep(.1, .0, abs(t.x));',
+    leaf: 'float w = .46 * pow(max(1. - t.y * t.y, 0.), .8) * (1. + .3 * t.y); a = smoothstep(w, w - .1, abs(t.x)) * step(abs(t.y), 1.); a = max(a, smoothstep(.06, .02, abs(t.x)) * step(-1.35, t.y) * step(t.y, 0.)); l = (t.x > 0. ? 1. : .8) * (1. - .3 * smoothstep(.07, .0, abs(t.x))) * (.9 + .2 * n1(t * 4. + h.xy * 50.));',
+    feather: 'float w = .26 * pow(max(1. - t.y * t.y, 0.), .55); t.x += .18 * t.y * t.y; a = smoothstep(w, w - .14, abs(t.x)) * step(abs(t.y), 1.) * (.75 + .25 * sin(t.y * 34. + abs(t.x) * 22.)); l = 1. - .25 * smoothstep(.05, .0, abs(t.x));',
+    confetti: 'a = smoothstep(.62, .52, abs(t.x)) * smoothstep(.95, .85, abs(t.y)); l = .75 + .35 * abs(cos(T * 3. + h.y * 6.3));',
+    heart: 'vec2 q = vec2(abs(t.x), -t.y * .95 + .28); float d = q.y + q.x > 1. ? length(q - vec2(.25, .75)) - .3535 : min(length(q - vec2(0., 1.)), length(q - .5 * max(q.x + q.y, 0.))) * sign(q.x - q.y); a = smoothstep(.04, -.05, d); l = .85 + .3 * smoothstep(.45, .0, length(t - vec2(-.35, -.4)));',
+    butterfly: 'float fl = abs(cos(T * 5.5 + h.w * 20.)) * .85 + .15; vec2 q = vec2(abs(t.x) / fl, t.y); float u = length((q - vec2(.46, -.32)) * vec2(1.05, 1.25)) - .5, b = length((q - vec2(.34, .42)) * vec2(1.25, 1.2)) - .36; a = smoothstep(.05, -.05, min(u, b)); l = .55 + .6 * smoothstep(.05, -.3, min(u, b)); float bd = smoothstep(.09, .04, abs(t.x)) * smoothstep(.62, .5, abs(t.y)); a = max(a, bd); l *= 1. - .8 * bd;',
+    bird: 'float f = sin(T * 5. + h.w * 40. + sin(T * .7 + h.x * 9.) * 2.), x = abs(t.x), y = -t.y - (f * .5 + .12) * x * (1.5 - x) + .22 * x * x, th = .13 * (1. - x) + .012; a = smoothstep(th, th * .35, abs(y)) * step(x, 1.);',
+    bubble: 'float d = length(t); c = mix(c, c * .6, smoothstep(.74, .97, d) * smoothstep(1.05, .97, d) * min(k, 1.) * m * .6); a = smoothstep(1., .93, d) * (.07 + .75 * smoothstep(.62, 1., d) * smoothstep(1.02, .92, d)); float sp = smoothstep(.2, .02, length((t - vec2(-.42, -.48)) * mat2(.8, .6, -.6, .8) * vec2(1., 1.9))) + .5 * smoothstep(.14, .02, length(t - vec2(.45, .5))); a = max(a, sp * .95 * step(d, 1.)); l = 1.15 + .8 * sp; tint = .55 + .45 * cos(6.3 * (d * .9 + atan(t.y, t.x) * .16 + h.x) + vec3(0., 2.1, 4.2));',
+    star: 'float d = length(t); a = clamp(.016 / (abs(t.x * t.y) + .012) * smoothstep(1., .1, d) - .1, 0., 1.); a *= .55 + .45 * sin(T * (1.5 + h.x * 2.) + h.y * 6.3); l = 1.6;'
+  };
+  function shade(hex, by) { return '#' + [1, 3, 5].map(function (i) { var x = parseInt(hex.substr(i, 2), 16); x = Math.round(by > 0 ? x + (255 - x) * by : x * (1 + by)); return (x < 16 ? '0' : '') + x.toString(16); }).join(''); }
+  function thing(e) {                                        // шесть слоёв: дальние мелкие и частые, ближние крупные и редкие
+    var S = e.type, it = THINGS[S], bird = S === 'bird', glow = it.glow || 0, layers = it.far ? 3 : 6, way = it.way, some = Math.min((e.amount || 1) * (it.some || 1), 2.4), v = 0.09 * (e.speed || 1);
+    var c1 = v3(e.color || it.own[0]), c2 = v3(e.color ? shade(e.color, S === 'leaf' ? -0.25 : 0.3) : it.own[1]), turns = !(bird || glow || S === 'bubble'), flat = !turns || S === 'butterfly' || S === 'heart';
+    if (e.dir) { way = bird ? [e.dir[0] < 0 ? -1 : 1, -0.04] : [e.dir[0] + 0.18 * Math.abs(e.dir[1]), e.dir[1] + 0.12 * Math.abs(e.dir[0])]; }
+    return '{ vec3 amb = mix(vec3(lum(wide(uv))), wide(uv), .45) * 1.35 + .36; for (int i = 0; i < ' + layers + '; i++) { float fi = float(i) / ' + f(layers - 1) + ', near = ' + 'mix(' + f(it.far || 0.42) + ', ' + f(bird ? 1.35 : 1.55) + ', fi * fi)' + ', rad = ' + f(0.0158 * it.big * (e.scale || 1)) + ' * near' + (S === 'heart' ? ' * (1. + beat * .25)' : '') + ', z = ' + f(bird ? 0.075 : 0.088) + ' / ' + f(0.0158 * it.big * (e.scale || 1)) + ' / near;' +
+      'vec2 way = ' + v2(way[0] * v, way[1] * v) + ' * near, q = (p - way * T + vec2(sin(T * .31 + fi * 9.), cos(T * .27 + fi * 5.)) * ' + f(0.0016 * it.sway) + ') * z + vec2(float(i) * 7.31, float(i) * 3.77);' +
+      'vec4 h = h4(floor(q) + float(i) * 41.); if (h.z < ' + f(bird ? 0.1 + 0.175 * some : 0.04 + 0.25 * some) + ' * min(k, 2.) * mix(' + (it.far ? '.55' : '.3') + ', 1., fi)) { vec4 g = h4(floor(q) + float(i) * 41. + 97.);' +
+      'vec2 t = (fract(q) - .5 - (h.xy - .5) * .5 - vec2(sin(T * (.5 + g.x) + g.y * 6.3), cos(T * (.4 + g.y) + g.x * 6.3) * .5) * ' + f(0.017 * it.sway) + ') / z / (rad * (.7 + .6 * g.z));' +
+      (bird && way[0] < 0 ? 't.x = -t.x;' : '') + (turns ? 'float an = ' + (S === 'heart' || S === 'butterfly' ? '(g.w - .5) * 1.1 + sin(T * .8 + h.w * 9.) * .3' : 'g.w * 6.28 + T * (g.x - .5) * ' + f(0.45 * it.sway) + ' + sin(T * .9 + h.w * 9.) * .5') + '; t = mat2(cos(an), sin(an), -sin(an), cos(an)) * t;' : '') +
+      (flat ? '' : 'float tl = cos(T * (.5 + 1.1 * g.y) * ' + f(0.35 + 0.13 * it.sway) + ' + g.z * 6.3); t.x /= .22 + .78 * abs(tl);') +      // поворачивается к нам то плашмя, то ребром
+      'if (dot(t, t) < 2.2) { vec2 o = t; float a = 0., l = 1.; vec3 tint = vec3(1.); ' + (FORM[S] || 'float d = length(t); a = exp(-d * d * 7.) * smoothstep(1., .6, d);') + (flat ? '' : 'l *= tl > 0. ? 1. : .8;') +
+      'vec3 own = ' + (S === 'confetti' && !e.color ? '.58 + .42 * cos(6.3 * (h.w + vec3(0., .33, .67)))' : 'mix(' + c1 + ', ' + c2 + ', ' + (S === 'butterfly' ? 'step(.5, h.w)' : 'h.w') + ') * tint') + ';' +
+      'vec3 col = own * l * ' + (glow ? 'mix(min(amb, 1.1), vec3(1.25), ' + f(Math.min(glow / 6, 1)) + ') * (1. + beat * .5)' : bird ? '(.5 + .5 * amb)' : S === 'confetti' ? 'min(amb + .38, 1.15)' : 'min(amb, 1.1)') + ' * mix(.72, 1., fi);' +
+      'float on = min(k * 4., 1.) * m' + (S === 'spark' && e.at ? ' * smoothstep(.62, 0., length((p - ' + v2(e.at[0] * A, e.at[1]) + ') * vec2(1.25, .8)))' : '') + '; a *= on' + (bird ? ' * .85' : ' * mix(.75, 1., fi)') + ';' +      // искры держатся у огня
+      (glow > 5 ? 'c += col * a * (1. - c * .6);' : 'c = mix(c, col, min(a, 1.));') + (glow ? 'c += own * exp(-dot(o, o) * 1.4) * ' + f(glow * 0.035) + ' * on;' : '') + ' live = max(live, a); } } } }';
+  }
+  Object.keys(THINGS).forEach(function (S) { DRAW[S] = thing; });
+
   function wind(e) {                                         // волосы и одежда на человеке: волны бегут от корней к кончикам. В слое e.field: rg куда растут, b сколько от головы, a насколько свободны
     var cloth = e.kind === 'cloth';
     return 'vec4 g = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.field) + '), 0.); if (g.a > .004) { vec2 way = normalize(g.rg * 2. - 1. + 1e-4), across = vec2(-way.y, way.x); float x = g.b * 4., y = atan(way.x, way.y), gust = .55 + .75 * n1(vec2(T * .31, 3.));' +
@@ -388,7 +448,7 @@
     });
   }
   function program() {
-    var order = ['breath', 'gaze', 'blink', 'lightning', 'clouds', 'stars', 'twinkle', 'water', 'rays', 'sway', 'fire', 'fog', 'light', 'smoke', 'rain', 'glow', 'snow'], move = '', body = '', late = '', tools = '', look = eyes();
+    var order = ['breath', 'gaze', 'blink', 'lightning', 'clouds', 'rainbow', 'aurora', 'stars', 'meteors', 'twinkle', 'water', 'rays', 'sway', 'fire', 'fog', 'light', 'smoke', 'rain', 'glow', 'snow'].concat(Object.keys(THINGS)), move = '', body = '', late = '', tools = '', look = eyes();
     function place(e) { return e.type === 'rain' && e.glass ? 50 : order.indexOf(e.type) + (e.front ? 100 : 0); }      // сначала улица, потом мокрое стекло, потом комната
     FX.slice().sort(function (a, b) { return place(a) - place(b); }).forEach(function (e) {
       if (e.fill) { tools += own(e); }

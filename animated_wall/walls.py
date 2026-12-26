@@ -14,3 +14,5 @@ class Wall:
     genre: str = 'Unspecified'
     rating: str = 'Everyone'
     own: bool = False             # живая картинка на нашем движке: чужого кода в ней нет, клетка не нужна
+    author: str = ''              # чья картинка, если она из чужого собрания, и на каких условиях
+    licence: str = ''

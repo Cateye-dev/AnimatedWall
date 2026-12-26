@@ -67,6 +67,22 @@ lightning: lightning that is already in the picture. area: around it.
 glow: fireflies or dust in the air that are not in the picture. area; kind: fireflies or dust; color.
 twinkle: lights that are already in the picture: a distant city, a garland, windows. area.
 
+What is not in the picture but I may ask for. No area if it is all over the picture. Each can have color, amount from 0.3 to 2 (how many), scale from 0.5 to 2 (how big), speed from 0.3 to 2 and dir
+petal: petals.
+leaf: falling leaves.
+feather: feathers.
+confetti: confetti.
+heart: hearts.
+butterfly: butterflies.
+bubble: soap bubbles, or bubbles in water: then area is the water.
+star: glitter, magic dust.
+spark: sparks. at: where they fly from.
+dust: fluff, pollen.
+bird: a distant flock of birds. area: the sky.
+aurora: northern lights. area: the sky.
+rainbow: a rainbow. area: the sky.
+meteors: shooting stars. area: the sky.
+
 Rules
 1. area: a polygon [[x, y], ...], from 4 to 24 points exactly along the edge. Several separate places: a list of polygons.
 2. Outline everything that stands in front of the area (furniture, rocks, people, branches) in except, with the same kind of polygons.

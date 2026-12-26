@@ -24,7 +24,7 @@ BUILD, DIST = ROOT / 'build', ROOT / 'dist'
 SKIP = ['numpy', 'tkinter', 'PIL.ImageTk', 'PIL.ImageQt', 'PIL._avif', 'PIL.AvifImagePlugin', 'lxml', 'webview.platforms.android', 'webview.platforms.cocoa',
         'webview.platforms.gtk', 'webview.platforms.qt', 'webview.platforms.cef', 'webview.platforms.mshtml', 'unittest', 'pydoc', 'sqlite3', 'curses']
 EXTRA = ['webview/lib/pywebview-android.jar', 'webview/lib/WebBrowserInterop.x64.dll', 'webview/lib/WebBrowserInterop.x86.dll']      # для Android и старого движка
-LIBRARIES = ('pywebview', 'pythonnet', 'clr_loader', 'cffi', 'pycparser', 'pillow', 'bottle', 'proxy_tools', 'typing_extensions')
+LIBRARIES = ('pywebview', 'pythonnet', 'clr_loader', 'cffi', 'pycparser', 'pillow', 'bottle', 'proxy_tools', 'typing_extensions', 'truststore')
 ISCC = [Path(os.environ[v]) / name / 'ISCC.exe' for v in ('ProgramFiles(x86)', 'ProgramFiles') if v in os.environ for name in ('Inno Setup 6', 'Inno Setup 7')]
 
 ABOUT = '''VSVersionInfo(

@@ -134,12 +134,13 @@ def forget_old_profiles():
 class Browser:
     """Невидимый браузер. Использовать через with: в конце закрывается и стирает свой временный профиль."""
 
-    def __init__(self, exe):
+    def __init__(self, exe, quiet=False):
+        """quiet: работать, только когда процессор не нужен никому другому."""
         forget_old_profiles()
         self.dir = Path(tempfile.mkdtemp(prefix=PROFILE))
         self.proc = subprocess.Popen([exe, f'--user-data-dir={self.dir}', *ARGS], stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL, creationflags=0x08000000)       # без окна консоли
-        self.kill = Leash(self.proc).kill                    # закрыть сразу и целиком, можно из другого потока
+        self.kill = Leash(self.proc, quiet).kill             # закрыть сразу и целиком, можно из другого потока
         self.ws, self.last = None, 0
         try:
             port_file, end = self.dir / 'DevToolsActivePort', time.monotonic() + 60      # на слабом компьютере браузер стартует долго

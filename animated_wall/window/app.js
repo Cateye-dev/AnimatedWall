@@ -235,6 +235,8 @@ function knob(s) {
 
 function spares(wall) {                                // под просмотром: что ещё можно добавить
   $('spares').hidden = !wall.spares.length;
+  $('spares').lastElementChild.classList.toggle('many', wall.spares.length > 6);      // длинный список в три столбца
+  $('spares').lastElementChild.style.setProperty('--rows', Math.ceil(wall.spares.length / 3));
   $('spares').lastElementChild.replaceChildren(...wall.spares.map(name => {
     const button = make('button', { role: 'menuitem', textContent: name });
     button.onclick = async () => {
@@ -291,10 +293,11 @@ async function erase(what, which = null) {
 }
 
 function sheet(name, working = false) {
-  document.body.classList.remove('start', 'tune', 'draft', 'asks', 'export', 'first', 'post');
+  document.body.classList.remove('start', 'tune', 'draft', 'asks', 'export', 'first', 'post', 'find');
   document.body.classList.add(name);
   document.body.classList.toggle('work', working);
   for (const part of ['tools', 'tuning', 'export', 'strip', 'begin', 'change', 'chat']) { $(part).inert = working; }
+  choosing(false);
   if (working) { menu.open(false); }
   $('next').disabled = false;
   $('tip').hidden = $('undo').hidden = true;
@@ -322,12 +325,14 @@ function later() {                                     // настроек ещ�
 const failed = why => hint(words.trouble + why, true);
 function show(state) {
   now = state;
+  find.taken = false;
   if (state.done) {                                    // просьба выполнена: поле для следующей пустое
     $('wish').value = '';
     if (state.wall) { texts.chat = texts.own = ''; }
   }
-  if (state.wall) { tune(state.wall, state.soft); } else { start(state.tab); }
+  if (state.wall) { tune(state.wall, state.soft); } else if (state.at === 'find' && !state.done) { find.open(); } else { start(state.tab); }
   if (state.done && state.wall && state.wall.looked) { found(state.wall, state.left); }
+  if (state.wall && state.doubt) { unclear(state.doubt); }
   if (state.wall && state.at === 'export') { share.open(state.exported); }
   if (state.trouble) { failed(state.trouble); }
 }
@@ -344,7 +349,7 @@ function start(which) {                                // лист 1, а с ка
   $('screen').style.removeProperty('--glow');
   $('title').textContent = '';
   later();
-  for (const [id, way] of [['scratch', 'chat'], ['picture', 'web'], ['local', 'own']]) { $(id).setAttribute('aria-selected', tab === way); }
+  for (const [id, way] of [['scratch', 'chat'], ['picture', 'web'], ['local', 'own'], ['ready', 'find']]) { $(id).setAttribute('aria-selected', (find.taken ? 'find' : tab) === way); }
   $('what').value = texts[side()] = texts[side()] || (picked ? picked.what : '');
   $('what').placeholder = mine ? words.whatPicture : words.whatScratch;
   $('clip').hidden = !mine;                            // словами: картинка тут ни при чём
@@ -395,6 +400,18 @@ function found(wall, left) {
   hint(alive.length ? words.alive.replace('{list}', alive.join(', ')) + ' ' + (left ? words.aliveLeft : words.aliveOff) : spots.length ? words.doubt : words.nothing);
 }
 
+// Просьбу программа поняла неуверенно и предлагает похожее. Нажал, и оно уже на обоях. Не то: можно нажать на другое
+function unclear({ words: said, kinds }) {
+  hint(kinds.some(k => k.on) ? words.meant : words.unclear.replace('{what}', said.length > 40 ? said.slice(0, 40).trim() + '…' : said));
+  $('choice').replaceChildren(...kinds.map(k => {
+    const button = make('button', { className: 'plain', textContent: k.name });
+    button.setAttribute('aria-pressed', k.on);
+    button.onclick = () => ask('meant', k.id).then(state => { show({ ...state, soft: true, at: '' }); $('wish').value = ''; });
+    return button;
+  }));
+  $('choice').hidden = false;
+}
+
 function glow(wall) {                                  // свет обоев вокруг просмотра
   $('aura').style.backgroundImage = `url(${wall.aura})`;
   $('screen').style.setProperty('--glow', wall.glow);
@@ -415,6 +432,8 @@ function tune(wall, soft = false) {                    // лист 5
   $('knobs').className = '';
   $('knobs').replaceChildren(...wall.settings.map(knob));
   spares(wall);
+  $('origin').hidden = !wall.origin;
+  $('origin').textContent = $('origin').title = words.origin + wall.origin;
   $('mark').hidden = !wall.looked;
   $('mark').textContent = words.askChat;
   // Поля для чисел одной ширины: такой, чтобы влезло самое длинное число
@@ -465,8 +484,9 @@ const share = {
     const { places, on: here, choice } = this.found, chosen = this.chosen();
     $('places').className = places.length ? '' : 'none';
     $('places').replaceChildren(...places.map(p => this.row(p, here, choice && chosen.length > 1)), ...(places.length ? [] : this.offers()));
-    $('workshop').disabled = !places.some(p => p.id === 'engine');
-    $('workshop').title = $('workshop').disabled ? words.needsEngine : '';
+    $('workshop').disabled = !now.wall.free || !places.some(p => p.id === 'engine');
+    $('workshop').title = $('workshop').disabled && now.wall.free ? words.needsEngine : '';
+    $('rights').hidden = now.wall.free;                // картинка чужая, и всем её раздавать нельзя
     $('next').disabled = !chosen.length;
     this.say(chosen, places);
   },
@@ -555,6 +575,7 @@ function work({ steps, at, hint: name, more: why, question }) {        // лис
 function next() {                                      // главная кнопка: на каждом листе свой следующий шаг
   if (meet.page) { meet.next(); return; }
   if (on('post')) { post.go(); return; }
+  if (on('find')) { find.go(); return; }
   if (on('work')) { ask('again'); return; }
   if (now.wall) { if (on('export')) { share.go(); } else { share.open(); } return; }
   const what = $('what').value.trim();
@@ -575,20 +596,25 @@ $('picture').onclick = () => turn('web');
 $('local').onclick = () => turn('own');
 $('next').onclick = next;
 $('another').onclick = () => ask('another', $('what').value);
-$('back').onclick = () => { if (meet.page) { meet.back(); } else if (on('post')) { post.close(); } else if ($('choice').hidden) { share.close(); } else { choosing(false); share.draw(); } };
+$('back').onclick = () => { if (meet.page) { meet.back(); } else if (on('post')) { post.close(); } else if (on('find')) { find.close(); } else if ($('choice').hidden) { share.close(); } else { choosing(false); share.draw(); } };
 $('empty').onclick = $('clip').onclick = () => $('file').click();
 $('cover').onclick = () => { if (on('draft') && tab !== 'chat' && !on('work')) { $('file').click(); } };
 $('file').onchange = e => { give(e.target.files); e.target.value = ''; };
 $('what').oninput = () => { texts[side()] = $('what').value; if (on('first')) { tell(); } };
 $('mark').onclick = () => ask('mark');
+$('origin').onclick = () => ask('origin');
 $('send').onclick = () => {
   const what = $('wish').value.trim();
   if (!what) { $('wish').focus(); } else if (!menu.local) { ask('edit', what); } else {
-    ask('tweak', what).then(state => {                 // без интернета понимаем только простые слова
-      if (!state.tweaked) { hint(words.plain); return; }
-      show({ ...state, soft: true, at: '' });
-      $('wish').value = '';
-      hint(state.rest ? words.partly : words.tweaked);
+    const wait = setTimeout(() => hint(words.think), 300);
+    ask('tweak', what).then(state => {                 // без интернета понимаем не всё
+      clearTimeout(wait);
+      choosing(false);
+      if (state.tweaked) {
+        show({ ...state, soft: true, at: '' });
+        $('wish').value = '';
+      }
+      if (state.doubt) { unclear(state.doubt); } else { hint(!state.tweaked ? words.plain : state.rest ? words.partly : words.tweaked); }
     });
   }
 };
@@ -687,7 +713,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { menu.open(false); w
 // Файл, который уронили на окно, браузер открыл бы вместо программы
 function give(files) {
   if (!files.length || meet.page || on('post')) { return; }
-  const way = !on('start') ? menu.local ? 'own' : 'web' : tab === 'own' ? 'own' : 'web';
+  const way = on('find') ? 'own' : !on('start') ? menu.local ? 'own' : 'web' : tab === 'own' ? 'own' : 'web';
   if (on('start') && tab === 'chat' && !on('work') && !example(texts.chat)) { texts.own = texts.chat || texts.own; }     // слова уже написаны: они о картинке
   link.postMessageWithAdditionalObjects({ id: 0, name: 'drop', args: [on('start') ? texts.own : '', way] }, files);
 }
@@ -725,11 +751,13 @@ async function speak(language) {                       // язык сменил 
   if (example(texts.chat)) { texts.chat = WORDS[language].ready[words.ready.findIndex(x => x.what === texts.chat)].what; }
   await ask('choose', 'language', language);
   say_all(language);
-  if (meet.page) { meet.draw(); } else if (on('post')) { post.open(); } else if (!on('work')) { const at = on('export') ? 'export' : ''; show({ ...await ask('begin'), at }); }
+  if (meet.page) { meet.draw(); } else if (on('post')) { post.open(); } else if (on('find')) { find.open(); } else if (!on('work')) { const at = on('export') ? 'export' : ''; show({ ...await ask('begin'), at }); }
 }
 
-ask('begin').then(({ language, languages, met, claude_sends, chats, chat, site, ...state }) => {
+addEventListener('DOMContentLoaded', async () => {      // остальные файлы страницы уже на месте
+  const { language, languages, met, claude_sends, pixabay, chats, chat, site, ...state } = await ask('begin');
   Object.assign(menu, { chats, chat, site, languages });
+  find.has = pixabay;
   say_all(language);
   document.documentElement.style.setProperty('--shape', Math.min(2.4, Math.max(1.33, screen.width / screen.height)));
   for (const box of document.querySelectorAll('.claude')) { box.checked = claude_sends; }
