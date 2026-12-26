@@ -461,6 +461,7 @@ const share = {
     if (this.result && this.result.shown) { ask('look'); return; }
     $('next').disabled = true;                         // пока снимаем обложку, второе нажатие лишнее
     await preview.shoot();                             // обложка в программе для обоев будет такой, какими обои стали сейчас
+    if (!on('export') || on('work')) { return; }       // пока снимали, человек вернулся назад
     const chosen = this.found.places.filter(p => !this.off.has(p.id)), ids = chosen.map(p => p.id);
     if (!this.found.choice || this.found.on || chosen.length < 2) { ask('export', ids); return; }
     hint(words.whichTurn);
@@ -575,9 +576,13 @@ const menu = {
   address(own) {                                       // «Другой»: поле для адреса своего чата
     const button = this.item(own ? words.bAddress : words.other, false, () => {
       const field = make('input', { type: 'text', value: this.site, placeholder: 'https://', spellcheck: false, autocomplete: 'off', ariaLabel: words.bAddress });
-      field.oninput = () => field.classList.remove('wrong');
+      field.oninput = () => { field.classList.remove('wrong'); field.title = ''; };
       field.onkeydown = e => {
-        if (e.key === 'Enter') { ask('site', field.value).then(chats => { if (chats) { this.open(false); this.take(chats); } else { field.classList.add('wrong'); } }); }
+        if (e.key === 'Enter') {
+          ask('site', field.value).then(chats => {       // null: на адрес не похоже, false: там никто не отвечает
+            if (chats) { this.open(false); this.take(chats); } else { field.classList.add('wrong'); field.title = chats === false ? words.bSilent : words.bWrong; }
+          });
+        }
       };
       button.replaceWith(field);
       field.focus();

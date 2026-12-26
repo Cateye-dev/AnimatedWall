@@ -10,9 +10,10 @@ import queue
 import re
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from . import desktop, export, lang, scene, wengine, workshop
-from .chats import CHATS, OTHER, address, other, sends
+from . import desktop, export, lang, scene, server, wengine, workshop
+from .chats import CHATS, LOCAL, OTHER, address, other, sends
 from .job import Job, Stopped, Trouble
 from .lang import LANGUAGES, tr
 from .library import Library
@@ -127,7 +128,7 @@ class Program:
         now, allowed = self.maker.chat, ('claude',) if self.library.choices['claude_sends'] else ()
         own = [other(self.library.choices['other'])] if self.library.choices['other'] else []
         return {'chat': now.id, 'site': own[0].url if own else '',
-                'chats': [{'id': c.id, 'name': c.name, 'sends': sends(c, allowed)} for c in [*CHATS.values(), *own]]}
+                'chats': [{'id': c.id, 'name': c.name, 'sends': sends(c, allowed), 'model': c.model} for c in [*CHATS.values(), *own]]}
 
     @for_page
     def shown(self):
@@ -169,10 +170,13 @@ class Program:
 
     @for_page
     def site(self, text):
-        """Человек вписал адрес своего чата. None: на адрес это не похоже."""
+        """Человек вписал адрес своего чата или своей модели. None: на адрес это не похоже. False: там никто не отвечает."""
         url = address(str(text))
         if not url:
             return None
+        url = server.recognize(url) if urlsplit(url).hostname in LOCAL else url
+        if not url:
+            return False
         chat = other(url)                              # мог вписать и адрес знакомого чата
         self.library.choose(chat=chat.id, **({'other': url} if chat.id == OTHER else {}))
         return self.chats()

@@ -37,6 +37,12 @@ class Hands:
 
     def __init__(self, window):
         self.window, self.program, self.last = window, window.program, 0
+        self.fell, fallen = 0, window.program.fallen
+
+        def fell():                                    # сколько раз падал просмотр: скажем, если сценарий сорвётся
+            self.fell += 1
+            fallen()
+        window.program.fallen = fell
 
     def _async(self, start):
         """Дождаться того, что WebView2 делает не сразу. start() вернёт его задачу."""
@@ -75,7 +81,7 @@ class Hands:
         end = time.monotonic() + seconds
         while not self.js(f'return !!({condition})'):
             if time.monotonic() > end:
-                raise TimeoutError(condition)
+                raise TimeoutError(condition, self.js('return [document.body.className, $("hint").textContent, preview.ready, preview.frame && preview.frame.src]'), f'просмотр падал: {self.fell}')
             time.sleep(0.04)
 
     def picture(self):
@@ -199,10 +205,11 @@ def attack(h):
     spec.loader.exec_module(leak)
     server, home, cover = leak.Server(), h.program.library, Image.new('RGB', (960, 540), '#335577')
     page = (ROOT / 'tests' / 'samples' / 'leak.html').read_text(encoding='utf-8').replace('PORT', str(server.port))
-    reach = '''<script>setTimeout(function () { var out = {}; function t(n, f) { try { f(); out[n] = 'вышло'; } catch (e) { out[n] = e.name; } }
+    # уходит со страницы только после загрузки: на занятом компьютере успел бы раньше, и просмотр его бы не дождался
+    reach = '''<script>addEventListener('load', function () { setTimeout(function () { var out = {}; function t(n, f) { try { f(); out[n] = 'вышло'; } catch (e) { out[n] = e.name; } }
       t('message', function () { chrome.webview.postMessage({ id: 777, name: 'close', args: [] }); });
       t('title', function () { return parent.document.title; }); t('away', function () { top.location = 'https://animated-wall.example/words.js'; });
-      parent.postMessage({ reach: out }, '*'); location.href = 'https://animated-wall.example/index.html'; }, 200);</script>'''
+      parent.postMessage({ reach: out }, '*'); location.href = 'https://animated-wall.example/index.html'; }, 200); });</script>'''
     home.new('Утечка', 'LEAK').add(page, [], cover)
     home.new('Дотянуться', 'REAC').add(page.replace('</body>', reach + '</body>'), [], cover)
     home.new('Зависшие', 'HANG').add('<!doctype html><html><head></head><body><script>setTimeout(function () { for (;;) {} }, 300);</script></body></html>', [], cover)
@@ -344,6 +351,10 @@ def share(h):
     h.js('$("next").click()')
     h.wait('!$("choice").hidden')
     out['asks'] = sheet()
+    h.js('$("back").click()')
+    out['asks_back'] = ready()
+    h.js('$("next").click()')
+    h.wait('!$("choice").hidden')
     out['again'] = press('$("choice").children[0].click()')
     out['told_again'] = list(p.told)
     out['remembered'] = h.program.library.choices['show_in']

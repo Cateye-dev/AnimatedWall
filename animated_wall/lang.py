@@ -37,6 +37,16 @@ EN = {
     'нужен Edge или Chrome: чат открывается в нём': 'Edge or Chrome is needed: the chat opens in it',
     'чат не справился и после двух исправлений. Опиши обои попроще или возьми другой чат':
         'the chat could not do it even after two fixes. Describe a simpler wallpaper or pick another chat',
+    '{} не рисует картинки. Выбери ChatGPT или Gemini': '{} does not draw pictures. Choose ChatGPT or Gemini',
+
+    # своя модель на этом компьютере
+    'Своя модель': 'Your model',
+    'модель по этому адресу не отвечает': 'the model at this address does not answer',
+    'Модель не отвечает. Попробовать ещё раз?': 'The model does not answer. Try again?',
+    'эта модель не видит картинок. Возьми ту, что их понимает': 'this model cannot see pictures. Pick one that can',
+    'модель ответила ошибкой: {}': 'the model answered with an error: {}',
+    'модель не справилась и после двух исправлений. Опиши обои попроще или возьми модель посильнее':
+        'the model could not do it even after two fixes. Describe a simpler wallpaper or pick a stronger model',
 
     'Wallpaper Engine не нашлась': 'Wallpaper Engine is not found',
     '2 из 2.': '2 of 2.',

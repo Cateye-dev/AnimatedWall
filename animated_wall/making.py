@@ -13,6 +13,7 @@ from .chats import chosen, sends
 from .job import Trouble, checker
 from .lang import tr
 from .live import STILL
+from .server import Server
 from .talk import Talk, conversation
 
 log = logging.getLogger(__name__)
@@ -20,6 +21,7 @@ log = logging.getLogger(__name__)
 MAX_FILE = 8 * check.MAX_BYTES                         # больше даже не читаем
 FIXES = 2                                              # сколько раз просим чат исправить
 GIVE_UP = 'чат не справился и после двух исправлений. Опиши обои попроще или возьми другой чат'
+GIVE_UP_MODEL = 'модель не справилась и после двух исправлений. Опиши обои попроще или возьми модель посильнее'
 NO_NAME = re.compile(r'(?:(?:whatsapp |generated |chatgpt |gemini )*(?:img|image|dsc|dscn|dcim|pxl|photo|picture|screenshot|wallpaper|download|untitled|'
                      r'background|безымянный|снимок экрана|снимок|скриншот|изображение|картинка|фото|обои|без имени))?[\W\d_a-fx]*', re.I)      # ничего не говорит
 
@@ -71,8 +73,11 @@ class Maker:
         return chosen(self.library.choices)
 
     def plan(self, job, *steps):
-        """Шаги работы с чатом. Где Enter нажимает сам человек, так и пишем."""
-        job.plan('paste', 'enter' if self.sends else 'press', *steps)
+        """Шаги работы с чатом. Где Enter нажимает сам человек, так и пишем. Своя модель отвечает прямо нам."""
+        if self.chat.model:
+            job.plan('ask', *(s for s in steps if s not in ('copy', 'both', 'picture')))
+        else:
+            job.plan('paste', 'enter' if self.sends else 'press', *steps)
 
     @property
     def sends(self):
@@ -84,7 +89,7 @@ class Maker:
         old = self.talk
         if old and old.new and not url and old.chat == self.chat and old.alive():
             return self.ready_for(old)
-        self.talk = talk = self.ready_for(Talk(self.chat, self.place))
+        self.talk = talk = self.ready_for(Server(self.chat) if self.chat.model else Talk(self.chat, self.place))
         talk.open(job, url)
         if old:
             old.close()
@@ -203,6 +208,8 @@ class Maker:
 
     def another(self, job, draft):
         """«Нарисовать другую»: ещё один вариант картинки в том же разговоре."""
+        if not self.chat.draws:                        # чат в шапке успели поменять
+            raise Trouble(tr('{} не рисует картинки. Выбери ChatGPT или Gemini', self.chat.name))
         self.plan(job, 'picture', 'see')
         talk = self.same(draft.folder) or self.begin(job)
         got = talk.get(job, lambda number, new: (prompts.another(draft.what), None), wall.find_answer, 'picture')
@@ -302,7 +309,7 @@ class Maker:
             if report.ok and not (still and left):
                 return Made(got.number, answer.html, settings, cover)
             if not left:
-                raise Trouble(tr(GIVE_UP))
+                raise Trouble(tr(GIVE_UP_MODEL if talk.chat.model else GIVE_UP))
             problem = '; '.join(report.block)[:600] or tr(STILL)
             fix = prompts.cut if answer.cut else lambda number: prompts.fix(problem, number)
             got = talk.get(job, lambda number, new: first(number, new) if new else (fix(number), None), wall.find_answer,
@@ -328,7 +335,7 @@ class Maker:
                     return Made(got.number, answer.html, settings, cover, got.answer)
                 problem = '; '.join(report.block)[:600]
             if not left:
-                raise Trouble(tr(GIVE_UP))
+                raise Trouble(tr(GIVE_UP_MODEL if talk.chat.model else GIVE_UP))
             got = talk.get(job, lambda number, new: first(number, new) if new else (prompts.markup_again(problem, number), None),
                            find, problem=problem)
 

@@ -71,7 +71,7 @@ const meet = {
   },
   async go(field) {                                    // открыть сайт, адрес которого вписали
     const chats = await ask('site', field.value);
-    if (!chats) { field.classList.add('wrong'); this.hear({ is: 'wrong' }); return; }
+    if (!chats) { field.classList.add('wrong'); this.hear({ is: 'wrong', why: chats === false ? words.bSilent : words.bWrong }); return; }
     menu.take(chats);
     this.picked = chats.chat;
     this.start();
@@ -99,7 +99,7 @@ const meet = {
     if (this.page === 'b') { this.chats(); this.tell(); }
   },
   tell() {
-    const text = { '': this.picked === 'other' ? words.bPaste : words.bPick, open: words.bOpen, login: words.bLogin, late: words.bLogin, ready: words.bReady, closed: words.bClosed, wrong: words.bWrong }[this.is] || this.why;
+    const text = { '': this.picked === 'other' ? words.bPaste : words.bPick, open: words.bOpen, login: words.bLogin, late: words.bLogin, ready: menu.chats.find(c => c.id === this.picked)?.model ? words.bModel : words.bReady, closed: words.bClosed }[this.is] || this.why;
     $('wait').className = this.is;
     $('wait').replaceChildren(...(this.is ? [icon(this.is === 'ready' ? 'check' : ['closed', 'wrong', 'trouble'].includes(this.is) ? 'cross' : 'dots')] : []), text);
     $('next').disabled = !['ready', 'late'].includes(this.is);

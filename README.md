@@ -2,23 +2,31 @@
 
 [Русский](README.ru.md)
 
-Make your own live wallpaper for Windows with the AI chat you already use. Describe it in words or give a picture, and it
-ends up moving on your desktop through Lively Wallpaper or Wallpaper Engine. No API keys, no code. Free and open source.
+Make your own live wallpaper for Windows. Give it a picture, and the picture comes alive right on your computer. Or describe
+a wallpaper in words, and the AI chat you already use makes it. Either way it ends up moving on your desktop through Lively
+Wallpaper or Wallpaper Engine. No API keys, no code. Free and open source.
 
 ![Animated Wall: a winter lake with sliders for snow, water and stars](docs/pictures/tune-en.jpg)
 
 ## How it works
 
-1. You describe the wallpaper, or pick your own picture.
+**From your picture.** Drop it into the window. Animated Wall finds the sky, the water, the stars, the fire, the candles, the
+lamps and the moon by itself and shows the picture alive about ten seconds later. Turn off what you do not need, add rain,
+snow, stars or fog with one press. No chat, no account, and the picture never leaves your computer.
+
+**From scratch.**
+
+1. You describe the wallpaper.
 2. Animated Wall opens your chat in a normal browser window next to it, puts the request in and sends it. ChatGPT, Gemini
    and Claude are supported, any other chat can be added by its address.
 3. When the chat has answered, you press “Copy” in it, or “Download” if it drew a picture. Animated Wall picks the answer
    up, checks it and shows the wallpaper already moving.
-4. Move the sliders until you like it, or ask for a change in your own words. Then press “Export”: the wallpaper goes to
-   Lively, to Wallpaper Engine or to both at once.
 
-A picture does not become a video. The chat only marks where the water, the snow, the windows and the lamps are, and
-Animated Wall moves these places itself. The picture stays as it was, and the computer hardly notices the wallpaper.
+Then move the sliders until you like it, or ask for a change in your own words. Press “Export”, and the wallpaper goes to
+Lively, to Wallpaper Engine or to both at once.
+
+A picture does not become a video. Animated Wall only moves the places that would move in real life. The picture stays as it
+was, and the computer hardly notices the wallpaper. If the program misses something, the chat can show it the place.
 
 ![The first page: what to make, and the wallpapers made before](docs/pictures/start-en.jpg)
 
@@ -30,13 +38,15 @@ Animated Wall moves these places itself. The picture stays as it was, and the co
 3. Install [Lively Wallpaper](https://apps.microsoft.com/detail/9NTM2QC6QWS7) (free) or
    [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) if you have neither.
 
-You need Windows 10 or 11 (64-bit), Microsoft Edge or Google Chrome, and an account in one of the chats.
+You need Windows 10 or 11 (64-bit) and Microsoft Edge or Google Chrome. No graphics card is required. For wallpapers from a
+description you also need an account in one of the chats.
 
 ## Is it safe?
 
 - The code of a wallpaper comes from a chat, so Animated Wall treats it as a stranger's. It is checked first, then runs in a
   closed frame without access to the network, to your files or to the program. The same lock goes with it to Lively and
   Wallpaper Engine.
+- Your own picture is looked at on your computer. A chat gets it only if you ask the chat about it yourself.
 - Animated Wall sends nothing to its author: no statistics, no descriptions, no pictures. If something breaks, the details
   are in `log.txt` on your own computer.
 - It looks at the clipboard and at the Downloads folder only while it waits for an answer, and takes only its own.
@@ -46,6 +56,13 @@ You need Windows 10 or 11 (64-bit), Microsoft Edge or Google Chrome, and an acco
 The chats do not let programs collect their answers, and it is your account that could be closed for it. That is why “Copy”
 and “Download” are always pressed by you. The terms of Claude are stricter: there you press Enter as well. A checkbox can
 hand that press over to the program. It is off by default, and with it on, the risk is yours.
+
+## Your own model
+
+If LM Studio, Ollama or llama.cpp already runs on this computer, Animated Wall can ask it instead of a chat. Open the list of
+chats, choose “Other” and enter the address of the server, for example `http://localhost:11434`. To name the model yourself,
+add it after a hash: `http://localhost:11434#qwen3-vl:8b`. It has to understand pictures. Answers come by themselves, there is
+nothing to copy. This is for those who already keep a model: everything else works without it.
 
 ## From source
 

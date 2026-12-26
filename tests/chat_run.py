@@ -13,10 +13,12 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from animated_wall import browser, chats, desktop, job, making, talk
+from animated_wall import browser, chats, desktop, job, live, lively, making, talk
+from animated_wall.talk import Talk
 from animated_wall.winapi import user32
 
 from .chat_site import Person, Site
+from .model_server import Model
 from .window_run import ROOT, Programs, main
 
 DOTS = (ROOT / 'tests' / 'samples' / 'dots.html').read_text(encoding='utf-8')
@@ -120,7 +122,7 @@ def told(scenario):
         except Exception as e:
             talk = h.program.maker.talk
             e.add_note(json.dumps({'sheet': seen(h), 'told': [(n, isinstance(v, dict) and (v.get('question') or v.get('hint') or v.get('trouble'))) for n, v in h.told[-9:]], 'windows': browser.app_windows(browser.BROWSERS['edge']),
-                                   'talk': talk and [talk.hwnd, talk.alive(), talk.look('has_input'), talk.look('page_url')]}, ensure_ascii=False))
+                                   'talk': isinstance(talk, Talk) and [talk.hwnd, talk.alive(), talk.look('has_input'), talk.look('page_url')]}, ensure_ascii=False))
             raise
     return run
 
@@ -395,6 +397,19 @@ def alive(h):
     h.js('[...$("spares").querySelectorAll("[role=menuitem]")].find(b => b.textContent === "Туман").click()')
     h.wait('preview.wall.settings.some(s => s.text === "Туман") && preview.ready', 20)
     out['added'] = [h.js(rows), h.js('return preview.wall.spares'), len(h.program.saved.versions), h.js('return $("wish").value')]
+    programs = Programs(h.program.library.home)        # обложка в программе для обоев: снимок нынешнего вида, а не сама картинка
+    h.js('$("next").click()')
+    h.wait('on("export") && share.found && !$("next").disabled')
+    h.js('$("next").click()')
+    h.wait('on("work")')
+    h.wait('!on("work") && share.result', 30)
+    sent = lively.folder(programs.app, h.program.saved.id)
+    small = lambda data: Image.open(data).convert('RGB').resize((96, 54))
+    ours, now, picture = (small(x) for x in (sent / 'preview.jpg', cover, io.BytesIO(first)))
+    out['sent'] = [live.difference(ours, now) < 0.01 < live.difference(ours, picture), h.program.saved.version().raw,
+                   json.loads((sent / 'LivelyProperties.json').read_text(encoding='utf-8'))['fx1']['value']]
+    h.js('$("back").click()')
+    h.wait('!on("export") && preview.ready')
     write(h, 'wish', 'Пусть вода мерцает сильнее', 'send')
     person.copy(1)
     out['edited'] = done(h)
@@ -404,6 +419,89 @@ def alive(h):
     old, new = (json.loads(p.read_text(encoding='utf-8'))['effects'] for p in (old, new))
     out['outline'] = [[len(e['area'][0]) for e in (old[2], new[2])], old[2]['area'] == new[2]['area']]
     return out
+
+
+@told
+def alone(h):
+    """Первый запуск, а чата у человека нет: «Пропустить», своя картинка и обои."""
+    Programs(h.program.library.home)
+    site, person = begin(h, lambda text, picture: [])
+    h.wait('meet.page')
+    out = {'a': h.js('return [meet.page, $("skip").checkVisibility()]')}
+    h.js('$("next").click()')
+    out['b'] = h.js('return [meet.page, $("skip").checkVisibility(), $("next").disabled, $("hint").textContent]')
+    h.js('$("skip").click()')
+    h.wait('!$("next").disabled')
+    out['c'] = h.js('return [meet.page, $("skip").checkVisibility()]')
+    h.js('$("next").click()')
+    h.wait('on("start")')
+    out['start'] = seen(h) | {'tab': h.js('return tab'), 'dots': h.js('return [...$("dots").children].findIndex(i => i.className === "on")')}
+    h.drop(ROOT / 'tests' / 'samples' / 'lake' / 'background.jpg')
+    h.wait('on("work")', 10)
+    out['made'] = done(h)
+    return out | {'windows': len(browser.app_windows(browser.BROWSERS['edge'])), 'asked': len(site.asked), 'met': h.program.library.choices['met'],
+                  'mark': h.js('return $("mark").checkVisibility()')}
+
+
+@told
+def model(h):
+    """Своя модель на этом компьютере вместо чата. Окна у неё нет, и нажимать ничего не нужно."""
+    job.LiveCheck, making.look.see = Quick, nothing_moves
+    begin(h, lambda text, picture: [])
+    endless = (time.sleep(0.05) or 'и ещё ' for _ in range(2000))
+    answers = ['Не знаю, как это сделать.', ['<think>Первая строка: <!-- animated-wall ZZZZ --></think>Вот:\n```html\n', *re.findall(r'(?s).{1,400}', DOTS), '\n```\nГотово.'],
+               DOTS.replace('7K2M', '0000'), endless, DOTS,
+               re.sub(r'"animated-wall": *"\w+", *', '', markup('НОМЕР напиши AAAA')['text']), (400, 'image input is not supported - hint: provide the mmproj'), (404, 'model "x" not found')]
+    server = Model(lambda asked: (lambda a: [a] if isinstance(a, str) else a)(answers.pop(0)))
+
+    def asked(n=-1):
+        messages, texts = server.asked[n]['messages'], []
+        for m in messages:
+            parts = m['content'] if isinstance(m['content'], list) else [{'text': m['content']}]
+            texts.append([m['role'], parts[0]['text'][:60], '```html' in parts[0]['text'], parts[1]['image_url']['url'][:23] if len(parts) > 1 else ''])
+        return [server.asked[n]['model'], server.asked[n]['stream'], texts]
+
+    def site(text):
+        """Вписать адрес в список чатов в шапке."""
+        h.js('menu.open(false); $("chat").click(); [...$("chats").querySelectorAll("[role=menuitemradio]")].find(b => [words.other, words.bAddress].includes(b.textContent)).click()')
+        h.js(f'const f = $("chats").querySelector("input"); f.value = {json.dumps(text)}; f.dispatchEvent(new KeyboardEvent("keydown", {{ key: "Enter" }}))')
+        h.wait('$("chats").hidden || $("chats").querySelector("input").title', 12)
+        return h.js('return [$("chat").textContent.trim(), $("chats").hidden || $("chats").querySelector("input").title]')
+    out = {'silent': site('localhost:1'), 'site': site(f'localhost:{server.port}'), 'saved': h.program.library.choices['other'].replace(str(server.port), 'PORT')}
+
+    write(h, 'what', WISH, 'next')
+    out['made'] = done(h) | {'hints': hints(h), 'asked': [asked(0), asked(1)], 'versions': len(h.program.saved.versions)}
+    write(h, 'wish', 'Медленнее', 'send')
+    out['edited'] = done(h) | {'asked': asked(), 'versions': len(h.program.saved.versions), 'talk': [h.program.saved.chat, h.program.saved.talk]}
+
+    write(h, 'wish', 'Ещё медленнее', 'send')
+    h.wait('$("hint").textContent.startsWith("Модель отвечает")')
+    time.sleep(1)
+    t = time.monotonic()
+    h.js('$("stop").click()')
+    out['stopped'] = done(h) | {'took': time.monotonic() - t, 'versions': len(h.program.saved.versions)}
+    server.close()
+    write(h, 'wish', 'Ещё медленнее', 'send')
+    h.wait('document.body.classList.contains("asks")', 12)
+    out['silence'] = seen(h)
+    brain = server.brain
+    cut, server = server.cut, Model(brain, port=server.port)
+    h.js('$("next").click()')
+    out['back'] = done(h) | {'cut': cut, 'versions': len(h.program.saved.versions)}
+
+    h.js('$("again").click()')
+    h.wait('on("start")')
+    h.drop(ROOT / 'tests' / 'samples' / 'lake' / 'background.jpg')
+    h.wait('on("work")', 10)
+    done(h)
+    h.js('$("mark").click()')
+    h.wait('on("work")', 10)
+    out['marked'] = done(h) | {'asked': asked(), 'names': [s.text for s in h.program.saved.version().settings]}
+    for name in ('blind', 'refused'):
+        h.js('hint("")')                               # прошлая беда ушла с листа, иначе приняли бы её за новую
+        write(h, 'wish', 'Сильнее', 'send')
+        out[name] = done(h)
+    return out | {'windows': len(browser.app_windows(browser.BROWSERS['edge'])), 'left': len(answers)}
 
 
 @told
@@ -422,6 +520,7 @@ def first(h):
                     'both: $("both").checkVisibility() && $("both").textContent, back: $("back").checkVisibility() }')
     out = {'a': sheet(), 'place': desktop.visible_rect(h.window.frame.hwnd)}
     h.js('$("tongue").firstElementChild.click(); [...$("tongue").querySelectorAll("[role=menuitemradio]")].find(b => b.textContent === "русский").click()')
+    h.wait('menu.language === "ru"')
     out['a_ru'] = sheet()
     h.js('$("next").click()')
     out['b'] = sheet()

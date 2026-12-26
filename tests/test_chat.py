@@ -9,11 +9,12 @@ from pathlib import Path
 
 from PIL import Image
 
-from animated_wall import prompts, scene, wall
+from animated_wall import prompts, scene, server, wall
 from animated_wall.chats import CHATS, address, chosen, other
 from animated_wall.receive import DownloadsWatch
 from animated_wall.talk import conversation, is_page_of
 from tests import hidden, test_window as window
+from tests.model_server import Model
 
 READY = 'Нравится? Забирай на рабочий стол.'
 COPY = 'Чат допишет, нажми в нём «Копировать». Возвращаться сюда не нужно.'
@@ -41,7 +42,7 @@ class Address(unittest.TestCase):
 
     def test_own_chat(self):
         """Адрес, который человек вписал сам."""
-        for text, url in (('chat.example.com', 'https://chat.example.com'), (' https://example.com/chat?a=1 ', 'https://example.com/chat?a=1'), ('localhost:8080', 'https://localhost:8080'),
+        for text, url in (('chat.example.com', 'https://chat.example.com'), (' https://example.com/chat?a=1 ', 'https://example.com/chat?a=1'), ('localhost:8080', 'http://localhost:8080'),
                           ('http://localhost:8080/', 'http://localhost:8080/'), ('http://127.0.0.1:3000', 'http://127.0.0.1:3000')):
             self.assertEqual(address(text), url)
         for text in ('', 'просто слова', 'chat', 'http://chat.example.com', 'file:///C:/a.html', 'javascript:alert(1)', 'https://me:secret@example.com', 'https://a.b:99999',
@@ -87,6 +88,32 @@ class Requests(unittest.TestCase):
     def test_only_a_drawing_chat_is_asked_to_redraw(self):
         self.assertIn('нарисуй её заново', prompts.markup_edit('кот', 'AB12', True))
         self.assertNotIn('нарисуй', prompts.markup_edit('кот', 'AB12', False))
+
+
+class OwnModel(unittest.TestCase):
+    """Своя модель на этом компьютере: узнать её по адресу и понять ответ."""
+
+    def test_recognized_by_its_address(self):
+        model = Model(None)
+        self.addCleanup(model.close)
+        url = f'http://localhost:{model.port}'
+        self.assertEqual(server.recognize(url), url + '/v1#qwen3-vl:8b')                       # из всех берём ту, что видит картинки
+        self.assertEqual(server.recognize(url + '/v1/chat/completions#tiny-llama'), url + '/v1#tiny-llama')        # или ту, которую назвали
+        chat = other(server.recognize(url))
+        self.assertEqual((chat.id, chat.name, chat.model, chat.send, chat.draws), ('other', 'Своя модель', True, True, False))
+        self.assertFalse(other(url).model)
+        self.assertFalse(other('https://example.com/v1#name').model)                           # чужой компьютер это всегда сайт
+        model.names = ()
+        self.assertEqual(server.recognize(url), url)
+        self.assertEqual(server.recognize('http://localhost:1'), '')
+
+    def test_number_is_ours_whatever_the_model_wrote(self):
+        body = '"title": "Озеро", "effects": [{"type": "rain"}]'
+        for text in (f'{{{body}}}', f'{{"animated-wall": "НОМЕР", {body}}}', f'<think>{{"animated-wall": "AAAA"}}</think>\n```json\n{{ {body} }}\n```'):
+            self.assertEqual(scene.find(server.ours(text, 'AB12'), 'AB12').get('title'), 'Озеро', text)
+        for text in (window.DOTS, window.DOTS.split('\n', 2)[2], '<!DOCTYPE html>\n' + window.DOTS.split('\n', 2)[2], f'Вот код:\n```html\n{window.DOTS}\n```'):
+            answer = wall.find_answer(server.ours(text, 'AB12'), 'AB12')
+            self.assertTrue(answer.marked and not answer.cut and answer.html.count('animated-wall AB12') == 1, text[:80])
 
 
 class Downloads(unittest.TestCase):
@@ -243,6 +270,7 @@ class Together(Play):
         self.assertEqual(out['spares'], ['Дождь', 'Туман', 'Светлячки'])
         self.assertEqual((rows, spares, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман')]], ['Дождь', 'Светлячки'], 1))
         self.assertEqual(wish, 'Пусть идёт снег, а кот спит')                          # добавила туман, а непрошенное слово не стёрла
+        self.assertEqual(out['sent'], [True, False, 0])
         self.assertEqual(out['edited']['hint'], READY)
         self.assertEqual([kind for kind, _ in out['given']], ['stars', 'light', 'water', 'snow', 'fog'])
         self.assertLessEqual(max(points for _, points in out['given']), 24)            # чату места называем коротко
@@ -252,8 +280,39 @@ class Together(Play):
         self.assertEqual((rows, looked, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман', 'Дымка')]], False, 2))
 
 
+    def test_own_model(self):
+        out = self.play('model')
+        self.assertEqual(out['silent'], ['Чат: ChatGPT', 'По этому адресу никто не отвечает'])
+        self.assertEqual((out['site'], out['saved']), (['Чат: Своя модель', True], 'http://localhost:PORT/v1#qwen3-vl:8b'))
+        made = out['made']
+        self.assertEqual((made['body'], made['hint'], made['versions'], made['hints']), ('tune', READY, 1, ['ask', 'check', 'asked', 'check']))
+        first, second = made['asked']
+        self.assertEqual((first[:2], [m[0] for m in first[2]], [m[0] for m in second[2]]), (['qwen3-vl:8b', True], ['user'], ['user', 'assistant', 'user']))
+        edited = out['edited']
+        self.assertEqual((edited['hint'], edited['versions'], edited['talk'], [m[0] for m in edited['asked'][2]], edited['asked'][2][0][2]),
+                         (READY, 2, ['other', ''], ['user'], True))                    # правка: весь прежний код и ни слова из старой переписки
+        self.assertLess(out['stopped']['took'], 3)
+        self.assertEqual((out['stopped']['body'], out['stopped']['versions']), ('tune', 2))
+        self.assertEqual((out['silence']['hint'], out['back']['versions'], out['back']['cut']), ('Модель не отвечает. Попробовать ещё раз?', 3, 1))
+        marked = out['marked']
+        self.assertEqual((marked['asked'][2][0][3], marked['names'][:3]), ('data:image/jpeg;base64,', ['Скорость', 'Вода', 'Снег']))
+        self.assertIn('эта модель не видит картинок', out['blind']['hint'])
+        self.assertIn('модель ответила ошибкой: model "x" not found', out['refused']['hint'])
+        self.assertEqual((out['windows'], out['left']), (0, 0))
+
+
 class First(Play):
     """Человек видит программу впервые."""
+
+    def test_without_a_chat(self):
+        (self.home / 'settings.json').write_text('{"language": "ru"}', encoding='utf-8')
+        out = self.play('alone')
+        self.assertEqual((out['a'], out['c']), (['a', False], ['c', False]))
+        self.assertEqual(out['b'], ['b', True, True, 'Чата нет? Пропусти: своя картинка оживает и без него.'])
+        start, made = out['start'], out['made']
+        self.assertEqual((start['tab'], start['next'], start['dots']), ('own', 'Выбрать картинку', 3))
+        self.assertEqual((made['body'], made['hint']), ('tune', 'Ожило вот что: звёзды, луна, море. Лишнее выключи справа.'))
+        self.assertEqual((out['windows'], out['asked'], out['met'], out['mark']), (0, 0, True, True))
 
     def test_from_the_first_start_to_a_wallpaper(self):
         (self.home / 'settings.json').write_text('{"language": "en"}', encoding='utf-8')

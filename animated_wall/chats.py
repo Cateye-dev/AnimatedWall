@@ -8,6 +8,8 @@ Claude самой»: рядом написано, что за это аккау�
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from .lang import tr
+
 
 @dataclass(frozen=True)
 class Chat:
@@ -18,6 +20,7 @@ class Chat:
     host: str                 # пока страница грузится, в заголовке стоит адрес
     send: bool                # программа сама нажимает Enter
     draws: bool               # умеет рисовать картинки: от этого зависит просьба «С нуля»
+    model: bool = False       # это не сайт, а своя модель на этом компьютере: окна у неё нет, разговаривает с ней server.py
 
     def owns(self, host):
         """Это адрес самого чата. Незнакомый сайт может перевести на соседний свой адрес: www.site.ai на chat.site.ai."""
@@ -32,19 +35,21 @@ CHATS = {c.id: c for c in (
     Chat('claude', 'Claude', 'https://claude.ai/new', 'claude', 'claude.ai', send=False, draws=False),
 )}
 OLD = {'chat.openai.com': 'chatgpt', 'bard.google.com': 'gemini'}      # прежние адреса: сайт сам переводит на новый
+LOCAL = ('localhost', '127.0.0.1')
+MODEL = '/v1'                                          # так кончается адрес своей модели, а после решётки стоит её имя
 
 
 def address(text):
     """Адрес сайта, который вписал человек, в правильном виде. '': на адрес не похоже. Без шифрования пускаем только на
     этот же компьютер: там бывает свой чат."""
     text = text.strip()
-    text = text if '://' in text else 'https://' + text
+    text = text if '://' in text else ('http://' if text.split(':')[0].split('/')[0].lower() in LOCAL else 'https://') + text
     try:
         parts = urlsplit(text)
         host, good = parts.hostname or '', parts.port is None or parts.port > 0
     except ValueError:
         return ''
-    local = host in ('localhost', '127.0.0.1')
+    local = host in LOCAL
     if not good or len(text) > 500 or any(c.isspace() or c in '"<>' for c in text) or parts.username is not None:
         return ''
     if not (local and parts.scheme in ('http', 'https') or parts.scheme == 'https' and '.' in host.strip('.')):
@@ -55,7 +60,10 @@ def address(text):
 def other(url):
     """Чат по адресу, который вписал человек. Правил этого сайта мы не знаем, поэтому Enter нажимает он сам, а картинок
     от чата не ждём. Адрес знакомого чата: берём сам этот чат."""
-    host = urlsplit(url).hostname
+    parts = urlsplit(url)
+    host = parts.hostname
+    if host in LOCAL and parts.path == MODEL and parts.fragment:         # такой адрес составляет server.recognize
+        return Chat(OTHER, tr('Своя модель'), url, '', host, send=True, draws=False, model=True)
     name = host.removeprefix('www.')
     known = CHATS.get(OLD.get(host)) or next((c for c in CHATS.values() if c.host == name), None)
     word = name.split('.')[-2] if '.' in name else name                  # chat.site.ai: в заголовке, скорее всего, будет site

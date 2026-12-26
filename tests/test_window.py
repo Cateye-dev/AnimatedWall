@@ -427,6 +427,7 @@ class RealWindow(unittest.TestCase):
         self.assertTrue(out['looked'])
         self.assertEqual(out['back'], [False, 'Экспорт', 'Нравится? Забирай на рабочий стол.', True])
         self.assertEqual((out['asks']['hint'], out['asks']['choice'], out['asks']['next']), ('Где включить обои на рабочем столе?', ['Lively', 'Wallpaper Engine'], False))
+        self.assertEqual((out['asks_back']['choice'], out['asks_back']['next']), (False, 'Экспортировать в обе'))
         self.assertEqual(out['again']['hint'], 'Готово, обои на рабочем столе.')
         self.assertEqual(out['told_again'], ['lively setwp --file C:\\Lively\\wallpapers\\animated-wall-more-tochek-7k2m',
                                              'lively setprop --property lively_default_settings_reload=true'])         # обновили: прежние значения сброшены
