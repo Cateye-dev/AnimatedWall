@@ -93,19 +93,23 @@
       var ox = n > 1 ? Math.max(0, f.w - side) * i / (n - 1) : 0, t = Array.from(f.top.slice(ox / k | 0, ((ox + side) / k | 0) + 1)).sort(function (a, b) { return a - b; }); cols.push([t[t.length * 0.12 | 0] * k, ox]); }
     cols.sort(function (a, b) { return a[0] - b[0]; }); return out.concat(cols.slice(0, 3).map(function (c) { return [f.x + c[1] + (f.w < side ? (f.w - side) / 2 : 0), f.y + c[0] - 0.08 * side, side]; }));
   }
-  function likely(p) {                                       // пятна «лицо, глаза, рот», внутри которых есть глаза, два самых крупных. У каждого две рамки: по пятну и по глазам, если лоб прихватил лишнего
-    var m = new Uint8Array(SIDE * SIDE), i, k = p.side / SIDE; for (i = 0; i < m.length; i++) { m[i] = p.lab[i] >= EYE && p.lab[i] <= FACE ? 1 : 0; }
-    return blobs(thick(thick(m, SIDE, SIDE, 3), SIDE, SIDE, -3), SIDE, SIDE).filter(function (s) { s.eyes = s.ey = 0; s.list.forEach(function (j) { if (p.lab[j] === EYE) { s.eyes++; s.ey += j / SIDE | 0; } }); return s.list.length >= 300 && s.eyes >= 12 && s.eyes < 0.75 * s.list.length; })
+  function pale(p) {                                         // пятна «лицо, глаза, рот»
+    var m = new Uint8Array(SIDE * SIDE), i; for (i = 0; i < m.length; i++) { m[i] = p.lab[i] >= EYE && p.lab[i] <= FACE ? 1 : 0; }
+    return blobs(thick(thick(m, SIDE, SIDE, 3), SIDE, SIDE, -3), SIDE, SIDE);
+  }
+  function likely(p) {                                       // те из них, внутри которых есть глаза, два самых крупных. У каждого две рамки: по пятну и по глазам, если лоб прихватил лишнего
+    var k = p.side / SIDE;
+    return pale(p).filter(function (s) { s.eyes = s.ey = 0; s.list.forEach(function (j) { if (p.lab[j] === EYE) { s.eyes++; s.ey += j / SIDE | 0; } }); return s.list.length >= 300 && s.eyes >= 12 && s.eyes < 0.75 * s.list.length; })
       .slice(0, 2).map(function (s) {
         var w = s.x1 - s.x0 + 1, h = s.y1 - s.y0 + 1, low = near(1.6 * (s.y1 - s.ey / s.eyes), 0.7 * w, 1.25 * w), out = [[s.x0, s.y0, w, h]]; if (Math.abs(low / h - 1) > 0.12) { out.push([s.x0, s.y1 - low, w, low]); }
         return out.map(function (b) { return [p.x + b[0] * k, p.y + b[1] * k, b[2] * k, b[3] * k]; });
       });
   }
-  async function search(list, got) {                         // list: окна одной фигуры. Останавливаемся на первом, где лицо нашлось
+  async function search(list, got, lost) {                   // list: окна одной фигуры. Останавливаемся на первом, где лицо нашлось. lost: сюда кладём пятна, похожие на лицо, в которых вторая сеть его не узнала
     for (var i = 0; i < list.length; i++) {
       var w = list[i], found = false, p, all, k; if (got.some(function (f) { var x = f.box[0] + f.box[2] / 2 - w[0], y = f.box[1] + f.box[3] / 2 - w[1]; return x > 0.1 * w[2] && x < 0.9 * w[2] && y > 0 && y < w[2]; })) { continue; }
       p = await paint(w[0], w[1], w[2]); all = likely(p).filter(function (b) { return b[0][3] >= 0.05 * PH; });
-      for (k = 0; k < all.length; k++) { var f = await refine(all[k][0]); if (f.sure <= SURE && all[k][1]) { var g = await refine(all[k][1]); if (g.sure > f.sure) { f = g; } } if (f.sure > SURE && !got.some(function (g) { return Math.hypot(g.box[0] - f.box[0], g.box[1] - f.box[1]) < 0.5 * g.box[3]; })) { f.seen = p; got.push(f); found = true; } }
+      for (k = 0; k < all.length; k++) { var f = await refine(all[k][0]); if (f.sure <= SURE && all[k][1]) { var g = await refine(all[k][1]); if (g.sure > f.sure) { f = g; } } if (f.sure <= SURE && lost) { lost.push({ box: all[k][0], sure: f.sure }); } if (f.sure > SURE && !got.some(function (g) { return Math.hypot(g.box[0] - f.box[0], g.box[1] - f.box[1]) < 0.5 * g.box[3]; })) { f.seen = p; got.push(f); found = true; } }
       if (found) { return true; }
     }
     return false;
@@ -207,7 +211,27 @@
     low = cut ? 2.5 : near(low, 1.1, 2.5); t = Math.min(1.1, 0.44 * low); for (i = t * 5 | 0; i < Math.min(40, t * 15); i++) { w += wide[i]; m++; }
     h.down = d; h.body = [t, near(w / (m || 1) / 2 || 2, 0.8, 2.1), low]; return h;
   }
-  function faceless(f, mask) {                               // лица не видно: со спины, в профиль, мелко. Где голова и какая она, судим по самой фигуре
+  // Точки не сошлись, а первая сеть видит лицо на самой фигуре. Смотрим туда ещё раз, в том размере, в котором ей видно лучше всего: настоящее лицо
+  // остаётся на месте, а случайное пятно расплывается. Бывает, что теперь сходятся и точки
+  async function closer(f, mask, got) {
+    var k = W / PW, best = null, list = f.lost.filter(function (c) {
+      var b = c.box, x, y, all = 0, on = 0; for (y = Math.max(0, b[1] * k | 0); y < Math.min(H, (b[1] + b[3]) * k); y++) { for (x = Math.max(0, b[0] * k | 0); x < Math.min(W, (b[0] + b[2]) * k); x++) { all++; on += mask[y * W + x]; } }
+      return on > 0.55 * all && b[1] + b[3] / 2 < f.y + 0.6 * f.h; }).sort(function (a, b) { return b.sure - a.sure; }).slice(0, 2);
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i].box, same = 0, step, side, p, next; for (step = 0; step < 3 && b && same < 0.8; step++) {
+        side = b[3] / 0.32; p = await paint(b[0] + b[2] / 2 - side / 2, b[1] + b[3] / 2 - side / 2, side); same = 0; next = null;
+        pale(p).slice(0, 4).forEach(function (s) { var c = side / SIDE, o = [p.x + s.x0 * c, p.y + s.y0 * c, (s.x1 - s.x0 + 1) * c, (s.y1 - s.y0 + 1) * c], w = Math.min(b[0] + b[2], o[0] + o[2]) - Math.max(b[0], o[0]), h = Math.min(b[1] + b[3], o[1] + o[3]) - Math.max(b[1], o[1]), v = w > 0 && h > 0 ? w * h / (b[2] * b[3] + o[2] * o[3] - w * h) : 0; if (v > same) { same = v; next = o; } });
+        b = next; }
+      if (!b || b[3] < 0.05 * PH) { continue; } p = await refine(b); if (p.sure > SURE) { got.push(p); f.found = true; return null; }
+      if (same > 0.55 && (!best || same > best.same)) { best = { box: b, same: same }; } }
+    return best && best.box;
+  }
+  async function turned(b, maps, mask) {                     // лицо сбоку, b: его рамка. Моргать и смотреть он не будет, а волосы и одежда у него те же, что у всех
+    var u = 0.62 * b[3] / PH, x0 = (b[0] + b[2] / 2) / PH, y0 = (b[1] + 0.38 * b[3]) / PH, sx = 0, n = 0, i; await dress({ box: b }, maps, mask);
+    for (i = 0; i < N; i++) { var dx = (i % W + 0.5) / W * A - x0, dy = ((i / W | 0) + 0.5) / H - y0; if (Math.abs(dx) < 1.6 * u && Math.abs(dy) < 0.8 * u && maps.all[i]) { var v = maps.sum[0][i] / maps.all[i]; sx += v * dx; n += v; } }
+    x0 += near(0.7 * sx / (n || 1), -0.5 * u, 0.5 * u); return body({ at: [x0, y0], size: u, turn: 0, neck: [0, 1], root: [x0, y0 + u], eyes: [], side: true }, mask);      // волосы позади лица, там и середина головы
+  }
+  function faceless(f, mask) {                               // лица не видно совсем: со спины или мелко. Где голова и какая она, судим по самой фигуре
     var cut = f.blob.y1 > H - 4, u = (cut ? 0.26 : 0.18) * Math.sqrt(f.blob.list.length) / H, sx = 0, n = 0, top = f.blob.y0 / H; f.blob.list.forEach(function (j) { if ((j / W | 0) / H < top + 1.4 * u) { sx += (j % W + 0.5) / W * A; n++; } });
     var at = [sx / n, top + 1.1 * u]; return body({ at: at, size: u, turn: 0, neck: [0, 1], root: [at[0], at[1] + u], eyes: [] }, mask);
   }
@@ -246,7 +270,9 @@
     var t0 = performance.now(), mask = figure.map(function (v) { return v > 0.5 ? 1 : 0; }), figs, got = [], i, one = { executionProviders: ['wasm'] }; mask = new Uint8Array(mask); figs = figures(mask);
     var some = figure.reduce(function (n, v) { return n + (v > 0.2 ? 1 : 0); }, 0) > 0.006 * N; hints = hints || []; if (!figs.length && !some && !hints.length) { return null; }      // людей нет: сети и загружать незачем
     parts = await ort.InferenceSession.create(urls.parts, one); points = await ort.InferenceSession.create(urls.points, one); var t1 = performance.now();
-    for (i = 0; i < figs.length; i++) { figs[i].found = await search(windows(figs[i]), got); }
+    for (i = 0; i < figs.length; i++) { figs[i].lost = []; figs[i].found = await search(windows(figs[i]), got, figs[i].lost); }
+    function known(f) { return f.found || got.some(function (g) { var x = (g.box[0] + g.box[2] / 2) * W / PW | 0, y = (g.box[1] + g.box[3] / 2) * H / PH | 0; return f.blob.x0 <= x && f.blob.x1 >= x && f.blob.y0 <= y && f.blob.y1 >= y; }); }
+    for (i = 0; i < figs.length; i++) { if (!known(figs[i])) { figs[i].side = await closer(figs[i], mask, got); } }
     for (i = 0; i < hints.length; i++) {                     // чат показал место, где мы лица не нашли: смотрим и туда, но верим всё равно только точкам
       var b = hints[i], bw = (b[2] - b[0]) * PW, bh = (b[3] - b[1]) * PH, mx = (b[0] + b[2]) / 2 * PW, my = (b[1] + b[3]) / 2 * PH, big = Math.max(bw, bh);
       if (!got.some(function (g) { var x = (g.box[0] + g.box[2] / 2) / PW, y = (g.box[1] + g.box[3] / 2) / PH; return x > b[0] && x < b[2] && y > b[1] && y < b[3]; })) {
@@ -260,12 +286,14 @@
       await dress(got[i], maps, mask); var h = body(lend(head(got[i]), figure, mask, maps), mask); h.eyes = [eye(h.z, 11), eye(h.z, 17)].filter(Boolean).map(function (e) { return measure(h, e); }); var aside = h.eyes.reduce(function (sum, e) { return sum + e.at / h.eyes.length; }, 0); aside = aside < 0 ? Math.min(0, aside + 0.06) : Math.max(0, aside - 0.06);      // насколько нарисованный взгляд отведён в сторону. Чуть-чуть бывает и у того, кто смотрит прямо на нас
       h.eyes = h.eyes.map(function (e) { e.numbers[12] = near(aside, -0.12, 0.12); e.numbers.push(cells.length); cells.push(e.cells[0], e.cells[1]); return e.numbers; }); h.sure = got[i].sure; list.push(h);
     }
-    figs.forEach(function (f) { if (!f.found && !got.some(function (g) { var x = (g.box[0] + g.box[2] / 2) * W / PW | 0, y = (g.box[1] + g.box[3] / 2) * H / PH | 0; return f.blob.x0 <= x && f.blob.x1 >= x && f.blob.y0 <= y && f.blob.y1 >= y; })) { var h = faceless(f, mask); if (h.size > 0.045) { list.push(h); } } });      // мельче дыхания всё равно не видно
+    for (i = 0; i < figs.length; i++) {
+      if (known(figs[i])) { continue; } var o = figs[i].side ? await turned(figs[i].side, maps, mask) : faceless(figs[i], mask); if (o.size > 0.045) { list.push(o); }      // мельче дыхания всё равно не видно
+    }
     var t3 = performance.now(); maps.sum.forEach(function (m) { for (i = 0; i < N; i++) { m[i] /= maps.all[i] || 1; } });
     await parts.release(); await points.release();
     var cv = document.createElement('canvas'), g, d; cv.width = W; cv.height = 2 * H + 32; g = cv.getContext('2d'); g.fillRect(0, 0, W, 2 * H + 32); d = g.createImageData(W, 2 * H);      // карты для masks.js: фигура, волосы и одежда, под ними кожа и где смотрели, а в самом низу по две заплатки на глаз
     for (i = 0; i < N; i++) { [figure[i], maps.sum[0][i], maps.sum[1][i], 1].forEach(function (v, k) { d.data[4 * i + k] = 255 * v; }); [maps.sum[2][i], maps.all[i] > 0 ? 1 : 0, 0, 1].forEach(function (v, k) { d.data[4 * (N + i) + k] = 255 * v; }); }
-    list.forEach(function (h) { if (h.eyes.length) { h.hair = hairy(h, maps.sum); } }); g.putImageData(d, 0, 0); cells.forEach(function (c, i) { g.putImageData(new ImageData(c, 32, 32), 32 * i, 2 * H); }); list.forEach(function (h) { delete h.z; });
+    list.forEach(function (h) { h.hair = !!(h.z || h.side) && hairy(h, maps.sum); }); g.putImageData(d, 0, 0); cells.forEach(function (c, i) { g.putImageData(new ImageData(c, 32, 32), 32 * i, 2 * H); }); list.forEach(function (h) { delete h.z; });
     return { people: list, maps: cv.toDataURL('image/png'), ran: ran, ms: { load: Math.round(t1 - t0), find: Math.round(t2 - t1), dress: Math.round(t3 - t2) } };
   };
 })();

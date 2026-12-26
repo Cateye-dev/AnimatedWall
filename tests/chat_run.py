@@ -678,7 +678,7 @@ def together(h):
     ours, pair = h.window.frame.hwnd, h.window.pair
     asked = 'document.body.classList.contains("work") && $("hint").textContent.includes("Копировать")'
     zoomed = lambda: bool(user32.IsZoomed(ours))
-    filled = [zoomed()]
+    filled, home = [zoomed()], h.window.frame.place()
     write(h, 'what', WISH, 'next')
     h.wait(asked, 25)
     filled.append(zoomed())
@@ -785,6 +785,7 @@ def together(h):
     while pair.together() and time.monotonic() < end:
         time.sleep(0.05)
     out['alone'] = [pair.together(), pair.chat, desktop.window_alive(ours), zoomed()]
+    out['home'] = [home, h.window.frame.place()]
     h.wait('!$("next").disabled && $("hint").textContent.includes("закрыто")', 10)
     h.js('$("next").click()')                          # «Открыть снова?»: новое окно встаёт на то же место
     end = time.monotonic() + 20

@@ -258,7 +258,7 @@ class Pair:
             self.settle()
         elif event == 0x8001:
             self.part()
-            self.frame.grow()                          # чат ушёл: теперь всё место обоям и ползункам
+            self.frame.grow(self.alone)                # чат ушёл: теперь всё место обоям и ползункам
         elif event == 0x800B and self.who != 'ours' and (self.who or time.monotonic() > self.deaf):
             self.led()
 

@@ -1,9 +1,9 @@
 """Человек на рисунке: программа сама находит глаза, плечи, волосы и одежду, и движется только то, что должно."""
-import json
+import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from animated_wall import browser, cdp, live, look, scene, wishes
 
@@ -127,6 +127,20 @@ class FromTheChat(unittest.TestCase):
         effects, _ = scene.bake(EDGE, scene.clean({'effects': given})[1], LAKE)
         self.assertEqual([e['type'] for e in effects], ['sway', 'water'])
         self.assertNotIn('people', effects[0])
+
+
+@unittest.skipUnless(EDGE, 'нужен Edge')
+class FromBehind(unittest.TestCase):
+    def test_no_face_no_blinking(self):
+        """Лицо закрыто волосами: моргать и смотреть нечем, а дышать можно."""
+        with tempfile.TemporaryDirectory() as folder, Image.open(GIRL) as picture, cdp.Browser(EDGE) as b:
+            picture, path = picture.convert('RGB'), Path(folder) / 'back.jpg'
+            ImageDraw.Draw(picture).ellipse((505, 120, 685, 345), fill=picture.getpixel((500, 330)))
+            picture.save(path, quality=92)
+            found = look.see(b, path)
+        self.assertFalse(any(h['eyes'] for h in found['who']['people']))
+        names = [e['name'] for e in found['effects']]
+        self.assertEqual((names[0], [n for n in names if n in ('Взгляд за мышкой', 'Моргание')]), ('Дыхание', []))
 
 
 class Words(unittest.TestCase):

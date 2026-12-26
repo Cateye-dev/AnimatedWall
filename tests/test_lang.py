@@ -51,6 +51,7 @@ class Pairs(unittest.TestCase):
             self.assertEqual(russian.count('\n'), english.count('\n'), n)                 # строка в строку: так видно, что ничего не потеряли
         for kind in scene.KINDS:
             self.assertRegex(prompts_en.MARKUP, rf'(?m)^{kind}: ')
+            self.assertRegex(prompts_ru.MARKUP, rf'(?m)^{kind}: ')
 
     @unittest.skipUnless(shutil.which('node'), 'нужен Node.js')
     def test_window(self):

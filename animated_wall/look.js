@@ -394,7 +394,7 @@
     if (seen.length) { out.push({ type: 'breath', name: 'Дыхание' }); }
     if (face) { out.push({ type: 'gaze', name: 'Взгляд за мышкой' }, { type: 'blink', name: 'Моргание' }); }
     if (seen.some(function (h) { return h.hair; })) { out.push({ type: 'sway', kind: 'hair', name: 'Волосы' }); }
-    if (face) { out.push({ type: 'sway', kind: 'cloth', name: 'Одежда' }); }      // нет свободной ткани: движение уберёт scene.py
+    if (face || seen.some(function (h) { return h.hair; })) { out.push({ type: 'sway', kind: 'cloth', name: 'Одежда' }); }      // нет свободной ткани: движение уберёт scene.py
     return out;
   }
   window.awWho = async function (image, urls, hints) {       // только люди: когда где что движется, сказал чат

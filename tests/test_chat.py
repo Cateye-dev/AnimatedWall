@@ -227,7 +227,8 @@ class Together(Play):
         self.assertEqual((out['returned'], out['windows_filled']), (out['before'], [out['filled'], False]))
         self.assertEqual(out['right'][1][2], right)                                    # чат не остался за краем экрана
         self.assertEqual((out['alone'], out['gone']), ([False, None, True, True], True))                   # чат закрыли: программа во весь экран
-        self.assertEqual(Library(self.home).choices['window'][4], 1)                   # такой же откроется и в следующий раз
+        self.assertEqual(*out['home'])                                                 # и уменьшится она туда же, где была до чата
+        self.assertEqual(Library(self.home).choices['window'], [])                     # такой же откроется и в следующий раз
 
     def test_chat_repairs_its_code(self):
         out = self.play('repair')

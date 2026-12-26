@@ -14,6 +14,11 @@ Wallpaper or Wallpaper Engine. No API keys, no code. Free and open source.
 candles, the lamps and the moon by itself and shows the picture alive about ten seconds later. Turn off what you do not need,
 add rain, snow, stars or fog with one press. No chat, no account, and the picture never leaves your computer.
 
+**A drawn character comes alive too.** They breathe, blink and look after your mouse, and the wind moves their hair and clothes.
+The program finds the eyes and the hair by itself, and every movement has its own slider. A large face that looks at you works
+best. In profile the character breathes and the wind plays with the hair and clothes. From behind or far away they only
+breathe.
+
 **From words, or from a picture with a chat.**
 
 1. You describe the wallpaper, or give a picture and write what should move in it.

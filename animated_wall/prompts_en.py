@@ -60,7 +60,8 @@ smoke: steam or smoke. at: where it rises from; size: its height, like y.
 fog: fog. area.
 sway: what the wind moves: branches, grass, a flag, a curtain. Not furniture and not blankets. area; anchor: which edge stays still (top, bottom, left or right). A character's hair: kind hair, their clothes: kind cloth, a rough area is enough for these.
 breath: a person or a drawn character breathes. area: the whole figure.
-blink: they blink. gaze: their eyes follow the mouse. area: the face. Only if the face is turned to us and the eyes are open.
+blink: they blink. area: the face. Only if it is turned to us and the eyes are open.
+gaze: their eyes follow the mouse. area: the face, on the same condition.
 rays: a visible beam of light. from: where it shines from; area: the beam itself.
 lightning: lightning that is already in the picture. area: around it.
 glow: fireflies or dust in the air that are not in the picture. area; kind: fireflies or dust; color.
