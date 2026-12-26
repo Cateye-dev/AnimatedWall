@@ -1,7 +1,8 @@
-"""Собрать программу:  python tools/build.py [--check]
+"""Собрать программу:  python tools/build.py [--check] [--install]
 
 Получится папка dist/Animated Wall: её можно запускать и без установки. Если на компьютере есть Inno Setup, рядом появится
-установщик. --check: ещё и проверить собранное на невидимом рабочем столе, на экране ничего не появится.
+установщик. --check: ещё и проверить собранное на невидимом рабочем столе, на экране ничего не появится. --install: поставить программу
+установщиком, проверить и удалить. Это для пустой Windows на GitHub.
 
 Нужны библиотеки из requirements.txt и PyInstaller. Для раздачи программу собирает GitHub (.github/workflows/build.yml).
 """
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -97,9 +99,29 @@ def check(exe):
             shutil.rmtree(home, ignore_errors=True)
 
 
+def installed(setup):
+    """Установщик ставит программу, она работает, а после удаления не остаётся ни папки, ни ярлыка."""
+    app = Path(os.environ['LOCALAPPDATA']) / 'Programs' / NAME
+    left = [app, Path(os.environ['APPDATA']) / 'Microsoft/Windows/Start Menu/Programs' / f'{NAME}.lnk']
+    if any(p.exists() for p in left):
+        raise SystemExit('Animated Wall здесь уже стоит: чужую установку не трогаю, установщик не проверен')
+    quiet = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART']
+    subprocess.run([str(setup), *quiet], check=True, timeout=300)
+    if not all(p.exists() for p in left):
+        raise SystemExit('После установки нет папки или ярлыка в меню «Пуск»')
+    check(app / f'{NAME}.exe')
+    subprocess.run([str(app / 'unins000.exe'), *quiet], check=True, timeout=300)
+    end = time.monotonic() + 60                        # файлы стирает его копия, она заканчивает позже него самого
+    while any(p.exists() for p in left) and time.monotonic() < end:
+        time.sleep(1)
+    if any(p.exists() for p in left):
+        raise SystemExit('После удаления осталось: ' + ', '.join(str(f) for p in left if p.exists() for f in [p, *p.rglob('*')][:20]))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('--check', action='store_true', help='проверить собранное')
+    p.add_argument('--install', action='store_true', help='поставить программу, проверить и удалить: только на пустой Windows')
     a = p.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
     folder = program()
@@ -110,6 +132,9 @@ def main():
         print('проверено: окно открылось, готовые обои приняты, картинка ожила, персонаж моргает, просьбу слышно')
     setup = installer()
     print(f'установщик: {setup.relative_to(ROOT)}, {setup.stat().st_size / 1e6:.0f} МБ' if setup else 'установщик не собран: нет Inno Setup')
+    if a.install and setup:
+        installed(setup)
+        print('проверено: установщик поставил программу, она работает, после удаления ничего не осталось')
 
 
 if __name__ == '__main__':
