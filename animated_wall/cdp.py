@@ -188,10 +188,11 @@ class Browser:
 
 
 class Page:
-    """Одна страница. files: {'/index.html': (вид, байты) или (вид, байты, запреты)}, больше странице не достанется ничего."""
+    """Одна страница. files: {'/index.html': (вид, байты) или (вид, байты, запреты)}, больше странице не достанется ничего.
+    alone: отрезать её и от соседних страниц, только таким браузер даёт считать на нескольких ядрах сразу."""
 
-    def __init__(self, browser, files, width=1920, height=1080):
-        self.browser, self.files = browser, files
+    def __init__(self, browser, files, width=1920, height=1080, alone=False):
+        self.browser, self.files, self.alone = browser, files, alone
         self.errors, self.console, self.requests, self.blocked = [], [], [], []
         self.loaded = False
         self.inbox, self.answers, self.ignore = deque(), {}, set()
@@ -258,6 +259,8 @@ class Page:
             kind, body, *policy = self.files[path]
             self.requests.append(path)
             headers = [('Content-Type', kind), ('Cache-Control', 'no-store'), *(('Content-Security-Policy', x) for x in policy)]
+            if self.alone:
+                headers += [('Cross-Origin-Opener-Policy', 'same-origin'), ('Cross-Origin-Embedder-Policy', 'require-corp')]
             self._fire('Fetch.fulfillRequest', requestId=p['requestId'], responseCode=200,
                        responseHeaders=[{'name': k, 'value': v} for k, v in headers],
                        body=base64.b64encode(body).decode())

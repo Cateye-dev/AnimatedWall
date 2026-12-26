@@ -385,6 +385,9 @@
   }
 
   // ---- люди: где фигура, видно и этой модели, остальное найдёт people.js ----
+  function ready() {                                         // считаем на всех ядрах, кроме одного: компьютер человека не должен замереть
+    ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1; ort.env.wasm.wasmPaths = '/';
+  }
   function people(image, a, b, urls, hints) { return awPeople(image, grow(a.figure.map(function (v, i) { return (v + b.figure[i]) / 2; }), a.w, a.h), urls, hints); }
   function lively(who) {                                     // движения человека. Точное место каждого masks.js возьмёт у people.js
     var out = [], seen = who ? who.people : [], face = seen.some(function (h) { return h.eyes.length; });
@@ -395,7 +398,7 @@
     return out;
   }
   window.awWho = async function (image, urls, hints) {       // только люди: когда где что движется, сказал чат
-    ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = '/';
+    ready();
     var session = await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), a;
     H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H; a = await look(session, image, false); var b = await look(session, image, true); await session.release();
     var who = await people(image, a, b, urls, hints); return who && who.people.length ? { people: who.people, maps: who.maps, ms: who.ms } : null;
@@ -405,7 +408,7 @@
   // effects: то же, что ответ чата. off: место похоже, но уверенности нет, поэтому оно стоит. spares: что можно добавить.
   // seen и ms для журнала: доля места, уверенность, время
   window.awLook = async function (image, urls) {              // urls: где лежат модели, { scene, parts, points }
-    ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = '/';
+    ready();
     var t0 = performance.now(), session = await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), t1 = performance.now();
     H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H;
     var a = await look(session, image, false), b = await look(session, image, true), t2 = performance.now(), sure = [], unsure = [];

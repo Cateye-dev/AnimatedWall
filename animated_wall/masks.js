@@ -502,7 +502,7 @@
   }
   // Волосы. Первая сеть видит их хорошо только у лица, дальше путает с жилетом и плащом. Поэтому рядом с лицом берём её на слово, а дальше ищем пряди тех же цветов, и чем дальше, тем строже
   function strands(who, list, t, c) {
-    var i, step, z, far = new Float32Array(N).fill(9), low = new Float32Array(N), q = new Float32Array(N), o = new Float32Array(N), all = 0, need = 0, l, m;
+    var i, step, z, body = each(mean(who.figure, 3), 0.3, 0.7), far = new Float32Array(N).fill(9), low = new Float32Array(N), q = new Float32Array(N), o = new Float32Array(N), all = 0, need = 0, l, m;
     list.forEach(function (h) { need += 0.12 * h.size * h.size * H * H; for (i = 0; i < N; i++) { z = around(h, i); var d = Math.hypot(z[0], z[1]); if (d < far[i]) { far[i] = d; low[i] = z[1]; } } });
     for (i = 0; i < N; i++) { q[i] = far[i] < 1.35 && low[i] > -0.5 && low[i] < 1 ? smooth(0.5, 0.8, who.hair[i]) : 0; all += q[i]; }
     if (all < need) { return null; }                         // лысый, в шлеме или в капюшоне
@@ -510,14 +510,14 @@
     for (step = 0; step < 3; step++) {
       l = likely(c, q, o, t, ['grain']);
       for (i = 0; i < N; i++) {
-        var hope = (far[i] < 1 ? 7 : 3.4) * (who.hair[i] - 0.5) - 1.6 * Math.pow(Math.max(0, far[i] - 1.3), 1.2) - (far[i] > 1.2 ? 1.5 * who.cloth[i] : 0) + (low[i] < -0.7 ? -1 : 0);      // выше бровей волосы всё равно стоят, а шляпу за них принять легко
+        var hope = (far[i] < 1 ? 7 : 3.4) * (who.hair[i] - 0.5) - (0.5 + 1.1 * body[i]) * Math.pow(Math.max(0, far[i] - 1.3), 1.2) - (far[i] > 1.2 ? 1.5 * who.cloth[i] : 0) + (low[i] < -0.7 ? -1 : 0);      // выше бровей волосы всё равно стоят, а шляпу за них принять легко
         q[i] = far[i] > 3.6 ? 0 : 1 / (1 + Math.exp(-1.5 * (0.9 * Math.min(l[i], who.hair[i] < 0.2 ? 2.6 : 4) + hope)));
       }
       m = choose(t, q, N * 0.0002); for (i = 0; i < N; i++) { q[i] = Math.max(sure[i], q[i] * m[i]); o[i] = far[i] < 5 && !m[i] ? 1 : 0; }
     }
     m = spots(map(m, q, function (a, b) { return a && b > 0.25 ? 1 : 0; }), function (l) { return l.some(function (j) { return sure[j] > 0.5; }); });
     m = each(guided(m, 3, 0.0006), 0.2, 0.6); l = m.slice(); for (i = W; i < N - W; i++) { l[i] = Math.max(m[i], m[i - 1], m[i + 1], m[i - W], m[i + W]); }      // с обводкой вместе: иначе она останется на месте, когда прядь уйдёт
-    return { mask: l, far: far, low: low };
+    return { mask: l, far: far, low: low, body: body };
   }
   function reach(m) {                                        // сколько точек от каждого места до ближайшего, где m не ноль
     var d = new Float32Array(N), i, x, y; function at(x, y, more) { return x < 0 || y < 0 || x >= W || y >= H ? 999 : d[y * W + x] + more; }
@@ -533,13 +533,14 @@
       [-3, 3, -3 * W, 3 * W].forEach(function (d) { if (m[i + d] < 0.3) { edge[i] = 1; if (apart(lab, i, i + d) < 11) { cut[i] = 1; } } }); } }
     edge = mean(edge, 4); cut = mean(cut, 4); return each(reach(map(cut, edge, function (a, b) { return a > 0.04 && a > 0.5 * b ? 1 : 0; })), 1, far);
   }
-  // У самой головы волосы стоят, к кончикам качаются всё сильнее. Прядь, за которой виден фон, свободна, а лежащая на плечах почти стоит. Тонкая качается вовсю, а толстое вдали от лица может оказаться и рукавом: ему чуть-чуть. Выше глаз не трогаем: там макушка или шляпа
+  // У самой головы волосы стоят, к кончикам качаются всё сильнее. Прядь, за которой виден фон, свободна, а лежащая на плечах почти стоит. Тонкая и та, что летит по воздуху, качается вовсю, а толстое на теле вдали от лица может оказаться и рукавом: ему чуть-чуть. Выше глаз не трогаем: там макушка или шляпа
   function hair(e, who, list, u, m, put, t, c, lab) {
     var i, r = Math.max(2, Math.round(0.22 * u * H)), got = strands(who, list, t, c), power = new Float32Array(N), free; put.much = 0.16 * u; e.power = power; if (!got) { return; }
     var k = 0.2 * u * H, inner = reach(got.mask.map(function (v) { return v < 0.4 ? 1 : 0; })), core = reach(inner.map(function (v) { return v > k ? 1 : 0; })), thin = mean(core.map(function (v) { return v > k + 1.5 ? 1 : 0; }), Math.max(1, r >> 1));
     var whole = broken(got.mask, lab, 0.4 * u * H);
     free = mean(mean(who.figure.map(function (v, i) { return v > 0.5 || got.mask[i] > 0.5 ? 0 : 1; }), r), r);
-    for (i = 0; i < N; i++) { m[i] = got.mask[i]; power[i] = Math.min(1, Math.max(0, got.far[i] - 0.5) / 1.7) * Math.max(smooth(-0.05, 0.5, got.low[i] - 0.14), smooth(1.7, 2.5, got.far[i])) * (0.25 + 0.75 * smooth(0.04, 0.35, free[i])) * (1 - 0.7 * smooth(1.3, 1.9, got.far[i]) * smooth(0.6, 0.2, thin[i])) * whole[i]; }
+    for (i = 0; i < N; i++) { m[i] = got.mask[i]; power[i] = Math.min(1, Math.max(0, got.far[i] - 0.5) / 1.7) * Math.max(smooth(-0.05, 0.5, got.low[i] - 0.14), smooth(1.7, 2.5, got.far[i])) * (0.25 + 0.75 * smooth(0.04, 0.35, free[i])) * (1 - 0.7 * smooth(1.3, 1.9, got.far[i]) * smooth(0.6, 0.2, thin[i]) * got.body[i]) * whole[i]; }
+    visible(m, power, 0.03 * u * u * H * H);
   }
 
   // Одежда. Ткань первая сеть видит только на груди и плечах, поэтому дальше ищем те же цвета внутри фигуры: пенёк, меч и кот рядом
@@ -558,6 +559,10 @@
     q = spots(map(z, q, function (a, b) { return a && b > 0.3 ? 1 : 0; }), function (l) { return l.some(function (j) { return sure[j] > 0.5; }); }); q = each(guided(q, 3, 0.0008), 0.25, 0.65);
     edge = reach(who.figure.map(function (v) { return v < 0.5 ? 1 : 0; })); tied = reach(map(who.figure, q, function (f, v) { return f > 0.5 && v < 0.4 ? 1 : 0; })); whole = broken(q, lab, 0.4 * k);      // край у фона свободен, а у руки или пояса ткань пришита. Плащ вдали от тела полощется весь
     for (i = 0; i < N; i++) { m[i] = low[i] > 8 ? 0 : q[i] * smooth(0.1, 0.4, low[i]); e.power[i] = Math.max(0.8 * sheet[i], smooth(0.6, 0.05, edge[i] / k)) * loose[i] * whole[i] * smooth(0, 0.3, tied[i] / k); }
+    visible(m, e.power, 0.05 * k * k);
+  }
+  function visible(m, power, need) {                         // ползунок, от которого ничего не меняется, хуже, чем никакого: такое движение убираем
+    var sum = 0, i; for (i = 0; i < N; i++) { sum += m[i] * power[i]; } if (sum < need) { m.fill(0); }
   }
 
   // Готово: картинка с масками, одна под другой, и рамки областей в долях. Красный: где движется, зелёный: насколько сильно

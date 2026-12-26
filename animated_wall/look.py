@@ -41,7 +41,7 @@ def ask(browser, background, call):
     files = {f'/{path.name}': (KINDS[path.suffix], path.read_bytes()) for path in (HERE / 'look.js', HERE / 'people.js', *MODEL.iterdir()) if path.suffix in KINDS}
     files['/background.jpg'] = ('image/jpeg', Path(background).read_bytes())
     files['/index.html'] = ('text/html; charset=utf-8', (PAGE % call).encode('utf-8'))
-    page = cdp.Page(browser, files, 640, 360)
+    page = cdp.Page(browser, files, 640, 360, alone=True)
     try:
         page.open(timeout=WAIT)
         page.pump(WAIT, lambda: page.errors or page.js('!!(window.done || window.failed)', WAIT))
