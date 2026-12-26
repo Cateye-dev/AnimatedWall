@@ -227,6 +227,8 @@ def settings(h):
             time.sleep(0.3)
             h.program.saved.put(s.name, s.value)
         return image
+    h.open('Море точек')                               # первый раз просмотр встаёт в свой размер не сразу, а новый размер стирает холст. Часы у этих обоев стоят, заново рисовать некому
+    h.wait('Math.abs(parseFloat(preview.frame.style.height) - $("screen").clientHeight * screen.width / $("screen").clientWidth) < 0.01')
     for title in ('Море точек', 'Проба'):
         base = shot(title)
         out[title] = {'noise': live.difference(base, shot(title), 0)}
