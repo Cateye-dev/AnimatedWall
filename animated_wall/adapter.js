@@ -3,6 +3,7 @@
   'use strict';
   var names = /*NAMES*/{};          // имя в Wallpaper Engine: [имя в обоях, вид]
   var audio = /*AUDIO*/false;       // обои слушают музыку
+  var foreign = /*FOREIGN*/false;   // обои написал чат
 
   function later(error) { setTimeout(function () { throw error; }, 0); }
 
@@ -29,9 +30,9 @@
 
   // Пауза
   listener.setPaused = function (paused) {
-    if (typeof livelyWallpaperPlaybackChanged === 'function') {
-      livelyWallpaperPlaybackChanged(JSON.stringify({ IsPaused: !!paused }));
-    }
+    var text = JSON.stringify({ IsPaused: !!paused });
+    if (foreign) { window.postMessage(['playback', text], '*'); }      // код от чата не умеет перерисоваться на паузе, если сменился размер: за этим следит cage.py
+    else if (typeof livelyWallpaperPlaybackChanged === 'function') { livelyWallpaperPlaybackChanged(text); }
   };
 
   // Звук: 64 числа левого уха и 64 правого, громкость любая. Обои ждут 128 чисел от 0 до 1 от басов к верхам.

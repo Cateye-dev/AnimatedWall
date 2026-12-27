@@ -196,19 +196,22 @@ def read_settings(html):
 
 # --- файл обоев ---
 
+def start(html):
+    """Где в странице начинается содержимое: сразу за <!doctype html>, без него с первого знака. Тег <head> не ищем: чужой код мог бы
+    подставить его в комментарий или начать работать раньше него."""
+    m = re.match(r'(?:[ \t\n\f\r]|<!--[^>]*-->)*<!doctype[^>]*>\n?', html, re.I)          # другой пробел для браузера уже текст, с него началось бы <body>
+    return m.end() if m else 0
+
+
 def with_head(html, lines):
-    """Вписать строки в самое начало <head>, раньше любого скрипта страницы."""
-    m = re.search(r'<head\b[^>]*>', html, re.I)
-    if m:
-        return html[:m.end()] + '\n' + lines + html[m.end():].lstrip('\n')
-    m = re.search(r'<html\b[^>]*>', html, re.I) or re.search(r'<!doctype[^>]*>', html, re.I)
-    at = m.end() if m else 0
-    return html[:at] + '\n<head>\n' + lines + '</head>\n' + html[at:].lstrip('\n')
+    """Вписать строки раньше всего, что есть в странице. Браузер сам кладёт их в начало <head>."""
+    at = start(html)
+    return html[:at] + lines + html[at:]
 
 
 def protected(html):
     """Файл с запретом на сеть. Второй раз не дописываем."""
-    return html if 'http-equiv="Content-Security-Policy" content="' + CSP in html else with_head(html, HEAD_LINES)
+    return html if html.startswith(HEAD_LINES, start(html)) else with_head(html, HEAD_LINES)
 
 
 def with_background(html):

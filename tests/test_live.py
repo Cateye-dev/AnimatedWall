@@ -10,8 +10,12 @@ import time
 import unittest
 from pathlib import Path
 
+from PIL import Image
+
 from animated_wall import browser, cage, cdp, check, live, wall, wengine
 from animated_wall.walls import Wall
+
+from . import escape
 
 HERE = Path(__file__).parent
 EXE = next((browser.find(b) for b in browser.BROWSERS.values() if browser.find(b)), None)
@@ -144,7 +148,7 @@ class Cage(unittest.TestCase):
       parent.postMessage({ got: got, bands: bands && bands.length, paused: paused, frames: frames, can: can }, '*'); } });'''
 
     def ask(self, page):
-        page.js("window.__told = null; livelyPropertyListener('ask', 1); undefined")
+        page.js("window.__told = null; if (window.wall) { livelyPropertyListener('ask', 1); } else { postMessage(['property', 'ask', 1], '*'); } undefined")
         self.assertTrue(page.pump(5, lambda: page.js('window.__told')))
         return page.js('window.__told')
 
@@ -161,50 +165,98 @@ class Cage(unittest.TestCase):
             self.assertTrue(p.pump(5, lambda: p.js('born.length')))
             self.assertEqual(p.js('born'), [[960, 540, '</script-->\u2028']])
 
-    def test_all(self):
+    def listening(self):
+        """Обои, которые записывают всё, что до них дошло, и отвечают на вопрос."""
         html = PAGE.replace('BODY', '').replace('requestAnimationFrame(draw);\n</script>', 'requestAnimationFrame(draw);' + self.ASK + '\n</script>')
-        w = Wall('7K2M', 'Проба', html, wall.read_settings(html).items)
+        return Wall('7K2M', 'Проба', html, wall.read_settings(html).items)
+
+    def shown(self, browser, html):
+        p = cdp.Page(browser, {'/index.html': ('text/html; charset=utf-8', html.encode())}, 960, 540)
+        p.before_load('window.wallpaperRegisterAudioListener = f => { window.__sound = f; };'
+                      "window.addEventListener('message', e => { if (e.data && e.data.can) window.__told = e.data; });")
+        self.assertTrue(p.open())
+        return p
+
+    def rate(self, page):
+        a, t = self.ask(page)['frames'], page.js('performance.now()')
+        page.pump(1.5)
+        return 1000 * (self.ask(page)['frames'] - a) / (page.js('performance.now()') - t)
+
+    def paused(self, page):
+        page.pump(0.3)
+        told = self.ask(page)
+        page.pump(0.4)
+        self.assertEqual((told['paused'], self.ask(page)['frames']), (True, told['frames']))
+        return told['frames']
+
+    def test_lively(self):
         with cdp.Browser(EXE) as b:
-            p = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', wengine.page(w).encode())}, 960, 540)
-            p.before_load('window.wallpaperRegisterAudioListener = f => { window.__sound = f; };'
-                          "window.addEventListener('message', e => { if (e.data && e.data.can) window.__told = e.data; });")
-            self.assertTrue(p.open())
-            p.js(f"wallpaperPropertyListener.applyUserProperties({json.dumps(wengine.project(w)['general']['properties'])}); undefined")
-            p.js('wallpaperPropertyListener.applyGeneralProperties({fps: 20}); undefined')
+            p = self.shown(b, cage.caged(self.listening().html))
+            p.js("livelyPropertyListener('speed', 1); livelyPropertyListener('dotColor', '#FF8800'); undefined")
             self.ask(p)                # настройки дождались рамку, а звук идёт без остановки, старый ей не нужен
-            p.js('__sound(new Array(128).fill(0.4)); document.getElementById("wall").contentWindow.postMessage(["mouse", 30, 40], "*"); undefined')
+            p.js('livelyAudioListener(new Array(128).fill(0.4)); document.getElementById("wall").contentWindow.postMessage(["mouse", 30, 40], "*"); undefined')
             told = self.ask(p)
-            self.assertEqual([x for x in told['got'] if x[0] != 'ask'], [['speed', 1], ['dotColor', '#FF8800'], ['music', True], ['mouse', 30, 40]])
+            self.assertEqual([x for x in told['got'] if x[0] != 'ask'], [['speed', 1], ['dotColor', '#FF8800'], ['mouse', 30, 40]])
             self.assertEqual((told['bands'], told['paused']), (128, None))
             self.assertEqual(told['can'], {'open': 'undefined', 'RTCPeerConnection': 'undefined', 'WebTransport': 'undefined',
                                            'storage': False, 'parent': False})
-            a, t = told['frames'], p.js('performance.now()')
-            p.pump(1.5)
-            real = 1000 * (self.ask(p)['frames'] - a) / (p.js('performance.now()') - t)
-            self.assertAlmostEqual(real, 20, delta=4)
-            p.js('wallpaperPropertyListener.setPaused(true); undefined')
-            p.pump(0.3)
-            told = self.ask(p)
-            p.pump(0.4)
-            self.assertEqual((told['paused'], self.ask(p)['frames']), (True, told['frames']))
+            p.js('livelyWallpaperPlaybackChanged(\'{"IsPaused": true}\'); undefined')
+            self.paused(p)
             self.assertEqual((p.errors, p.blocked), ([], []))
+
+    def test_wallpaper_engine(self):
+        w = self.listening()
+        with cdp.Browser(EXE) as b:
+            p = self.shown(b, wengine.page(w))
+            p.js(f"wallpaperPropertyListener.applyUserProperties({json.dumps(wengine.project(w)['general']['properties'])}); undefined")
+            p.js('wallpaperPropertyListener.applyGeneralProperties({fps: 20}); __sound(new Array(128).fill(0.4)); undefined')
+            told = self.ask(p)
+            self.assertEqual([x for x in told['got'] if x[0] != 'ask'], [['speed', 1], ['dotColor', '#FF8800'], ['music', True]])
+            self.assertEqual((told['bands'], told['paused']), (128, None))
+            self.assertEqual([told['can'][n] for n in ('open', 'RTCPeerConnection', 'WebTransport')], ['undefined'] * 3)
+            self.assertAlmostEqual(self.rate(p), 20, delta=4)
+            p.js('wallpaperPropertyListener.setPaused(true); undefined')
+            before = self.paused(p)
+            p.resize(800, 450)
+            p.pump(0.9)
+            self.assertGreater(self.paused(p), before)                                 # новый размер стёр холст: проснулись, нарисовали и замерли
+            self.assertEqual((p.errors, p.blocked), ([], []))
+
+    def test_background_stays(self):
+        """Картинка человека видна и в запертых обоях. В Wallpaper Engine она лежит внутри страницы: файлы с диска чужому коду закрыты."""
+        html = '<!doctype html><html><head><style>body { margin: 0; background: url("./background.jpg") }</style></head><body></body></html>'
+        with tempfile.TemporaryDirectory() as home:
+            picture = Path(home, 'background.jpg')
+            Image.new('RGB', (960, 540), '#4080C0').save(picture)
+            pages = {'Lively': cage.caged(html), 'Wallpaper Engine': wengine.page(Wall('7K2M', 'Проба', html, [], background=picture))}
+            self.assertNotIn('background.jpg', pages['Wallpaper Engine'])
+            self.assertNotIn('file:', pages['Lively'] + pages['Wallpaper Engine'])
+            for name, page in pages.items():
+                with self.subTest(name):
+                    for got, want in zip(escape.color(EXE, page, picture.read_bytes()), (64, 128, 192)):
+                        self.assertAlmostEqual(got, want, delta=4)
+
+    def test_no_way_out_of_lively(self):
+        """Ни один известный способ не выводит код от чата в сеть."""
+        out = escape.attack(EXE, cage.caged)
+        # Увести рамку на другую страницу нельзя, но браузер успевает один раз подключиться туда, ничего не передав
+        knocks = {name for name, seen in out.items() if name in escape.LEAVING and seen == {'подключение'}}
+        self.assertEqual({name: seen for name, seen in out.items() if name not in knocks}, {})
+
+    def test_no_way_out_of_wallpaper_engine(self):
+        """В ней рамка не помогла бы: из любой рамки там видно всю страницу. Поэтому замок другой."""
+        out = escape.attack(EXE, lambda html: wengine.page(Wall('7K2M', 'Проба', html, [])), escape.LIKE_ENGINE, as_file=True)
+        self.assertEqual(out, {})
 
     def test_new_size_on_pause(self):
         """Новый размер стирает холст. На паузе обои просыпаются на миг, рисуют и замирают снова."""
-        html = PAGE.replace('BODY', '').replace('requestAnimationFrame(draw);\n</script>', 'requestAnimationFrame(draw);' + self.ASK + '\n</script>')
         with cdp.Browser(EXE) as b:
-            p = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', cage.caged(html).encode())}, 960, 540)
-            p.before_load("window.addEventListener('message', e => { if (e.data && e.data.can) window.__told = e.data; });")
-            self.assertTrue(p.open())
+            p = self.shown(b, cage.caged(self.listening().html))
             p.js('livelyWallpaperPlaybackChanged(\'{"IsPaused": true}\'); undefined')
-            p.pump(0.4)
-            before = self.ask(p)['frames']
+            before = self.paused(p)
             p.resize(800, 450)
             p.pump(0.9)
-            told = self.ask(p)
-            p.pump(0.4)
-            self.assertGreater(told['frames'], before)
-            self.assertEqual((told['paused'], self.ask(p)['frames']), (True, told['frames']))
+            self.assertGreater(self.paused(p), before)
 
 
 @unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
@@ -246,7 +298,10 @@ class LiveCheck(unittest.TestCase):
         self.assertIn('пустой', run(PAGE.replace('BODY', 'g.clearRect(0, 0, c.width, c.height);')).block[0])
 
     def test_error(self):
-        self.assertIn('nope is not defined', run(PAGE.replace('BODY', 'nope();')).block[0])
+        """Номер строки чат ищет в своём файле, а не в том, куда мы дописали замок."""
+        html = PAGE.replace('BODY', 'nope();')
+        line = next(n for n, text in enumerate(html.split('\n'), 1) if 'nope' in text)
+        self.assertIn(f'nope is not defined, строка {line}', run(html).block[0])
 
     def test_hidden_network(self):
         r = run(PAGE.replace('BODY', "if (!s.i) { s.i = new Image(); s.i.src = ['ht', 'tps:', '//example.com/a.png'].join(''); }"))

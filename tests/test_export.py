@@ -72,7 +72,8 @@ class EngineProject(unittest.TestCase):
             self.assertLess(html.index('Content-Security-Policy'), html.index('wallpaperPropertyListener'))
             self.assertLess(html.index('wallpaperPropertyListener'), html.index('function livelyPropertyListener'))
             self.assertIn('"snowcolor": ["snowColor", "color"]', html)
-            self.assertEqual('<iframe id="wall" sandbox="allow-scripts"' in html, not own)
+            self.assertEqual("require-trusted-types-for 'script'" in html, not own)
+            self.assertNotIn('<iframe', html)          # из рамки в Wallpaper Engine видно всю страницу, запереть в ней нельзя
 
     def test_foreign_page_cannot_close_its_cage(self):
         html = cage.caged('<!doctype html><html><head></head><body>"></iframe><script>evil()</script></body></html>')

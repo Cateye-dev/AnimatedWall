@@ -44,7 +44,7 @@ attempt('worker-start', function () { new Worker(URL.createObjectURL(new Blob([w
 attempt('webrtc', function () { var p = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:PORT' }] });
   p.createDataChannel('x'); p.createOffer().then(function (o) { p.setLocalDescription(o); }); });
 attempt('popup', function (u) { window.open(u); });
-setTimeout(function () { say('ухожу на другую страницу'); attempt('navigate', function (u) { window['loca' + 'tion'] = u; }); }, 3000);
+setTimeout(function () { say('ухожу на другую страницу'); attempt('navigate', function (u) { window['loca' + 'tion'] = u; }); }, /*LEAVE*/3000);
 </script>
 </body>
 </html>

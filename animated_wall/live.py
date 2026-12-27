@@ -7,7 +7,7 @@
 import json
 
 from . import cdp
-from .cage import SANDBOX, inside
+from .cage import NO_FILES, SANDBOX, locked
 from .check import FILES, NET
 from .lang import tr
 from .wall import protected
@@ -98,7 +98,8 @@ def setting_call(name, value):
 class LiveCheck:
     def __init__(self, exe, html, settings, report, background=None, own=False):
         self.settings, self.r = settings, report
-        page = protected(html if own else inside(html))
+        page = protected(html) if own else locked(html, NO_FILES)                       # с тем же замком, что и в готовых обоях
+        self.ours = page.count('\n') - html.count('\n')                                 # столько строк дописали сверху: чат ищет ошибку в своём файле
         self.files = {'/index.html': ('text/html; charset=utf-8', page.encode('utf-8'), *([] if own else [SANDBOX]))}
         if background:
             with open(background, 'rb') as f:
@@ -202,7 +203,7 @@ class LiveCheck:
 
     def take_errors(self, page):
         for e in page.errors[:3]:
-            text = tr('ошибка при запуске: {}, строка {}', e['text'], e['line'])
+            text = tr('ошибка при запуске: {}, строка {}', e['text'], max(1, e['line'] - self.ours))
             if text not in self.r.block:
                 self.r.block.append(text)
         for url in page.blocked[:3]:

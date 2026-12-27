@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import desktop, files
-from .cage import caged, frames
+from .cage import for_engine, frames
 from .processes import find_process
 from .wall import protected, with_head
 from .winapi import user32
@@ -145,14 +145,14 @@ def listens(wall):
 
 
 def page(wall):
-    """index.html для Wallpaper Engine: запрет на сеть, переходник, потом сами обои. Код от ИИ сидит в клетке."""
+    """index.html для Wallpaper Engine: запрет на сеть, переходник, потом сами обои. Код от ИИ заперт."""
     keys = keys_for(wall.settings)
     names = {keys[s.name]: [s.name, s.type] for s in wall.settings}
     code = ADAPTER.read_text(encoding='utf-8')
     code = code.replace('/*NAMES*/{}', json.dumps(names, ensure_ascii=True))
     code = code.replace('/*AUDIO*/false', 'true' if listens(wall) else 'false')
     if not wall.own:
-        return caged(wall.html, code)
+        return for_engine(wall.html, code.replace('/*FOREIGN*/false', 'true'), wall.background)
     return protected(with_head(wall.html, f'{frames(30)}<script>\n{code}</script>\n'))
 
 
@@ -181,7 +181,7 @@ def make_folder(engine, name, wall, cover=None):
     except (OSError, ValueError):
         old = None
     files.write_text(place / 'index.html', page(wall))
-    files.copy_background(wall.background, place)
+    files.copy_background(wall.background if wall.own else None, place)                # у обоев от чата фон внутри страницы
     about = project(wall, old)
     if cover and ours(place / str(about.get('preview') or PREVIEW)):
         shutil.copyfile(cover, place / PREVIEW)

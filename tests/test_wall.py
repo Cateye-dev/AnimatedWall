@@ -123,6 +123,13 @@ class Protected(unittest.TestCase):
         for text in ('<!doctype html><body>x</body></html>', '<html><body>x</body></html>', '<p>x</p>'):
             self.assertIn('Content-Security-Policy', wall.protected(text))
 
+    def test_code_cannot_hide_from_it(self):
+        """Запрет стоит раньше любого чужого слова, что бы ни было в странице."""
+        for before in ('<!-- animated-wall 7K2M -->\n<!DOCTYPE html>\n', '<!doctype html>', ''):
+            for page in ('<script>evil()</script><head></head>', '<!-- <head> --><script>evil()</script>', f'<!-- {wall.HEAD_LINES} --><script>evil()</script>',
+                         '<!--><script>evil()</script>--><!doctype html><head></head>', '\u00a0<!doctype html><script>evil()</script>'):
+                self.assertEqual(wall.protected(before + page), before + wall.HEAD_LINES + page)
+
 
 class Background(unittest.TestCase):
     def test_forgotten_picture_is_shown(self):

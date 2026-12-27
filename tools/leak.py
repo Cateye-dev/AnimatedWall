@@ -4,8 +4,9 @@
     python tools/leak.py we
     python tools/leak.py lively --bare     те же обои без запрета, для сравнения
 
-Проверочные обои tests/samples/leak.html всеми способами стучатся на сервер, который эта же программа поднимает на
-компьютере. Наружу ничего не уходит. В конце папка с проверочными обоями удаляется.
+Проверочные обои tests/samples/leak.html и tests/escape.py всеми способами стучатся на порты этого же компьютера. Наружу ничего
+не уходит. В конце папка с проверочными обоями удаляется. В Lively список способов «уйти» может быть не пуст: код уйти не может,
+но браузер успевает один раз подключиться, ничего не передав.
 """
 import argparse
 import shutil
@@ -22,6 +23,7 @@ from PIL import Image                                                           
 
 from animated_wall import desktop, files, lively, wall, wengine                        # noqa: E402
 from animated_wall.walls import Wall                                                   # noqa: E402
+from tests import escape                                                               # noqa: E402
 
 FOLDER = 'animated-wall-leak-test'
 
@@ -68,25 +70,27 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8')
     desktop.make_dpi_aware()
     server = Server()
+    traps = {name: escape.Trap() for name in escape.pages(1)}
+    ways, long = escape.together(traps)
     html = (ROOT / 'tests' / 'samples' / 'leak.html').read_text(encoding='utf-8').replace('PORT', str(server.port))
+    html = html.replace('/*LEAVE*/3000', str(1000 * round(long))).replace('</body>', ways + '</body>')
     s = wall.read_settings(html)
     w = Wall('LEAK', s.title, html, s.items)
     if args.program == 'lively':
         app = lively.find()
         before = lively.current(app)
         folder = lively.make_folder(app, FOLDER, w, Image.new('RGB', (1920, 1080)))
-        if args.bare:
-            files.write_text(folder / 'index.html', html)
-        lively.turn_on(app, folder)
     else:
         engine = wengine.find()
         folder = wengine.make_folder(engine, FOLDER, w)
-        if args.bare:
-            page = (folder / 'index.html').read_text(encoding='utf-8')
-            files.write_text(folder / 'index.html', page.replace(wall.CSP, "default-src * 'unsafe-inline' 'unsafe-eval' data: blob:"))
+    if args.bare:
+        files.write_text(folder / 'index.html', html)
+    if args.program == 'lively':
+        lively.turn_on(app, folder)
+    else:
         wengine.in_window(engine, folder, 'aw-leak')
-    time.sleep(10)
-    seen = sorted(set(server.seen))
+    time.sleep(long + 8)
+    seen = sorted(set(server.seen) | {f'{name} ({", ".join(sorted(trap.seen))})' for name, trap in traps.items() if trap.seen})
     print(f"{args.program}, {'без запрета' if args.bare else 'с запретом'}: дошло {len(seen)}: {', '.join(seen) or 'ничего'}")
     if args.program == 'lively':
         if before and before[0] != FOLDER:
