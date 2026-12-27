@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from animated_wall import browser, desktop, gallery, making, receive, scene, wall
+from animated_wall import browser, desktop, gallery, lang, making, receive, scene, wall
 from animated_wall.job import Job, Stopped, Trouble
 from animated_wall.library import CHOICES, Library, Version, fit
 from animated_wall.pages import UI, WALL, Pages
@@ -451,6 +451,19 @@ class Asked(Home):
         places = [(s['text'], s['now'], s['sure']) for s in self.news[-1]['value']['wall']['settings'] if s['place'] >= 0]
         self.assertEqual(places, [('Небо', 1, True), ('Вода', 0, True), ('Туман', 0, False)])
 
+    def author_stays(self, saved):
+        """Автор, лицензия и ссылка остаются с чужой картинкой, что бы человек ни стёр. Уже сказанное второй раз не пишем."""
+        saved.source |= {'licence': 'CC BY-SA 4.0', 'terms': 'https://by-sa'}
+        who, licence, moved = whole = gallery.credit(saved.source).split('\n')
+        own = 'Снято у озера. Lake, фото: Ann (https://x.org/lake), CC BY-SA 4.0, https://by-sa. Оживлено в Animated Wall. Обои под той же лицензией.'
+        for story, left in (('Моё озеро, https://x.org/lake', whole), (f'Моё озеро\n\n{licence}\n{moved}', [who]), (f'Моё озеро\n\n{who}\n{moved}', [licence]), (f'{who}\n{licence}', [moved]),
+                            (f'{who}\n{licence}\nДвижение добавлено в Animated Wall.', [moved]), (f'Joanna, Lake. https://x.org/lake\n{licence}\n{moved}', [who]), (own, []), ('\n'.join(whole), [])):
+            saved.tell('story', story)
+            self.assertEqual(saved.wall().description, '\n\n'.join([story, *(['\n'.join(left)] if left else [])]))
+        self.addCleanup(lang.use, 'ru')
+        lang.use('en')
+        self.assertEqual(saved.wall().description, '\n'.join(whole))                   # язык поменяли: по-английски то же самое не повторяем
+
     def test_somebody_elses_picture_stays_at_home(self):
         self.assertEqual((self.ask('begin')['value']['wall']['origin'], self.saved.wall().author), ('', ''))
         self.saved.source = {'title': 'Lake', 'author': 'Ann', 'licence': 'CC BY 4.0', 'terms': 'https://by', 'page': 'https://x.org/lake', 'free': True}
@@ -463,6 +476,7 @@ class Asked(Home):
         self.assertEqual(saved.wall().description, 'Моё озеро\n\n' + gallery.credit(saved.source))
         saved.tell('story', saved.wall().description)
         self.assertEqual(saved.wall().description.count('https://x.org/lake'), 1)      # второй раз автора не дописываем
+        self.author_stays(saved)
         with unittest.mock.patch('animated_wall.wengine.find'):
             self.program.saved = saved
             saved.source['free'] = False

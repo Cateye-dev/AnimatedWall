@@ -349,12 +349,12 @@ class Saved:
                     self.genre or workshop.guess(f'{self.title}. {self.description}. {v.about}'), self.rating, v.own, self.source.get('author', ''), self.source.get('licence', ''))
 
     def told(self):
-        """Описание для всех. Автора чужой картинки называем всегда, даже если человек написал своё."""
+        """Описание для всех. Автора чужой картинки и лицензию называем всегда, даже если человек написал своё или стёр их строки."""
         about = self.version().about
         if not self.source:
             return self.story or workshop.story(about)
         text = self.story or about.strip()
-        return text if self.source['page'] in text else '\n\n'.join(x for x in (text, gallery.credit(self.source)) if x)
+        return '\n\n'.join(x for x in (text, gallery.credit(self.source, text)) if x)
 
     def tell(self, name, value):
         """Человек поправил то, что увидят в Steam Workshop. False: так нельзя, осталось прежнее."""

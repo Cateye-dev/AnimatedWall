@@ -32,7 +32,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from . import cdp, foreign, look
 from .files import write_text
 from .job import Trouble, checker
-from .lang import tr
+from .lang import both, tr
 
 log = logging.getLogger(__name__)
 WHO = 'AnimatedWall/1.2 (+https://github.com/Cateye-dev/AnimatedWall)'      # кто спрашивает: Википедия и музеи просят представляться
@@ -928,8 +928,14 @@ class Eyes:
 
 # --- кто автор ---
 
-def credit(source):
-    """Кто автор, для описания обоев: так просят лицензии. Адреса в конце строк, чтобы точка к ним не прилипла. source: Found.about()."""
-    who = ', '.join(x for x in (tr('«{}»', source['title']), source['author'], source['page']) if x)
-    same = ' ' + tr('Обои под той же лицензией.') if re.search('BY-SA|GFDL|FAL|Free Art', source['licence']) else ''
-    return '\n'.join([tr('Картинка: {}', who), tr('Лицензия: {}', f"{source['licence']}, {source['terms']}"), tr('Движение добавлено в Animated Wall.') + same])
+def credit(source, text=''):
+    """Кто автор, для описания обоев: так просят лицензии. Адреса в конце строк, чтобы точка к ним не прилипла. source: Found.about().
+    text: что человек написал сам. Строку, в которой всё уже сказано там, пропускаем."""
+    def said(*facts):
+        return all(re.search(rf'(?<!\w){re.escape(fact)}(?!\w)', text) for fact in facts if fact)
+    title, author, page, licence, terms = (source[name] for name in ('title', 'author', 'page', 'licence', 'terms'))
+    same = 'Обои под той же лицензией.' if re.search('BY-SA|GFDL|FAL|Free Art', licence) else ''
+    lines = ((said(title, author, page), tr('Картинка: {}', ', '.join(x for x in (tr('«{}»', title), author, page) if x))),
+             (said(licence, terms), tr('Лицензия: {}', f'{licence}, {terms}')),
+             (said('Animated Wall') and any(said(x) for x in both(same)), ' '.join(x for x in (tr('Движение добавлено в Animated Wall.'), same and tr(same)) if x)))
+    return '\n'.join(line for known, line in lines if not known)

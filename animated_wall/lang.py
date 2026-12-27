@@ -134,6 +134,11 @@ def use(language=''):
     return now
 
 
+def both(text):
+    """Эта фраза на обоих языках."""
+    return text, EN.get(text, text)
+
+
 def tr(text, *values):
     """Этот текст на языке программы. values встают на места {}."""
     text = EN.get(text, text) if now == 'en' else text
