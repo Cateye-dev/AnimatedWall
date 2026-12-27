@@ -6,7 +6,7 @@ Make your own live wallpaper for Windows. Give it a picture, and the picture com
 a wallpaper in words, and the AI chat you already use makes it. Either way it ends up moving on your desktop through Lively
 Wallpaper or Wallpaper Engine. No API keys, no code. Free and open source.
 
-![Animated Wall: a winter lake with sliders for snow, water and stars](docs/pictures/tune-en.jpg)
+![Animated Wall: a winter lake with sliders for snow, water and northern lights](docs/pictures/tune-en.jpg)
 
 ## How it works
 
@@ -18,6 +18,8 @@ lights”, “slower”. No chat, no account, and the picture never leaves your 
 **From a ready picture.** Do not have one? Press “Find a picture”: the best photos of Wikimedia Commons, the photos of WordPress
 and paintings from three museums. Such pictures may be changed and shared. Animated Wall writes down the author and the license,
 and they go to the Steam Workshop together with the wallpaper.
+
+![Find a picture: paintings from museums, and what will move in each of them](docs/pictures/find-en.jpg)
 
 **A drawn character comes alive too.** They breathe, blink and look after your mouse, and the wind moves their hair and clothes.
 The program finds the eyes and the hair by itself, and every movement has its own slider. A large face that looks at you works
