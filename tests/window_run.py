@@ -586,6 +586,98 @@ def thinking(h):
     return out
 
 
+def refused(h):
+    """Просьбы страницы срываются. Окно должно сказать об этом, а кнопки остаться живыми."""
+    p, out = Programs(h.program.library.home), {}
+    h.program.window.program = h.program
+
+    def broken(name):
+        """Эта просьба теперь срывается. Вернёт, как её починить."""
+        def fails(*_):
+            raise OSError('сорвалось нарочно')
+        fails.for_page = True
+        setattr(h.program, name, fails)
+        return lambda: delattr(h.program, name)
+
+    def soon(condition, seconds=4):
+        end = time.monotonic() + seconds
+        while not (done := h.js(f'return !!({condition})')) and time.monotonic() < end:
+            time.sleep(0.05)
+        return done
+
+    def says(name, press, pause=0.4):
+        """Что написано внизу и живы ли кнопки, когда эта просьба сорвалась."""
+        mend = broken(name)
+        h.js(press)
+        time.sleep(pause)
+        out[name] = h.js('return [$("hint").textContent, $("hint").classList.contains("trouble"), $("next").disabled]')
+        mend()
+    h.open('Проба')
+    says('tweak', 'menu.turn(true); $("wish").value = "романтика"; $("send").click()', 0.8)            # через 0,3 секунды появилось бы «Думаю»
+    h.js('erase("wall", now.wall.id)')
+    out['gone'] = soon('!$("undo").hidden')
+    says('undo', '$("undo").click()')
+    h.js('$("undo").click()')
+    out['back'] = soon('now.wall && now.wall.title === "Проба" || now.recent.some(x => x.title === "Проба")')
+    h.open('Проба')
+    # экспорт: новая обложка не сохранилась, а обои всё равно ставятся
+    mend = broken('snap')
+    h.js('$("next").click()')
+    soon('on("export") && share.found')
+    h.js('$("next").click()')
+    out['exported'] = soon('share.result', 25)
+    mend()
+    # список программ один раз не прочитался: лист продолжает смотреть
+    mend = broken('places')
+    time.sleep(2.5)
+    mend()
+    p.stands['lively'] = False
+    out['looks'] = soon('share.found.places.length === 1', 6)
+    says('export', 'share.result = null; share.draw(); $("next").click()', 1.5)
+    h.js('$("workshop").click()')
+    soon('on("post")')
+    says('to_engine', '$("next").click()')
+    # новое название не записалось: останется на очереди, а уйти с листа всё равно можно
+    says('fill', '$("s-title").value = "Озеро"; $("s-title").dispatchEvent(new Event("input"))', 0.8)
+    out['later'] = h.js('return post.late.has("title")')
+    mend = broken('fill')
+    h.js('$("back").click()')
+    out['away'] = soon('on("export") && share.found')
+    mend()
+    # «Взять готовую»: искать не вышло, потом не вышло взять картинку
+    h.js('$("back").click(); $("again").click()')
+    soon('on("start")')
+    h.program.gallery.find = lambda *_: None           # в интернет отсюда не ходим
+    says('drop', 'send("drop", ["", "own"], [new File(["x"], "x.png")])')
+    says('find', 'find.open()')
+    out['empty'] = h.js('return [$("finds").className, $("finds").textContent, find.busy]')
+    h.js('find.search(); find.take({ turn: find.turn, cards: [{ key: "k", title: "Озеро", author: "", licence: "", size: "" }], more: false, done: true }); find.choose("k")')
+    says('take', '$("next").click()')
+    out['free'] = h.js('return [find.taken, on("find")]')
+    h.program.visible = lambda *_: 1 / 0               # это спрашивает сам лист: человеку говорить нечего
+    h.program.visible.for_page = True
+    h.js('hint("тихо"); find.near.add("k"); find.watch()')
+    time.sleep(0.8)
+    out['quiet'] = h.js('return $("hint").textContent')
+    # знакомство: чат выбрать не вышло
+    mend = broken('choose')
+    h.js('meet.open("b"); meet.pick("gemini")')
+    time.sleep(0.4)
+    out['meet'] = h.js('return [$("wait").className, $("wait").textContent]')
+    mend()
+    # сорвалась самая первая просьба: окно всё равно появится
+    shown = threading.Event()
+
+    def seen():
+        shown.set()
+    seen.for_page = True
+    h.program.shown = seen
+    broken('begin')
+    h.js('setTimeout(() => location.reload(), 50)')
+    out['shown'] = shown.wait(10)
+    return out
+
+
 def kept(h):
     """Окно открывается таким, каким его закрыли. Сценарий идёт три раза подряд с одной папкой."""
     frame, hwnd = h.window.frame, h.window.frame.hwnd

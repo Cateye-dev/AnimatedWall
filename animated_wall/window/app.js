@@ -24,14 +24,24 @@ function icon(name) {
 
 const link = chrome.webview, waiting = new Map(), news = {};
 let last = 0;
-function ask(name, ...args) {
-  return new Promise((done, fail) => { waiting.set(++last, [done, fail]); link.postMessage({ id: last, name, args }); });
+function ask(name, ...args) { return send(name, args); }
+function send(name, args, files = null) {              // files: вместе с просьбой уходят сами файлы
+  return new Promise((done, fail) => {
+    waiting.set(++last, [done, fail]);
+    if (files) { link.postMessageWithAdditionalObjects({ id: last, name, args }, files); } else { link.postMessage({ id: last, name, args }); }
+  });
 }
 link.addEventListener('message', ({ data }) => {
   if (!data.id) { news[data.news](data.value); return; }
   const [done, fail] = waiting.get(data.id);
   waiting.delete(data.id);
   if (data.error) { fail(new Error(data.error)); } else { done(data.value); }
+});
+// Просьба сорвалась. Подробности программа уже записала в log.txt, а здесь говорим об этом и отпираем то, что ждало ответа
+addEventListener('unhandledrejection', () => {
+  if (meet.page === 'b' && meet.is === 'open') { meet.hear({ is: 'trouble', why: words.failed }); return; }
+  if (on('post')) { post.check(); } else if (on('export') && !on('work') && share.found) { share.draw(); } else if (on('find')) { find.fell(); }
+  hint(words.failed, true);
 });
 
 /* --- просмотр --- */
@@ -93,7 +103,7 @@ const preview = {
     if (!this.ready || !wall.own) { return; }
     const shot = await new Promise(done => { this.shot = done; this.send('shot'); setTimeout(done, patience, ''); });
     if (this.frame !== frame || !shot) { return; }
-    const got = await ask('snap', wall.page, shot);
+    const got = await ask('snap', wall.page, shot).catch(() => null);       // останется прежняя обложка: экспорту это не мешает
     if (!got || now.wall !== wall) { return; }
     Object.assign(wall, got);
     glow(wall);
@@ -475,8 +485,10 @@ const share = {
   // Программу могут поставить или открыть, пока лист на экране: смотрим каждые две секунды
   async look() {
     clearTimeout(this.timer);
-    const mine = this.last = {}, found = await ask('places', this.to);
+    const mine = this.last = {}, found = await ask('places', this.to).catch(() => null);
     if (mine !== this.last || !on('export') || on('work')) { return; }      // пока ждали, спросили ещё раз: этот ответ устарел
+    this.timer = setTimeout(() => this.look(), 2000);
+    if (!found) { if (!this.found) { hint(words.failed, true); } return; }
     if (this.found && found.places.length !== this.found.places.length) {
       this.found = this.to = this.result = null;       // поставили или убрали программу: отмечаем заново
       this.look();
@@ -484,7 +496,6 @@ const share = {
     }
     this.to = found.to;
     if (JSON.stringify(found) !== JSON.stringify(this.found)) { this.found = found; this.draw(); }
-    this.timer = setTimeout(() => this.look(), 2000);
   },
   draw() {
     const { places, on: here, choice } = this.found, chosen = this.chosen();
@@ -620,8 +631,7 @@ $('send').onclick = () => {
   const what = $('wish').value.trim();
   if (!what) { $('wish').focus(); } else if (!menu.local) { ask('edit', what); } else {
     const wait = setTimeout(() => hint(words.think), 300);
-    ask('tweak', what).then(state => {                 // без интернета понимаем не всё
-      clearTimeout(wait);
+    ask('tweak', what).finally(() => clearTimeout(wait)).then(state => {       // без интернета понимаем не всё
       choosing(false);
       if (state.tweaked) {
         show({ ...state, soft: true, at: '' });
@@ -728,7 +738,7 @@ function give(files) {
   if (!files.length || meet.page || on('post')) { return; }
   const way = on('find') ? 'own' : !on('start') ? menu.local ? 'own' : 'web' : tab === 'own' ? 'own' : 'web';
   if (on('start') && tab === 'chat' && !on('work') && !example(texts.chat)) { texts.own = texts.chat || texts.own; }     // слова уже написаны: они о картинке
-  link.postMessageWithAdditionalObjects({ id: 0, name: 'drop', args: [on('start') ? texts.own : '', way] }, files);
+  send('drop', [on('start') ? texts.own : '', way], files);
 }
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); give(e.dataTransfer.files); });
@@ -768,13 +778,14 @@ async function speak(language) {                       // язык сменил 
 }
 
 addEventListener('DOMContentLoaded', async () => {      // остальные файлы страницы уже на месте
-  const { language, languages, met, claude_sends, pixabay, chats, chat, site, ...state } = await ask('begin');
-  Object.assign(menu, { chats, chat, site, languages });
-  find.has = pixabay;
-  say_all(language);
-  document.documentElement.style.setProperty('--shape', Math.min(2.4, Math.max(1.33, screen.width / screen.height)));
-  for (const box of document.querySelectorAll('.claude')) { box.checked = claude_sends; }
-  now = state;
-  if (met) { show(state); } else { meet.open('a'); }
-  ask('shown');
+  try {
+    const { language, languages, met, claude_sends, pixabay, chats, chat, site, ...state } = await ask('begin');
+    Object.assign(menu, { chats, chat, site, languages });
+    find.has = pixabay;
+    say_all(language);
+    document.documentElement.style.setProperty('--shape', Math.min(2.4, Math.max(1.33, screen.width / screen.height)));
+    for (const box of document.querySelectorAll('.claude')) { box.checked = claude_sends; }
+    now = state;
+    if (met) { show(state); } else { meet.open('a'); }
+  } finally { ask('shown'); }                          // и когда что-то сорвалось: невидимое окно человеку не закрыть
 });

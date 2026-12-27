@@ -5,10 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from PIL import Image
 
 from animated_wall import browser, cdp, check, hear, scene, things, wall, wishes
+from animated_wall.job import Trouble
 from animated_wall.library import Library, Version
 
 EDGE = browser.find(browser.BROWSERS['edge'])
@@ -209,6 +211,13 @@ class Planting(unittest.TestCase):
         self.assertIn('Радуга', self.saved.offers())                                   # место никуда не делось
         birds = scene.rows(scene.read(self.saved.html())[2], 2)[1]
         self.assertEqual([birds.getpixel((32, y))[0] for y in (5, 30)], [255, 0])
+
+
+class Deaf(unittest.TestCase):
+    def test_no_browser_is_left_to_the_chat(self):
+        """Невидимый браузер взять неоткуда: просьбу поймёт чат, а программа не срывается."""
+        with mock.patch.object(hear, 'checker', side_effect=Trouble('для проверки нужен Edge или Chrome')), self.assertLogs(hear.log, 'WARNING'):
+            self.assertEqual(hear.Ear()('романтика'), [])
 
 
 @unittest.skipUnless(EDGE, 'нужен Edge')

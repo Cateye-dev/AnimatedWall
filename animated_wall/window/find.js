@@ -28,8 +28,9 @@ const find = {
   },
   leave() {                                            // модели на карточки смотреть больше не нужно
     clearTimeout(this.timer);
-    ask('visible', []);
+    this.see([]);
   },
+  see(keys) { ask('visible', keys).catch(() => null); },                   // не вышло: спросим, когда список сдвинут
   close() {
     this.leave();
     turn(this.from);
@@ -95,6 +96,13 @@ const find = {
     this.rest = more && this.empty < 4;                // четыре страницы подряд без новых картинок: хватит
     if (this.cards.size || this.rest) { this.further(); } else { this.none(...{ net: [words.fNoNet], busy: [words.fBusy] }[trouble] || [words.fNothing, '']); }
   },
+  fell() {                                             // просьба сорвалась: больше её не ждём
+    if (this.taken) { this.taken = false; this.watch(); }
+    if (!this.busy) { return; }
+    this.busy = this.rest = false;
+    for (const place of $('finds').querySelectorAll('span.shot')) { place.remove(); }
+    if (!this.cards.size) { this.none(words.failed); }
+  },
   further() {                                          // до низа недалеко: ищем следующие
     const box = $('finds');
     if (!on('find') || this.busy || !this.rest || box.scrollHeight - box.scrollTop - box.clientHeight > FEW) { return; }
@@ -143,7 +151,7 @@ const find = {
   }, { root: $('finds') }),
   watch() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => { if (on('find') && this.near.size) { ask('visible', [...this.near]); } }, 300);
+    this.timer = setTimeout(() => { if (on('find') && this.near.size) { this.see([...this.near]); } }, 300);
   },
 
   choose(key) {

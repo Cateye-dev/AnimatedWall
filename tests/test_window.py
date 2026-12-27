@@ -643,6 +643,16 @@ class RealWindow(unittest.TestCase):
         out = self.run_window('thinking')
         self.assertLess(max(out['minimize'], out['close']), 1.5, out)                  # а просьба идёт четыре секунды
 
+    def test_page_says_when_it_did_not_work(self):
+        """Программа не справилась с просьбой: одна строка внизу, и ничего не заперто. Подробности лежат в log.txt."""
+        out, said = self.run_window('refused'), 'Не вышло. Попробуй ещё раз'
+        for name in ('tweak', 'undo', 'export', 'to_engine', 'fill', 'drop', 'take'):
+            self.assertEqual(out[name], [said, True, False], name)
+        for name in ('gone', 'back', 'exported', 'looks', 'later', 'away', 'shown'):
+            self.assertIs(out[name], True, name)
+        self.assertEqual((out['find'][:2], out['empty'], out['free'], out['quiet']), ([said, True], ['none', said + 'Ещё раз', False], [False, True], 'тихо'))
+        self.assertEqual(out['meet'], ['trouble', said])
+
     def test_closed_in_the_middle_of_a_check(self):
         out = self.run_window('closing')
         self.assertTrue(out['checking'])

@@ -121,10 +121,10 @@ const meet = {
 
   async look() {                                       // программу могут поставить прямо сейчас: смотрим каждые две секунды
     clearTimeout(this.watch);
-    const { places } = await ask('places');
+    const got = await ask('places').catch(() => null);
     if (this.page !== 'c') { return; }
-    if (JSON.stringify(places) !== JSON.stringify(this.found)) { this.found = places; this.homes(); }
     this.watch = setTimeout(() => this.look(), 2000);
+    if (got && JSON.stringify(got.places) !== JSON.stringify(this.found)) { this.found = got.places; this.homes(); }
   },
   homes() {
     const found = this.found || [], none = this.found && !found.length;

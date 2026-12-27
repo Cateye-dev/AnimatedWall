@@ -7,7 +7,7 @@ import json
 import logging
 
 from . import cdp
-from .job import checker
+from .job import Trouble, checker
 from .look import HERE, KINDS, MODEL
 
 log = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ class Ear:
             if not said:
                 raise cdp.CdpError(page.js('window.failed') or 'модель не ответила')
             return [tuple(x) for x in said]
-        except (cdp.CdpError, OSError) as e:           # мало памяти или браузер упал: просьбу поймёт чат
+        except (cdp.CdpError, OSError, Trouble) as e:  # мало памяти, браузер упал или его нет совсем: просьбу поймёт чат
             log.warning('не расслышала: %s', e)
             self.deaf = True
             return []

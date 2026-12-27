@@ -39,7 +39,7 @@ const post = {
   save(name) {
     clearTimeout(this.late.get(name));
     this.late.delete(name);
-    return ask('fill', name, $('s-' + name).value);
+    return ask('fill', name, $('s-' + name).value).catch(e => { this.late.set(name, 0); throw e; });      // не записалось: ещё раз со следующим нажатием
   },
   write(name) {                                        // на диск пишем, когда рука остановилась
     clearTimeout(this.late.get(name));
@@ -59,7 +59,7 @@ const post = {
     hint(trouble ? words.trouble + trouble : words.sOpened, !!trouble);
   },
   async close() {
-    await this.done();
+    await this.done().catch(() => null);               // записать не вышло, но уйти отсюда можно всегда
     show({ ...await ask('begin'), at: 'export' });
   },
 };
