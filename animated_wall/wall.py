@@ -1,5 +1,6 @@
 """Ответ чата: найти в тексте свой файл, разобрать настройки, дописать запрет на сеть, сохранить фон."""
 import json
+import math
 import re
 import secrets
 from dataclasses import dataclass, field
@@ -115,16 +116,24 @@ def line(value, most):
 
 def number(value):
     """Число из настройки: int, float или строка с числом. None: не число."""
-    if isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
-    if isinstance(value, str):
-        try:
-            value = float(value.replace(',', '.'))
-        except ValueError:
-            return None
-    if not isinstance(value, (int, float)) or value != value or abs(value) == float('inf'):
+    try:
+        value = float(value.replace(',', '.') if isinstance(value, str) else value)
+    except (ValueError, OverflowError):
         return None
-    return int(value) if float(value).is_integer() else round(float(value), 6)
+    if not math.isfinite(value):
+        return None
+    return int(value) if value.is_integer() else round(value, 6)
+
+
+def finite(text):
+    """Число из JSON как есть. NaN, бесконечность и число в тысячу знаков: None, и дальше они не идут."""
+    value = float(text)
+    return None if not math.isfinite(value) else int(text) if len(text) < 16 and text.lstrip('-').isdigit() else value
+
+
+JSON = json.JSONDecoder(parse_float=finite, parse_int=finite, parse_constant=finite)      # для всего, что написал чат
 
 
 def color(value):
@@ -146,14 +155,14 @@ def read_settings(html):
         out.problems.append(tr('в файле нет блока настроек aw-settings'))
         return out
     try:
-        data = json.loads(m[1])
+        data = JSON.decode(m[1])
         props = data['properties']
         if not isinstance(props, dict):
             raise TypeError
     except json.JSONDecodeError as e:
         out.problems.append(tr('блок настроек aw-settings не читается как JSON: {}, строка {}', e.msg, e.lineno))
         return out
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, RecursionError):      # последнее: скобка в скобке тысячи раз подряд
         out.problems.append(tr('в блоке настроек aw-settings нет раздела properties'))
         return out
     out.title, out.about = line(data.get('title'), 128), line(data.get('about'), ABOUT)

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import things
 from .lang import tr
-from .wall import line
+from .wall import JSON, line
 
 ENGINE = Path(__file__).with_name('engine.js')
 MASKS = Path(__file__).with_name('masks.js')
@@ -84,8 +84,8 @@ def find(text, number):
     body = re.sub(r'(?m)^\s*//.*$|(?<=[\s,])//[^"\n]*$', '', text[start:])
     body = re.sub(r',(\s*[}\]])', r'\1', body)           # лишняя запятая в конце списка
     try:
-        return json.JSONDecoder().raw_decode(body)[0]
-    except json.JSONDecodeError:
+        return JSON.raw_decode(body)[0]
+    except (ValueError, RecursionError):
         return {}                                       # наше, но оборвано или испорчено
 
 
@@ -131,6 +131,8 @@ def fan(e):
     far = [((x - x0) * 16 / 9, y - y0) for poly in e['area'] for x, y in poly]
     most = max(math.hypot(*p) for p in far)
     turns = sorted(math.atan2(y, x) for x, y in far if math.hypot(x, y) > most * 0.3)
+    if not turns:                                      # все углы в одной точке
+        return False
     gap = max([b - a for a, b in zip(turns, turns[1:])] + [turns[0] + 2 * math.pi - turns[-1]])
     return 2 * math.pi - gap > 0.4
 

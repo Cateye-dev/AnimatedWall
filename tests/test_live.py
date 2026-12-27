@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -302,6 +303,15 @@ class LiveCheck(unittest.TestCase):
         html = PAGE.replace('BODY', 'nope();')
         line = next(n for n, text in enumerate(html.split('\n'), 1) if 'nope' in text)
         self.assertIn(f'nope is not defined, строка {line}', run(html).block[0])
+
+    def test_hundreds_of_settings(self):
+        """Каждую настройку проверяем отдельным запуском. Сотни ползунков заняли бы минуты, поэтому смотрим первые."""
+        items = [wall.Setting(f's{i}', 'slider', f's{i}', 1, 0, 2, 1) for i in range(300)]
+        going, asked = live.LiveCheck(EXE, '', wall.Settings(items=items), check.Report()), []
+        with mock.patch.object(live.cdp, 'Page'), mock.patch.object(going, 'shot', side_effect=lambda page, s, base: asked.append(s) or Image.new('RGB', (16, 9))):
+            going.each_setting(None)
+        self.assertEqual([s.name for s in asked if s], [f's{i}' for i in range(24)])
+        self.assertTrue(any('300' in note for note in going.r.warn), going.r.warn)
 
     def test_hidden_network(self):
         r = run(PAGE.replace('BODY', "if (!s.i) { s.i = new Image(); s.i.src = ['ht', 'tps:', '//example.com/a.png'].join(''); }"))

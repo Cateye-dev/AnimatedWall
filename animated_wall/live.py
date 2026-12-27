@@ -16,6 +16,7 @@ SIZE = (1920, 1080)
 OTHER_SIZES = ((1280, 800), (2560, 1080))       # обычный ноутбук и широкий экран
 BLANK_SPREAD = 2.0                              # разброс яркости: меньше это пустой экран
 CPU_LIMIT = 10.0                                # процентов одного ядра
+MOST = 24                                       # столько настроек проверяем: на каждую уходит отдельный запуск, а просим мы от 3 до 8
 STILL = 'ничего не движется'                    # так об этом говорим чату, по этим же словам узнаёт making.py
 
 COUNT_FRAMES = '''(() => { const raf = window.requestAnimationFrame.bind(window); window.__awFrames = 0;
@@ -238,7 +239,10 @@ class LiveCheck:
         noise = difference(self.base, self.shot(page, None, {}), 0)
         self.exact = noise == 0
         self.r.facts['exact'] = self.exact
-        dead = [s for s in self.settings.items if not self.changes(page, s, {})]
+        items = self.settings.items[:MOST]
+        if len(items) < len(self.settings.items):
+            self.r.warn.append(f'настроек {len(self.settings.items)}, проверили первые {MOST}')
+        dead = [s for s in items if not self.changes(page, s, {})]
         off = {s.name: True for s in self.settings.items if s.type == 'checkbox' and not s.value}
         if dead and off:               # например, «чувствительность» работает только с включённой музыкой
             self.base = self.shot(page, None, off)

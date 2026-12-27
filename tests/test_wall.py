@@ -84,6 +84,11 @@ class ReadSettings(unittest.TestCase):
 
     def test_bad_numbers(self):
         self.assertTrue(self.read('{"a": {"type": "slider", "value": 1, "min": 5, "max": 5, "step": 1}}').problems)
+        for bad in ('NaN', '1e999', '9' * 400, '9' * 5000, '"1e999"'):
+            self.assertIn('неверные числа', self.read('{"a": {"type": "slider", "value": %s, "min": 0, "max": 5}}' % bad).problems[0], bad[:20])
+
+    def test_endless_nesting(self):
+        self.assertTrue(self.read('[' * 100000).problems)
 
 
 class CheckText(unittest.TestCase):

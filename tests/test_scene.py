@@ -62,6 +62,20 @@ class Answer(unittest.TestCase):
         dust, branch = scene.clean({'effects': room[1:]})[1]
         self.assertEqual((dust['type'], branch.get('strength', 1)), ('glow', 1))
 
+    def test_rays_from_one_point(self):
+        """Чат назвал местом лучей одну и ту же точку: веера из неё не выйдет, но и ошибки нет."""
+        rays, = scene.clean(json.loads(marked(type='rays', area=[[50, 20]] * 3)))[1]
+        self.assertIs(rays['fan'], False)
+
+    def test_impossible_numbers(self):
+        """NaN, бесконечность и число в тысячу знаков: такое место или свойство пропускаем, до страницы оно не доходит."""
+        huge = '9' * 5000
+        for bad in ('NaN', 'Infinity', '-Infinity', '1e999', huge):
+            text = marked(area=[[0, 60], [100, 60], ['?', 80], [100, 100], [0, 100]], strength='?', dir=['?', 0.5]).replace('"?"', bad)
+            title, (water,), _ = scene.clean(scene.find(text, '7K2M'))
+            self.assertEqual((title, water['area'], set(water)), ('Берег', [[[0, 0.6], [1, 0.6], [1, 1], [0, 1]]], {'type', 'name', 'area'}), bad[:20])
+        self.assertEqual(scene.find(marked(area=['?']).replace('"?"', '[' * 100000), '7K2M'), {})
+
     def test_nothing_to_move(self):
         for data in ({}, None, {'effects': 'вода'}, {'effects': []}):
             self.assertEqual(scene.clean(data)[1], [])
