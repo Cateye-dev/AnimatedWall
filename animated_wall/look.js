@@ -475,7 +475,7 @@
     if (!sure.length && !unsure.length && !more.list.length) {   // что это за место, непонятно: пусть решит человек
       more.list = [{ type: 'rain', name: 'Дождь' }, { type: 'snow', name: 'Снег' }, { type: 'glow', kind: 'dust', name: 'Пылинки', area: [[0, 0], [100, 0], [100, 100], [0, 100]] }];
     }
-    if (sky && sky.ok && !up && !more.list.some(function (e) { return e.type === 'stars'; })) { more.list.push({ type: 'clouds', name: 'Небо', still: true, area: sky.area, except: sky.except.concat(sky.thin) }); }      // чистое небо: плыть нечему, зато птицам есть где летать
+    if (sky && !up && !more.list.some(function (e) { return e.type === 'stars'; })) { more.list.push({ type: 'clouds', name: 'Небо', still: true, area: sky.area, except: sky.except.concat(sky.thin) }); }      // чистое небо: плыть нечему, зато птицам есть где летать
     function about(p) { return p && { share: +p.share.toFixed(3), sure: +p.sure.toFixed(3), argue: +p.argue.toFixed(3) }; }
     lively(who).reverse().forEach(function (e) { (e.off ? unsure : sure).unshift(e); });      // человек на картинке главный: его ползунки первые
     return { effects: sure.concat(unsure), spares: more.list, who: who && who.people.length ? { people: who.people, maps: who.maps } : null,
