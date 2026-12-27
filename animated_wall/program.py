@@ -307,6 +307,8 @@ class Program:
             return tr('Wallpaper Engine не нашлась')
         try:
             folder = wengine.make_folder(engine, self.saved.id, self.saved.wall(), workshop.cover(self.saved))
+        except wengine.Broken:
+            return tr('запись об этих обоях в Wallpaper Engine испорчена. Вернись назад и поставь обои ещё раз')
         except OSError as e:
             log.exception('проект не записался')
             return tr('не могу записать обои в папку {}: {}', 'Wallpaper Engine', e.strerror or e)

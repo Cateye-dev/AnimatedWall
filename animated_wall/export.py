@@ -3,6 +3,7 @@
 Обои кладём во все отмеченные программы, а включаем в одной: две сразу рисуют друг поверх друга.
 """
 import os
+import shutil
 from dataclasses import dataclass
 
 from . import lively, wengine, workshop
@@ -67,8 +68,7 @@ def put(job, saved, chosen, on):
         if home.folder(p.program, saved.id).exists():
             old.add(p.id)
         try:
-            folders[p.id] = (lively.make_folder(p.program, saved.id, wall, saved.cover()) if p.id == 'lively'
-                             else wengine.make_folder(p.program, saved.id, wall, workshop.cover(saved)))
+            folders[p.id] = lively.make_folder(p.program, saved.id, wall, saved.cover()) if p.id == 'lively' else to_engine(job, p.program, saved, wall)
         except OSError as e:
             raise Trouble(tr('не могу записать обои в папку {}: {}', p.name, e.strerror or e)) from e
     if not on:
@@ -76,6 +76,16 @@ def put(job, saved, chosen, on):
     job.step('turn')
     turn = turn_on_lively if on.id == 'lively' else turn_on_engine
     return turn(job, on.program, folders[on.id], wall, on.id in old)
+
+
+def to_engine(job, engine, saved, wall):
+    cover = workshop.cover(saved)
+    try:
+        return wengine.make_folder(engine, saved.id, wall, cover)
+    except wengine.Broken as e:
+        job.ask(tr('Запись об этих обоях в Wallpaper Engine испорчена. Если они уже в Мастерской, новая публикация создаст там второй предмет. Сделать запись заново?'))
+        shutil.copyfile(e.args[0], saved.folder / 'project.broken.json')               # не рядом: ту папку Wallpaper Engine публикует целиком
+        return wengine.make_folder(engine, saved.id, wall, cover, anew=True)
 
 
 def turn_on_lively(job, app, folder, wall, again):

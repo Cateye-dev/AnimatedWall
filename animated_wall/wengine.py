@@ -33,6 +33,12 @@ ADAPTER = Path(__file__).with_name('adapter.js')
 PREVIEW, OURS = 'preview.jpg', b'Animated Wall'          # картинка обоев для библиотеки и пометка внутри неё: она наша
 STEAM_ID = '431960'
 OPENING, AGAIN = 25, 4                                 # столько секунд ждём её окно, и через столько просим ещё раз
+BUSY = 2                                               # столько ждём project.json, если его как раз записывает она сама
+KEPT = re.compile(r'"(version|workshopid|workshopurl|visibility|preview)"\s*:\s*("(?:[^"\\\x00-\x1f]|\\/)*"|0|[1-9]\d*)')      # что спасаем из испорченного
+
+
+class Broken(Exception):
+    """project.json испорчен, и номера предмета в Мастерской в нём не видно. Записать новый можно только с согласия человека."""
 
 
 @dataclass
@@ -124,15 +130,13 @@ def project(wall, old=None):
     """Содержимое project.json. old: прежний файл, если обои уже ставили: чужие для нас поля сохраняем."""
     if wall.genre not in GENRES or wall.rating not in RATINGS:
         raise ValueError('такого жанра или возраста в Wallpaper Engine нет')
-    out = dict(old or {})
+    out = {'type': 'web', 'file': 'index.html', **(old or {})}
     general = dict(out.get('general') or {})
     props = properties(wall.settings)
     if 'schemecolor' in (general.get('properties') or {}):
         props['schemecolor'] = general['properties']['schemecolor']
     general['properties'] = props
-    if not old:
-        general['supportsaudioprocessing'] = listens(wall)
-        out.update(type='web', file='index.html')
+    general['supportsaudioprocessing'] = listens(wall) or bool(general.get('supportsaudioprocessing'))       # включил человек: не трогаем
     out.update(title=wall.title[:128], description=wall.description, tags=[wall.genre], contentrating=wall.rating, general=general)
     if wall.rating == 'Everyone':
         out.update(ratingsex='none', ratingviolence='none')
@@ -171,15 +175,37 @@ def ours(path):
         return True
 
 
-def make_folder(engine, name, wall, cover=None):
+def record(place, anew=False):
+    """Поля прежнего project.json. None: этих обоев здесь ещё не было. Файл пишет и сама Wallpaper Engine: занят или записан
+    наполовину, немного ждём. Так и остался испорченным: спасаем из него хотя бы номер предмета в Мастерской."""
+    path, end = place / 'project.json', time.monotonic() + (0 if anew else BUSY)
+    while True:
+        try:
+            old = json.loads(path.read_text(encoding='utf-8-sig'))
+            if isinstance(old, dict):
+                return old
+        except FileNotFoundError:
+            return None
+        except OSError:
+            if time.monotonic() > end:
+                raise
+        except ValueError:
+            pass
+        if time.monotonic() > end:
+            break
+        time.sleep(0.2)
+    kept = {name: json.loads(value) for name, value in KEPT.findall(path.read_text(encoding='utf-8', errors='replace'))}
+    if 'workshopid' not in kept and not anew:
+        raise Broken(path)
+    return kept
+
+
+def make_folder(engine, name, wall, cover=None, anew=False):
     """Папка обоев среди проектов человека. Повторный вызов обновляет ту же папку. cover: картинка для библиотеки, файл от
-    workshop.cover()."""
+    workshop.cover(). anew: прежний project.json испорчен, и человек согласился на новый."""
     place = folder(engine, name)
     place.mkdir(parents=True, exist_ok=True)
-    try:
-        old = json.loads((place / 'project.json').read_text(encoding='utf-8-sig'))
-    except (OSError, ValueError):
-        old = None
+    old = record(place, anew)
     files.write_text(place / 'index.html', page(wall))
     files.copy_background(wall.background if wall.own else None, place)                # у обоев от чата фон внутри страницы
     about = project(wall, old)

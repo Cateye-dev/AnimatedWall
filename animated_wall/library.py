@@ -18,12 +18,11 @@ import os
 import re
 import shutil
 import threading
-import time
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 from . import check, gallery, scene, things, wall, wengine, workshop
-from .files import folder_name, write_json, write_text
+from .files import folder_name, swap, write_json, write_text
 from .lang import tr
 from .walls import Wall
 
@@ -386,16 +385,13 @@ def save_cover(image, folder):
 
 
 def move(place, to):
-    """Перенести папку. Антивирус или Проводник могут на миг её задержать, поэтому пробуем несколько раз. False: не вышло."""
-    for wait in (0.1, 0.3, 0.6, 0):
-        try:
-            os.replace(place, to)
-            return True
-        except OSError:
-            if not wait or not place.exists():
-                log.warning('не переносится %s', place, exc_info=True)
-                return False
-            time.sleep(wait)
+    """Перенести папку. False: не вышло, её так и держит другая программа."""
+    try:
+        swap(place, to)
+        return True
+    except OSError:
+        log.warning('не переносится %s', place, exc_info=True)
+        return False
 
 
 class Library:

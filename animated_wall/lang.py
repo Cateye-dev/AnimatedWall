@@ -50,6 +50,10 @@ EN = {
         'the model could not do it even after two fixes. Describe a simpler wallpaper or pick a stronger model',
 
     'Wallpaper Engine не нашлась': 'Wallpaper Engine is not found',
+    'Запись об этих обоях в Wallpaper Engine испорчена. Если они уже в Мастерской, новая публикация создаст там второй предмет. Сделать запись заново?':
+        'The Wallpaper Engine record of this wallpaper is broken. If it is already in the Workshop, publishing again will create a second item there. Make a new record?',
+    'запись об этих обоях в Wallpaper Engine испорчена. Вернись назад и поставь обои ещё раз':
+        'the Wallpaper Engine record of this wallpaper is broken. Go back and add the wallpaper again',
     '1 из 2.': '1 of 2.', '2 из 2.': '2 of 2.', 'Нажми «{}»': 'Press “{}”', 'Меню «{}», «{}», потом «{}»': 'Menu “{}”, “{}”, then “{}”',
     'окно Wallpaper Engine не открылось. Щёлкни два раза по её значку у часов': 'the Wallpaper Engine window did not open. Double-click its icon near the clock',
     'Чат ответил? Нажми «Копировать»': 'Has the chat answered? Press “Copy”',

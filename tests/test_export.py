@@ -7,15 +7,30 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import contextmanager
 from ctypes import wintypes as W
 from pathlib import Path
 from unittest import mock
 
-from animated_wall import cage, desktop, export, files, lively, wall, wengine
+from animated_wall import cage, desktop, export, files, job, lively, wall, wengine
 from animated_wall.walls import Wall
-from animated_wall.winapi import WNDPROC, user32
+from animated_wall.winapi import WNDPROC, kernel32, user32
 
 HERE = Path(__file__).parent
+kernel32.CreateFileW.restype = W.HANDLE
+kernel32.CreateFileW.argtypes = [W.LPCWSTR, W.DWORD, W.DWORD, ctypes.c_void_p, W.DWORD, W.DWORD, W.HANDLE]
+
+
+@contextmanager
+def held(path, seconds, share=0):
+    """Другая программа открыла файл и отпустит его через столько секунд. share: 0 его и не прочитать, 3 нельзя только заменить."""
+    handle = kernel32.CreateFileW(str(path), 0x80000000, share, None, 3, 0, None)                              # GENERIC_READ, OPEN_EXISTING
+    timer = threading.Timer(seconds, kernel32.CloseHandle, (handle,))
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.join()
 
 
 def lake(**changed):
@@ -62,6 +77,14 @@ class EngineProject(unittest.TestCase):
         self.assertIn('schemecolor', p['general']['properties'])
         self.assertNotIn('gone', p['general']['properties'])
 
+    def test_music_is_turned_on_and_never_off(self):
+        """Без этой пометки Wallpaper Engine звука обоям не даёт. А включил её человек, так и останется."""
+        quiet, loud = lake(html=lake().html.replace('livelyAudioListener', 'nobody')), lake()
+        hears = lambda now, old=None: wengine.project(now, old)['general']['supportsaudioprocessing']
+        self.assertEqual((hears(quiet), hears(loud)), (False, True))
+        self.assertIs(hears(loud, wengine.project(quiet)), True)                       # музыку добавили правкой
+        self.assertIs(hears(quiet, wengine.project(loud)), True)
+
     def test_wrong_genre(self):
         with self.assertRaises(ValueError):
             wengine.project(lake(genre='Снег'))
@@ -107,6 +130,47 @@ class EngineFolder(unittest.TestCase):
         (place / 'preview.gif').write_bytes(shot)
         wengine.make_folder(self.engine, 'x', lake(), red)
         self.assertEqual((read()['preview'], (place / 'preview.jpg').read_bytes()), ('preview.gif', shot))
+
+    def test_number_in_the_workshop_is_not_lost(self):
+        """project.json пишет и сама Wallpaper Engine. Без номера предмета следующая публикация создала бы в Мастерской второй."""
+        file = wengine.make_folder(self.engine, 'x', lake()) / 'project.json'
+        own = {'version': 3, 'workshopid': '123', 'workshopurl': 'steam://url/CommunityFilePage/123', 'visibility': 'public'}
+        files.write_json(file, json.loads(file.read_text(encoding='utf-8')) | own)
+        good = file.read_text(encoding='utf-8')
+
+        def again(title, **more):
+            wengine.make_folder(self.engine, 'x', lake(title=title), **more)
+            now = json.loads(file.read_text(encoding='utf-8'))
+            self.assertEqual((now['title'], now['type'], now['file']), (title, 'web', 'index.html'))
+            return {k: now[k] for k in own if k in now}
+        with held(file, 0.6):
+            self.assertEqual(again('Занят'), own)
+        with held(file, 0.5, share=3):
+            self.assertEqual(again('Читают'), own)
+        file.write_text(good[:200], encoding='utf-8')                                  # как раз записывает
+        late = threading.Timer(0.5, file.write_text, (good,), {'encoding': 'utf-8'})
+        late.start()
+        self.assertEqual(again('Дописала'), own)
+        file.write_text(good.replace(',', '', 1), encoding='utf-8')                    # человек правил сам и стёр запятую
+        self.assertEqual(again('Без запятой'), own)
+        for broken in ('', good[:200], '[]', '\0' * 300):
+            file.write_text(broken, encoding='utf-8')
+            with self.assertRaises(wengine.Broken):
+                wengine.make_folder(self.engine, 'x', lake())
+            self.assertEqual(file.read_text(encoding='utf-8'), broken)                 # без спроса не трогаем
+        self.assertEqual(again('Согласился', anew=True), {})
+        self.assertEqual([p.name for p in file.parent.iterdir() if p.suffix == '.new'], [])
+
+    def test_person_is_asked_before_a_broken_record_is_replaced(self):
+        file = wengine.make_folder(self.engine, 'x', lake()) / 'project.json'
+        file.write_text('{"title": "Сн', encoding='utf-8')
+        saved, asked = mock.Mock(id='x', folder=self.home, wall=lake), []
+        work = job.Job(lambda news: news['question'] and (asked.append(news['question']), work.again()))
+        with mock.patch.object(export.workshop, 'cover', lambda saved: None):
+            self.assertIs(export.put(work, saved, [export.Place('engine', 'Wallpaper Engine', self.engine, False)], None), False)
+        self.assertIn('второй предмет', asked[0])
+        self.assertEqual(json.loads(file.read_text(encoding='utf-8'))['title'], lake().title)
+        self.assertEqual((self.home / 'project.broken.json').read_text(encoding='utf-8'), '{"title": "Сн')
 
     def test_window_opens_even_if_the_engine_is_still_starting(self):
         told, seen = [], [(0, False), (0x55, True), (0x55, True), (0x55, True), (0x77, False)]              # с прошлого раза открыт редактор

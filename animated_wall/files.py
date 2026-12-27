@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 
 from .wall import BACKGROUND
@@ -19,6 +20,18 @@ def folder_name(title, number):
     return '-'.join(p for p in ('animated-wall', text, number.lower()) if p)
 
 
+def swap(place, to):
+    """Поставить файл или папку на место. Антивирус, Проводник или Wallpaper Engine могут на миг их держать: пробуем не раз."""
+    for wait in (0.1, 0.3, 0.6, 0):
+        try:
+            os.replace(place, to)
+            return
+        except OSError:
+            if not wait or not Path(place).exists():
+                raise
+            time.sleep(wait)
+
+
 def write_text(path, text):
     """Записать файл целиком или никак: сначала рядом, потом на место. На место он идёт, когда уже лежит на диске, а не в памяти
     Windows: иначе выключат свет, и вместо записанного останутся нули."""
@@ -28,7 +41,11 @@ def write_text(path, text):
         file.write(text)
         file.flush()
         os.fsync(file.fileno())
-    os.replace(tmp, path)
+    try:
+        swap(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def write_json(path, data):
