@@ -48,18 +48,7 @@
   function agree(a, b, k) { return grow(a[k].map(function (v, i) { return (v + b[k][i]) / 2; }), a.w, a.h); }      // среднее двух взглядов: прямого и в зеркало
 
   // ---- пятна и их обводка ----
-  function pieces(m) {                                       // связные пятна: [{ list, x0, y0, x1, y1 }]
-    var seen = new Uint8Array(N), out = [], i, j, x, y, s, st;
-    for (i = 0; i < N; i++) {
-      if (seen[i] || !m[i]) { continue; }
-      s = { list: [], x0: W, y0: H, x1: 0, y1: 0 }; st = [i]; seen[i] = 1;
-      while (st.length) { j = st.pop(); x = j % W; y = j / W | 0; s.list.push(j); s.x0 = Math.min(s.x0, x); s.x1 = Math.max(s.x1, x); s.y0 = Math.min(s.y0, y); s.y1 = Math.max(s.y1, y);
-        if (x && m[j - 1] && !seen[j - 1]) { seen[j - 1] = 1; st.push(j - 1); } if (x < W - 1 && m[j + 1] && !seen[j + 1]) { seen[j + 1] = 1; st.push(j + 1); }
-        if (y && m[j - W] && !seen[j - W]) { seen[j - W] = 1; st.push(j - W); } if (y < H - 1 && m[j + W] && !seen[j + W]) { seen[j + W] = 1; st.push(j + W); } }
-      out.push(s);
-    }
-    return out;
-  }
+  function pieces(m) { return awPieces(m, W, H); }
   function outline(s) {                                      // идём вдоль края пятна, держась за него левой рукой, потом выпрямляем до 56 точек
     var on = new Uint8Array(N), D = [[1, 0], [0, 1], [-1, 0], [0, -1]], x = s.list[0] % W, y = s.list[0] / W | 0, p = [], d = 0, x0, y0, eps = 1, q;
     s.list.forEach(function (j) { on[j] = 1; });

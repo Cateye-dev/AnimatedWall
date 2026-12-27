@@ -57,27 +57,8 @@
       t = o.slice(); for (i = 0; i < w * h; i++) { if (t[i] === on) { continue; } j = i % w; if (j && t[i - 1] === on || j < w - 1 && t[i + 1] === on || i >= w && t[i - w] === on || i < w * (h - 1) && t[i + w] === on) { if (o === m) { o = m.slice(); } o[i] = on; } } }
     return o;
   }
-  function blobs(m, w, h) {                                  // связные пятна, от большого к маленькому
-    var seen = new Uint8Array(w * h), out = [], i, j, x, y, s, st;
-    for (i = 0; i < w * h; i++) {
-      if (seen[i] || !m[i]) { continue; }
-      s = { list: [], x0: w, y0: h, x1: 0, y1: 0 }; st = [i]; seen[i] = 1;
-      while (st.length) { j = st.pop(); x = j % w; y = j / w | 0; s.list.push(j); s.x0 = Math.min(s.x0, x); s.x1 = Math.max(s.x1, x); s.y0 = Math.min(s.y0, y); s.y1 = Math.max(s.y1, y);
-        if (x && m[j - 1] && !seen[j - 1]) { seen[j - 1] = 1; st.push(j - 1); } if (x < w - 1 && m[j + 1] && !seen[j + 1]) { seen[j + 1] = 1; st.push(j + 1); }
-        if (y && m[j - w] && !seen[j - w]) { seen[j - w] = 1; st.push(j - w); } if (y < h - 1 && m[j + w] && !seen[j + w]) { seen[j + w] = 1; st.push(j + w); } }
-      out.push(s);
-    }
-    return out.sort(function (a, b) { return b.list.length - a.list.length; });
-  }
-  function mean(src, r) {                                    // среднее по квадрату, дважды подряд: мягкий край
-    function once(src) {
-      var t = new Float32Array(N), o = new Float32Array(N), x, y, sum, n;
-      for (y = 0; y < H; y++) { sum = 0; n = 0; for (x = -r; x < W; x++) { if (x + r < W) { sum += src[y * W + x + r]; n++; } if (x - r > 0) { sum -= src[y * W + x - r - 1]; n--; } if (x >= 0) { t[y * W + x] = sum / n; } } }
-      for (x = 0; x < W; x++) { sum = 0; n = 0; for (y = -r; y < H; y++) { if (y + r < H) { sum += t[(y + r) * W + x]; n++; } if (y - r > 0) { sum -= t[(y - r - 1) * W + x]; n--; } if (y >= 0) { o[y * W + x] = sum / n; } } }
-      return o;
-    }
-    return once(once(src));
-  }
+  function blobs(m, w, h) { return awPieces(m, w, h).sort(function (a, b) { return b.list.length - a.list.length; }); }      // от большого к маленькому
+  function mean(src, r) { return awMean(awMean(src, W, H, r), W, H, r); }      // дважды подряд: мягкий край
 
   // ---- где искать лицо ----
   function figures(mask) {                                   // до трёх самых крупных фигур. Размеры в точках картинки

@@ -14,8 +14,7 @@ from .lang import tr
 from .wall import JSON, line
 
 ENGINE = Path(__file__).with_name('engine.js')
-MASKS = Path(__file__).with_name('masks.js')
-SKY = Path(__file__).with_name('sky.js')
+MASKS = [Path(__file__).with_name(name) for name in ('grid.js', 'sky.js', 'masks.js')]
 KEY = 'animated-wall'                                  # в ответе: {"animated-wall": "7K2M", "title": …, "effects": […]}
 MAX_EFFECTS = 12
 
@@ -28,6 +27,8 @@ KINDS = {
     'breath': ('Дыхание', ''), 'gaze': ('Взгляд за мышкой', ''), 'blink': ('Моргание', ''),
     **{kind: (name, 'area' if kind in things.SKY else '') for kind, name in things.NAMES.items()}}
 WORN = ('hair', 'cloth')                               # sway с таким kind: волосы и одежда человека
+# как masks.js ищет край места. sky: бывает только в небе, до гор и крыш. soft: своего края нет, место просто сходит на нет
+EDGES = {**{kind: 'sky' if kind in things.SKY else 'soft' for kind in things.NAMES}, 'clouds': 'sky', 'stars': 'sky', 'glow': 'soft', 'twinkle': 'soft', 'rays': 'soft'}
 WORDS = {'kind': ('candle', 'lamp', 'moon', 'sun', 'fireflies', 'dust', *WORN), 'anchor': ('top', 'bottom', 'left', 'right')}
 NUMBERS = {'waves': (0, 1), 'speed': (0.2, 3), 'slant': (-0.6, 0.6), 'wind': (-1, 1), 'strength': (0.2, 2),
            'amount': (0.2, 2.4), 'scale': (0.4, 2.5)}
@@ -306,11 +307,11 @@ def fit(browser, effects, background, who=None):
     """То же самое в уже открытом браузере. who: люди на картинке, от look.py. Движение, которому на ней нет места,
     вернётся с lost."""
     from . import cdp
-    html = f'''<!doctype html><meta charset="utf-8"><script>{SKY.read_text(encoding='utf-8')}{MASKS.read_text(encoding='utf-8')}</script>
+    html = f'''<!doctype html><meta charset="utf-8"><script>{''.join(path.read_text(encoding='utf-8') for path in MASKS)}</script>
 <script>(async function () {{
   var i = new Image(), m = new Image(), who = {in_page(who and {'people': who['people'], 'maps': who['maps']})};
   i.src = 'background.jpg'; await i.decode(); if (who) {{ m.src = who.maps; await m.decode(); who.maps = m; }}
-  window.done = awFindMasks(i, {in_page(effects)}, who);
+  window.done = awFindMasks(i, {in_page([e | {'edge': EDGES.get(e['type'])} for e in effects])}, who);
 }})();</script>'''
     with open(background, 'rb') as f:
         files = {'/index.html': ('text/html; charset=utf-8', html.encode('utf-8')), '/background.jpg': ('image/jpeg', f.read())}

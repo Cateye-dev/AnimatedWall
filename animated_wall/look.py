@@ -13,7 +13,7 @@ HERE = Path(__file__).parent
 MODEL = HERE / 'model'                                 # откуда что взято: THIRD-PARTY.md
 KINDS = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream'}
 WAIT = 300                                             # секунд: здесь две-три, на старом ноутбуке намного дольше
-PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/people.js"></script><script src="/look.js"></script>
+PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/grid.js"></script><script src="/people.js"></script><script src="/look.js"></script>
 <script>var urls = { scene: '/model.onnx', parts: '/parts.onnx', points: '/points.onnx' }, i = new Image();
 i.onload = function () { %s.then(function (r) { window.done = { found: r }; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = '/background.jpg';</script>'''
 
@@ -22,14 +22,14 @@ PEOPLE = ('people.js', 'parts.onnx', 'points.onnx')
 
 
 def files(*skip):
-    return {f'/{path.name}': (KINDS[path.suffix], path.read_bytes()) for path in (HERE / 'look.js', HERE / 'people.js', *MODEL.iterdir())
+    return {f'/{path.name}': (KINDS[path.suffix], path.read_bytes()) for path in (HERE / 'grid.js', HERE / 'look.js', HERE / 'people.js', *MODEL.iterdir())
             if path.suffix in KINDS and path.name not in skip}
 
 
 class Glance:
     """Взглянуть на много маленьких картинок подряд: что на них оживёт. Модель загружаем один раз, поэтому это вдвое быстрее, чем see().
     Людей здесь не ищем: на карточке глаз не разглядеть, а две их сети работают дольше всего остального."""
-    PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/look.js"></script>
+    PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/grid.js"></script><script src="/look.js"></script>
 <script>function glance(src) { window.done = window.failed = null; var i = new Image(); i.onerror = function () { window.failed = 'картинка не открылась'; };
 i.onload = function () { awLook(i, { scene: '/model.onnx' }, true).then(function (r) { window.done = r; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = src; }</script>'''
 

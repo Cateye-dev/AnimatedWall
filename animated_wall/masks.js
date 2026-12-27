@@ -7,15 +7,7 @@
   var W = 640, H = 360, N, A, FINE, KNOWN;
 
   // ---- простые действия над полем чисел ----
-  function mean(src, r, down) {                              // среднее по прямоугольнику: бегущая сумма по строкам и столбцам
-    var tmp = new Float32Array(N), out = new Float32Array(N), x, y, sum, n;
-    for (y = 0; y < H; y++) { sum = 0; n = 0;
-      for (x = -r; x < W; x++) { if (x + r < W) { sum += src[y * W + x + r]; n++; } if (x - r > 0) { sum -= src[y * W + x - r - 1]; n--; } if (x >= 0) { tmp[y * W + x] = sum / n; } } }
-    r = down === undefined ? r : down;
-    for (x = 0; x < W; x++) { sum = 0; n = 0;
-      for (y = -r; y < H; y++) { if (y + r < H) { sum += tmp[(y + r) * W + x]; n++; } if (y - r > 0) { sum -= tmp[(y - r - 1) * W + x]; n--; } if (y >= 0) { out[y * W + x] = sum / n; } } }
-    return out;
-  }
+  function mean(src, r, down) { return awMean(src, W, H, r, down); }
   function map(a, b, fn) { var o = new Float32Array(N), i; for (i = 0; i < N; i++) { o[i] = fn(a[i], b[i]); } return o; }
   function mul(a, b) { return a * b; }
   function smooth(a, b, x) { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); }
@@ -212,14 +204,8 @@
     return out;
   }
   function spots(m, keep) {                                  // оставить только те пятна, которые прошли проверку
-    var seen = new Uint8Array(N), out = new Float32Array(N), i, j, x, y, list, stack;
-    for (i = 0; i < N; i++) {
-      if (seen[i] || m[i] < 0.08) { continue; }
-      stack = [i]; list = []; seen[i] = 1;
-      while (stack.length) { j = stack.pop(); list.push(j); x = j % W; y = j / W | 0;
-        [x ? j - 1 : -1, x < W - 1 ? j + 1 : -1, y ? j - W : -1, y < H - 1 ? j + W : -1].forEach(function (k) { if (k >= 0 && !seen[k] && m[k] >= 0.08) { seen[k] = 1; stack.push(k); } }); }
-      if (keep(list)) { list.forEach(function (j) { out[j] = m[j]; }); }
-    }
+    var out = new Float32Array(N);
+    awPieces(m.map(function (v) { return v < 0.08 ? 0 : 1; }), W, H).forEach(function (s) { if (keep(s.list)) { s.list.forEach(function (j) { out[j] = m[j]; }); } });
     return out;
   }
   // За стеклом мокнет всё: фонари, дома, прохожие. Вещь из комнаты выдаёт себя тем, что доходит до края окна: стоит на подоконнике, свисает сверху
@@ -398,7 +384,7 @@
     m = raster(g, list); cut = raster(g, polys(e.except));
     if (e.type === 'fog') { return mean(mean(map(m, cut, function (a, b) { return a * (1 - b); }), 14), 14); }
     if (e.type === 'sway') { return growing(e, m, mean(mean(cut, 2), 2), t, c); }
-    if (/^(glow|twinkle|rays|petal|leaf|feather|confetti|heart|butterfly|bubble|star|spark|dust)$/.test(e.type)) { i = e.fan ? 26 : 6; return mean(mean(map(m, cut, function (a, b) { return a * (1 - b); }), i), i); }
+    if (e.edge === 'soft') { i = e.fan ? 26 : 6; return mean(mean(map(m, cut, function (a, b) { return a * (1 - b); }), i), i); }
     near = mean(mean(m, 16), 12);
     if (e.type === 'fire') {                                 // самое горячее рядом с обводкой: по нему движок пускает языки. Стены, которые огонь только освещает, не горят
       var heat = new Float32Array(N), core = new Float32Array(N), levels = [], top;
@@ -413,7 +399,7 @@
       for (i = 0; i < N; i++) { m[i] = smooth(0.02, 0.2, near[i]) * smooth(top * 0.62, top * 0.9, heat[i]); }
       return each(mean(spots(m, function (list) { return list.some(function (j) { return heat[j] >= top; }); }), 2), 0.05, 0.4);
     }
-    var sky = /^(clouds|stars|bird|aurora|rainbow|meteors)$/.test(e.type), wave = e.type === 'water', area, zone = mean(mean(m, 40), 40), prior = mean(mean(m, sky ? 20 : 9), sky ? 20 : 9), sum = 0, step, l, line = -1;
+    var sky = e.edge === 'sky', wave = e.type === 'water', area, zone = mean(mean(m, 40), 40), prior = mean(mean(m, sky ? 20 : 9), sky ? 20 : 9), sum = 0, step, l, line = -1;
     cut = mean(mean(cut, 3), 3); area = m.slice();
     if (sky) { cut = map(cut, disc, function (a, b) { return a * (1 - b); }); }      // луну вырежем ровным кругом, а сияние вокруг неё тоже небо
     for (i = 0; i < N; i++) { sum += m[i]; m[i] *= 1 - cut[i]; prior[i] -= 0.8 * cut[i]; }        // что чат велел обойти, обходим, если и цвет там другой
@@ -576,7 +562,7 @@
   }
 
   // Готово: картинка с масками, одна под другой, и рамки областей в долях. Красный: где движется, зелёный: насколько сильно
-  window.awFindMasks = function (image, effects, who) {      // who: люди от people.js, { people, maps: картинка в два ряда }
+  window.awFindMasks = function (image, effects, who) {      // у движения edge: какой край искать (scene.py, EDGES). who: люди от people.js, { people, maps: картинка в два ряда }
     A = image.naturalWidth / image.naturalHeight; H = Math.round(W / A); N = W * H;
     var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, guide, taken, disc, masks = [], pane = null, flash = null, beam = null, dark = null;
     cv.width = W; cv.height = H; g.drawImage(image, 0, 0, W, H);
