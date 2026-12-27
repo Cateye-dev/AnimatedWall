@@ -361,6 +361,26 @@ class Asked(Home):
         self.assertEqual(Library(self.home).open(self.saved.id).version().values, {'speed': 2.5})
         self.assertIsNone(self.program.job)                                            # новую работу после крестика не начинаем
 
+    def test_cross_at_the_very_start_of_a_work(self):
+        """Крестик нажали в тот миг, когда работа только начинается. На медленном компьютере этот миг длится доли секунды."""
+        thread, job, seen = threading.Thread.start, Job, []
+
+        def work(job):
+            seen.append('пошла')
+            job.sleep(5)
+            seen.append('доделала')
+        for name, slow in (('threading.Thread.start', lambda t: (late.set(), time.sleep(0.3), thread(t))),
+                           ('animated_wall.program.Job', lambda *args: (late.set(), time.sleep(0.3), job(*args))[-1])):
+            program, late = Program(self.library, self.saved.id), threading.Event()
+            program.window, program.tweak = unittest.mock.Mock(), lambda: program.work(work)
+            program.tweak.for_page = True
+            with unittest.mock.patch(name, slow):
+                program.receive('{"id": 1, "name": "tweak", "args": []}')
+                self.assertTrue(late.wait(2))
+                program.finish()
+            self.assertIsNone(program.job, name)
+        self.assertEqual(seen, ['пошла', 'пошла'])                                     # и ни одна не осталась работать без окна
+
     def test_two_threads_keep_choices_at_once(self):
         """Место окна записывает поток окна, всё остальное поток просьб. Человек что-то выбрал и сразу закрыл программу."""
         troubles = []

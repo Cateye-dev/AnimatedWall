@@ -25,6 +25,7 @@ class Job:
         self.tell = tell or (lambda news: None)
         self.stopped, self.gift, self.cut = False, None, None
         self.pressed = threading.Event()
+        self.over = threading.Event()                  # закончилась совсем и убрала за собой
         self.steps, self.now = (), {}
 
     # --- человек ---

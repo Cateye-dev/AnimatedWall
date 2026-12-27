@@ -50,7 +50,7 @@ class Program:
         self.library = library or Library()
         self.first = first if first and first.lower().endswith(HTML + IMAGES) else None
         self.saved = self.library.open(first) if first and not self.first else None
-        self.job = self.thread = None                  # работа, которая идёт прямо сейчас, и её поток
+        self.job = None                                # работа, которая идёт прямо сейчас
         self.closed = False                            # окно закрыли: новую работу не начинаем
         self.maker = Maker(self.library, lambda: self.window)
         self.gallery = Gallery(self.tell, lambda: self.library.choices['pixabay'], self.library.home / 'find')
@@ -333,7 +333,7 @@ class Program:
 
         def tell(news):
             self.tell('chat', {'is': 'trouble' if news['question'] else news['hint'], 'why': news['question']})
-        job = self.job = Job(tell)
+        job = Job(tell)
 
         def run():
             how, why = 'closed', ''
@@ -347,8 +347,7 @@ class Program:
             finally:
                 self.job = None
             self.tell('chat', {'is': how, 'why': why})
-        self.thread = threading.Thread(target=run, daemon=True)
-        self.thread.start()
+        self.start(job, run)
 
     @for_page
     def meet(self):
@@ -362,7 +361,7 @@ class Program:
         job = self.job
         if job:
             job.stop()
-            self.thread.join(10)
+            job.over.wait(10)
 
     # --- работа, которая идёт долго ---
 
@@ -377,7 +376,6 @@ class Program:
             if news['question']:
                 self.window.call()
         job, self.back = Job(tell), None
-        self.job = job
 
         def run():
             trouble, done, more = '', False, {'at': at}
@@ -406,8 +404,17 @@ class Program:
             self.tell('sheet', self.sheet(trouble) | more | {'done': done})
             if not job.stopped:
                 self.window.call()
-        self.thread = threading.Thread(target=run, daemon=True)
-        self.thread.start()
+        self.start(job, run)
+
+    def start(self, job, run):
+        """Работа пошла в своём потоке. Остановить её могут раньше, чем он проснётся, поэтому ждут не поток, а job.over."""
+        def whole():
+            try:
+                run()
+            finally:
+                job.over.set()
+        self.job = job
+        threading.Thread(target=whole, daemon=True).start()
 
     def finish(self):
         """Окно закрыли. Работу останавливаем и ждём, пока она уберёт за собой невидимый браузер и его папку. Просьбы, которые уже
@@ -417,6 +424,7 @@ class Program:
         self.give_up()
         self.jobs.put(None)
         self.worker.join(20)
+        self.give_up()                                 # и ту, что началась в этот самый миг
         self.library.settle()
         wengine.Calm.stop()
         if self.maker.talk:
