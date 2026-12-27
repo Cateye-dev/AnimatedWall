@@ -82,6 +82,7 @@ SIGNATURES = {
         'PrintWindow': (W.BOOL, [W.HWND, W.HDC, W.UINT]),
         'ReleaseDC': (ctypes.c_int, [W.HWND, W.HDC]),
         'SendInput': (W.UINT, [W.UINT, P, ctypes.c_int]),
+        'RegisterClipboardFormatW': (W.UINT, [W.LPCWSTR]),
         'SetClipboardData': (W.HANDLE, [W.UINT, W.HANDLE]),
         'SetForegroundWindow': (W.BOOL, [W.HWND]),
         'SetProcessDpiAwarenessContext': (W.BOOL, [W.HANDLE]),

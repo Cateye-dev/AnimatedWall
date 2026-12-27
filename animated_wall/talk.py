@@ -67,6 +67,7 @@ class Talk:
         self.about = None                              # о каких обоях здесь говорили
         self.guide = False                             # первые обои человека: подсказать про «Копировать» прямо над чатом
         self.clip = None                               # номер буфера обмена после вставки
+        self.lost = False                              # вернуть человеку его буфер не вышло: скажем об этом
         self.empty = 0                                 # сколько знаков в пустом поле: сайт пишет в нём подсказку
         self.eyes = UiaWorker(lambda: FieldFocus(mta=True))
         self.eyes.start()
@@ -131,7 +132,7 @@ class Talk:
 
     def send(self, job, text, image=None, problem=''):
         """Отправить. True: просьба ушла, False: окно закрыли. problem: что чинит чат, если это починка."""
-        tries = 0
+        tries, self.lost = 0, False
         while True:
             if not self.ready(job):
                 return False
@@ -172,7 +173,8 @@ class Talk:
         loop.run(lambda: done or job.stopped)
         if not done:
             run.finish('esc')                          # вернуть человеку его буфер обмена
-            loop.run(lambda: done, 5)
+            loop.run(lambda: done, 7)
+        self.lost = self.lost or run.lost
         job.go_on()
         if done[0][1] == 'esc':
             raise Trouble(tr('остановлено клавишей Esc'))
@@ -228,7 +230,7 @@ class Talk:
         """Смотреть в буфер обмена и в «Загрузки», пока не придёт своё. None: окно чата закрыли."""
         job.gift = None
         clip = ClipboardWatch(mine, self.clip) if wait != 'picture' else None
-        job.step(wait, hint)
+        job.step(wait, hint, 'lost' if self.lost else '')
         since = asked = time.monotonic()
         while True:
             open_now = self.alive()                    # окно могли закрыть сразу после «Копировать»: сначала посмотрим в буфер

@@ -152,6 +152,25 @@ class Downloads(unittest.TestCase):
 
 
 @unittest.skipUnless(window.EDGE and window.HAS_WINDOW, 'нужны Edge и pywebview')
+class Clipboard(unittest.TestCase):
+    """Буфер обмена здесь настоящий, но на своей оконной станции: у человека ничего не меняется."""
+
+    def test_person_gets_the_clipboard_back(self):
+        code, text = hidden.run([window.PYTHON, '-W', 'ignore', '-m', 'tests.clip_run'], 40, window.ROOT)
+        self.assertEqual(code, 0, text[-3000:])
+        out = json.loads(text.strip().splitlines()[-1])
+        if out == 'заблокирован':
+            self.skipTest('на экране блокировка: Windows не даёт буфер обмена никому')
+        for name, about in out.items():
+            self.assertEqual(about['ours'][0], 'просьба', name)
+        self.assertEqual(out['password']['back'], ['пароль', True, True, True])                    # не попадёт ни в историю Win+V, ни в облако
+        self.assertEqual(out['usual']['back'], ['моё', False, False, False])
+        self.assertEqual((out['busy']['back'][0], out['busy']['lost']), ('моё', False), out)         # другая программа держала буфер полторы секунды
+        self.assertEqual((out['stuck']['back'][0], out['stuck']['lost']), ('просьба', True), out)    # так и не отпустила: скажем об этом
+        self.assertLess(out['stuck']['took'], 2.4)
+        self.assertEqual([about['same'] for about in out.values()], [True] * 4)
+
+
 class Play(window.Home):
     """Окно программы и учебный чат вместе, каждый сценарий в своём процессе: tests/chat_run.py."""
 
@@ -247,9 +266,11 @@ class Together(Play):
         self.assertEqual(out['popup'], [READY, ['esc', 'ctrl+v', 'enter']])            # окошко сайта закрыла сама
         self.assertEqual((out['covered']['hint'], out['covered']['next']), ('Не получилось вывести окно чата вперёд. Попробовать ещё раз?', 'Да'))
         self.assertEqual(out['uncovered'], [READY, 5])                                 # пока чат перекрыт, ни одной клавиши
+        self.assertEqual(out['stuck']['hint'], COPY + ' Прежний буфер обмена вернуть не вышло: его держит другая программа.')
+        self.assertEqual(out['unstuck'], READY)
         self.assertEqual((out['deaf']['hint'], self.now(out['deaf'])), ('Просьба уже в чате. Нажми Enter.', 'Жду, когда нажмёшь Enter'))
         self.assertEqual((out['closed']['hint'], out['closed']['next']), ('Окно чата закрыто. Открыть снова?', 'Да'))
-        self.assertEqual(out['reopened'], [READY, 4, False])                           # вернулись в тот же разговор
+        self.assertEqual(out['reopened'], [READY, 5, False])                           # вернулись в тот же разговор
         self.assertEqual((out['stopped']['hint'], out['stopped']['wish']), (READY, 'Передумал'))
         self.assertIn('остановлено клавишей Esc', out['esc']['hint'])
         self.assertIn('остановлено клавишей Esc', out['esc_later']['hint'])            # короткий Esc в паузе между попытками тоже

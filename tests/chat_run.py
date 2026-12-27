@@ -236,6 +236,14 @@ def trouble(h):
     person.copy(3)
     out['uncovered'] = [done(h)['hint'], pressed]
 
+    person.stuck = True
+    write(h, 'wish', 'Буфер занят', 'send')
+    h.wait('$("hint").textContent.includes("Копировать")', 20)
+    out['stuck'], person.stuck = seen(h), False
+    person.copy(4)
+    out['unstuck'] = done(h)['hint']
+    person.write([('text', 'моё, не трогать')])
+
     person.js('window.deaf = true')
     write(h, 'wish', 'Глухой', 'send')
     h.wait('$("hint").textContent.includes("Нажми Enter")', 20)

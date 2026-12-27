@@ -301,18 +301,25 @@ def _clip_write(items, owner=None, expected=None):
     return True if expected is None else clipboard_seq()
 
 
+def _clip_marks():
+    """Пометки «не показывать в истории Win+V» и «не отправлять в облако». Их ставят рядом с паролем менеджеры паролей."""
+    return [user32.RegisterClipboardFormatW(name) for name in
+            ('ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard')]
+
+
 def clipboard_seq():
     """Номер содержимого буфера: меняется при каждой записи, нашей или чужой."""
     return user32.GetClipboardSequenceNumber()
 
 
 def clipboard_save():
-    """Что лежит в буфере человека: текст, файлы и картинка. Другие форматы (оформление Word, HTML) Windows надёжно
-    сохранить не даёт, они пропадут. None: буфер не открылся."""
+    """Что лежит в буфере человека: текст, файлы, картинка и пометки к ним. Другие форматы (оформление Word, HTML) Windows
+    надёжно сохранить не даёт, они пропадут. None: буфер не открылся."""
     if not _open_clipboard():
         return None
     try:
-        return [(fmt, data) for fmt in (CF_UNICODETEXT, CF_HDROP, CF_DIB) for data in [_clip_get(fmt)] if data]
+        marks = [(fmt, _clip_get(fmt) or bytes(4)) for fmt in _clip_marks() if user32.IsClipboardFormatAvailable(fmt)]      # бывают и пустыми
+        return [(fmt, data) for fmt in (CF_UNICODETEXT, CF_HDROP, CF_DIB) for data in [_clip_get(fmt)] if data] + marks
     finally:
         user32.CloseClipboard()
 

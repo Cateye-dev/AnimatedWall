@@ -573,8 +573,8 @@ function work({ steps, at, hint: name, more: why, question }) {        // лис
     return li;
   }));
   document.body.classList.toggle('asks', !!question);
-  hint(question || words.hints[name] || '');
-  $('hint').title = why;                               // что именно сломано, покажем, если навести мышь
+  hint(question || [words.hints[name], words.hints[why]].filter(Boolean).join(' '));
+  $('hint').title = words.hints[why] ? '' : why;       // что именно сломано, покажем, если навести мышь
   if (question) { $('next').textContent = words.yes; }
 }
 

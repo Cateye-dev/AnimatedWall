@@ -78,13 +78,14 @@ class Person:
         self.ws, self.last, self.sessions, self.lock = None, 0, {}, threading.RLock()
         self.front, self.clip, self.seq, self.esc, self.covered = 0, [('text', 'моё, не трогать')], 1, False, False
         self.tapped = False                            # Esc коротко нажали с тех пор, как о нём спрашивали
+        self.stuck = False                             # вернуть буфер не выйдет: его держит другая программа
         self.keys = []
         browser.EXTRA[:] = [*CLEAN, f'--user-data-dir={self.profile}']
         me = self
         fake = {
             'foreground_window': lambda: me.front, 'bring_to_front': me.bring, 'key_pressed': me.held, 'send_keys': me.press,
             'clipboard_seq': lambda: me.seq, 'clipboard_save': lambda: list(me.clip), 'clipboard_text': me.text,
-            'clipboard_restore': lambda saved, owner=None, expected=None: me.write(saved, expected),
+            'clipboard_restore': lambda saved, owner=None, expected=None: not me.stuck and me.write(saved, expected),
             'clipboard_set_text': lambda text, owner=None, expected=None: me.write([('text', str(text))], expected),
             'clipboard_set_files': lambda paths, owner=None, expected=None: me.write([('files', [str(p) for p in paths])], expected),
             'downloads_folder': lambda: me.downloads, 'idle': lambda: 99}

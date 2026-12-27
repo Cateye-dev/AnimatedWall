@@ -32,6 +32,8 @@ FOCUS_MS = 200                # курсор поставлен в поле, п�
 LETTER_MS = 3000              # пробная буква: через столько её уже точно видно
 UIA_POLL_MS = 30
 UIA_WAIT_MS = 8000            # не ответила за 8 с: браузер завис
+BACK_MS = 5000                # буфер держит другая программа: столько пробуем вернуть человеку то, что он копировал
+BACK_RETRY_MS = 200
 
 # чем кончилось: код и слова для человека
 SENT = 'sent'                 # просьба ушла
@@ -124,6 +126,7 @@ class PasteRun:
         self.saved = self.seq = None
         self.left = None             # номер буфера, каким мы его оставили: всё новее скопировал уже человек
         self.wrote_clip = False
+        self.lost = False            # вернуть буфер так и не вышло: в нём осталась просьба
         self.protect = self.wait = 0
         self.finished = self.closed = False
         self.uia = self.gen = self.job = None
@@ -348,14 +351,26 @@ class PasteRun:
         self.closed = True
         if self.gen:
             self.gen.close()
-        self.left = self.seq
-        try:
-            if self.wrote_clip and desktop.clipboard_seq() == self.seq:
-                self.left = desktop.clipboard_restore(self.saved, self.owner, expected=self.seq) or self.seq
-        except Exception as e:
-            log.warning('буфер не вернулся: %r', e)
-        self.saved = None
         if self.uia:
             self.uia.close()
+        self.give_back(time.monotonic() + BACK_MS * self.scale / 1000)
+
+    def give_back(self, end):
+        """Вернуть человеку то, что он копировал. Буфер может держать другая программа: пробуем снова, но не без конца. Номер 0:
+        компьютер заблокировали, и Windows не даёт буфер никому. Тогда ждём, пока человек вернётся."""
+        self.left, back, now = self.seq, None, desktop.clipboard_seq()
+        if self.wrote_clip and now in (self.seq, 0):   # иначе там уже новое, его скопировал человек
+            try:
+                back = desktop.clipboard_restore(self.saved, self.owner, expected=self.seq)
+            except Exception as e:
+                log.warning('буфер не вернулся: %r', e)
+            if back is False and (time.monotonic() < end or not now):
+                self.job = self.loop.after(BACK_RETRY_MS, lambda: self.give_back(end))
+                return
+            self.left = back or self.seq
+            self.lost = bool(self.saved) and not back and desktop.clipboard_seq() == self.seq
+            if self.lost:
+                log.warning('буфер не вернулся: его держит другая программа')
+        self.saved = None
         log.info('вставка: %s %s; %s', self.result, self.why, ', '.join(self.trace))
         self.on_done(self.result, self.why)
