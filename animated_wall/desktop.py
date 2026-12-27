@@ -369,7 +369,7 @@ class INPUT(ctypes.Structure):
     _fields_ = [('type', W.DWORD), ('u', _INPUTU)]
 
 
-VK = {'ctrl': 0x11, 'alt': 0x12, 'shift': 0x10, 'enter': 0x0D, 'esc': 0x1B, 'v': 0x56}
+VK = {'ctrl': 0x11, 'alt': 0x12, 'shift': 0x10, 'enter': 0x0D, 'esc': 0x1B, 'v': 0x56, 'backspace': 0x08, 'end': 0x23}
 
 
 def send_keys(combo):

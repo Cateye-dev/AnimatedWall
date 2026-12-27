@@ -31,6 +31,7 @@ EN = {
     'Windows не приняла нажатие клавиш': 'Windows did not accept the key presses',
     'Просьба уже в чате. Нажми Enter': 'The request is already in the chat. Press Enter',
     'Остановлено по Esc': 'Stopped with Esc',
+    'В чате уже есть твой текст. Отправь или сотри его': 'Your own text is already in the chat. Send it or delete it',
     'Вставка сорвалась': 'Pasting failed',
     '{}. Попробовать ещё раз?': '{}. Try again?',
     'остановлено клавишей Esc': 'stopped with the Esc key',

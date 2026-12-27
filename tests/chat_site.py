@@ -77,11 +77,12 @@ class Person:
         self.profile, self.downloads = Path(folder), Path(downloads)
         self.ws, self.last, self.sessions, self.lock = None, 0, {}, threading.RLock()
         self.front, self.clip, self.seq, self.esc, self.covered = 0, [('text', 'моё, не трогать')], 1, False, False
+        self.tapped = False                            # Esc коротко нажали с тех пор, как о нём спрашивали
         self.keys = []
         browser.EXTRA[:] = [*CLEAN, f'--user-data-dir={self.profile}']
         me = self
         fake = {
-            'foreground_window': lambda: me.front, 'bring_to_front': me.bring, 'key_pressed': lambda name: me.esc, 'send_keys': me.press,
+            'foreground_window': lambda: me.front, 'bring_to_front': me.bring, 'key_pressed': me.held, 'send_keys': me.press,
             'clipboard_seq': lambda: me.seq, 'clipboard_save': lambda: list(me.clip), 'clipboard_text': me.text,
             'clipboard_restore': lambda saved, owner=None, expected=None: me.write(saved, expected),
             'clipboard_set_text': lambda text, owner=None, expected=None: me.write([('text', str(text))], expected),
@@ -100,6 +101,10 @@ class Person:
             return ''
         self.front = hwnd
         return 'сразу'
+
+    def held(self, name):
+        tapped, self.tapped = self.tapped, False
+        return self.esc or tapped
 
     def write(self, items, expected=None):
         if expected is not None and expected != self.seq:
@@ -120,6 +125,9 @@ class Person:
               else { data.setData('text/plain', text); }
               document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));''',
                     '' if files else value, files)
+        elif combo in ('ctrl+end', 'v', 'backspace'):
+            self.js({'ctrl+end': 'getSelection().selectAllChildren(box); getSelection().collapseToEnd()', 'v': 'document.execCommand("insertText", false, "v")',
+                     'backspace': 'document.execCommand("delete")'}[combo])
         else:
             key = {'enter': 'Enter', 'esc': 'Escape'}[combo]
             self.js('(document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: ARGS[0], bubbles: true, cancelable: true }))', key)

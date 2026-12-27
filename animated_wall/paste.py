@@ -2,7 +2,8 @@
 
 Главное правило: клавиши нажимаем, только если впереди именно наше окно чата и курсор стоит в его поле ввода. Буфер
 обмена человека возвращаем всегда: и в конце, и после Esc, и после ошибки. Если человек во время вставки скопировал
-что-то своё, останавливаемся и его буфер не трогаем.
+что-то своё, останавливаемся и его буфер не трогаем. Если в поле уже есть его текст, тоже останавливаемся: Enter отправил бы
+всё вместе.
 
 Перенесено из другого проекта автора (Cateye-dev, MIT) и упрощено: одно окно, без Tk. Добавлена проверка, что просьба
 правда ушла: после Enter поле должно опустеть.
@@ -28,6 +29,7 @@ SENT_MS = 700                 # после Enter поле пустеет не м
 FIELD_TRIES = 4               # поле ищем до 4 раз: браузер строит дерево страницы не сразу
 FIELD_RETRY_MS = 300
 FOCUS_MS = 200                # курсор поставлен в поле, пауза перед Ctrl+V
+LETTER_MS = 3000              # пробная буква: через столько её уже точно видно
 UIA_POLL_MS = 30
 UIA_WAIT_MS = 8000            # не ответила за 8 с: браузер завис
 
@@ -39,6 +41,7 @@ WHY = {
     'front': 'Не получилось вывести окно чата вперёд',
     'covered': 'Чат перекрыт, попробовать ещё раз?',
     'nofield': 'Войди в чат справа, я подожду',
+    'draft': 'В чате уже есть твой текст. Отправь или сотри его',
     'slow': 'Окно чата долго не отвечает',
     'noauto': 'Windows не дала найти поле ввода',
     'clip_busy': 'Буфер обмена занят другой программой',
@@ -109,8 +112,9 @@ class PasteRun:
     scale = 1.0                   # проверки ускоряют паузы
     new_field = staticmethod(lambda: FieldFocus(mta=True))
 
-    def __init__(self, loop, hwnd, text, image=None, send=True, on_done=None, owner=None):
+    def __init__(self, loop, hwnd, text, image=None, send=True, on_done=None, owner=None, again=False):
         self.loop, self.hwnd, self.text, self.image, self.send = loop, hwnd, text, image, send
+        self.again = again           # это новая попытка: Esc, нажатый после прошлой, ещё в силе
         self.on_done = on_done or (lambda result, why: None)
         self.owner = owner           # окно-владелец буфера, если оно у нас есть
         self.trace = []              # шаги одной строкой в журнал
@@ -125,7 +129,8 @@ class PasteRun:
         self.uia = self.gen = self.job = None
 
     def start(self):
-        desktop.key_pressed('esc')             # забыть старое нажатие Esc
+        if not self.again:
+            desktop.key_pressed('esc')         # забыть старое нажатие Esc
         self.uia = UiaWorker(self.new_field)
         self.uia.start()
         self.gen = self.steps()
@@ -195,6 +200,26 @@ class PasteRun:
         if not (yield from self.uia_call('field_focused')):
             raise Stop('nofield', 'курсор не удержался')
 
+    def someones_text(self, before):
+        """Есть ли в поле текст человека. Длина этого не скажет: Gemini пишет в пустом поле подсказку. Но подсказка исчезает от первой
+        же буквы, а текст остаётся. Поэтому ставим в конец одну букву, смотрим и сразу её убираем."""
+        yield from self.keep_field()
+        self.need_front('перед пробной буквой')
+        if not (desktop.send_keys('ctrl+end') and desktop.send_keys('v')):
+            raise Stop('keys', 'пробная буква')
+        now, end = before, time.monotonic() + LETTER_MS * self.scale / 1000
+        try:
+            while now == before and time.monotonic() < end:
+                yield FOCUS_MS
+                now = yield from self.uia_call('field_length')
+        finally:                               # и после Esc тоже
+            if desktop.foreground_window() == self.hwnd:
+                desktop.send_keys('backspace')
+        self.note(f'пробная буква: {before} → {now}')
+        if now == before:
+            raise Stop('slow', 'пробная буква не появилась')
+        return now is not None and now > 1
+
     def write_clip(self, setter, value):
         if self.seq is None:
             self.seq = desktop.clipboard_seq()
@@ -245,6 +270,8 @@ class PasteRun:
         yield from self.find_field()
         self.need_front('после поиска поля')
         before = yield from self.uia_call('field_length')
+        if before and (yield from self.someones_text(before)):
+            raise Stop('draft')
         if self.image:
             yield from self.paste(desktop.clipboard_set_files, [self.image], 'картинка', FILES_READ_MS)
         yield from self.paste(desktop.clipboard_set_text, self.text, 'текст', TEXT_READ_MS)

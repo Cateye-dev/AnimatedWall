@@ -139,26 +139,34 @@ class Talk:
             end = time.monotonic() + BUSY
             while problem and desktop.idle() < 0.8 and time.monotonic() < end:
                 job.sleep(0.1)                         # починка уходит сама: ждём паузы, чтобы буквы человека не попали в чат
-            run, result, why = self.paste(job, text, image)
+            run, result, why = self.paste(job, text, image, tries > 0)
             if result:
                 break
             if why == 'closed':
                 return False
             if why == 'nofield' and self.inside:
-                self.inside = False                    # не помогло: теперь ждём человека, пока поле не появится
+                self.inside, tries = False, 0          # не помогло: теперь ждём человека, пока поле не появится
                 continue
             tries += 1
             if why in AGAIN and tries < TRIES:
-                job.sleep(PAUSE)
+                self.rest(job, PAUSE)
             else:
                 job.ask(tr(WHY[why]) if WHY[why].endswith('?') else tr('{}. Попробовать ещё раз?', tr(WHY[why])))
                 tries = 0
         self.new, self.clip = False, run.left
         return result == SENT or self.entered(job, run)
 
-    def paste(self, job, text, image):
+    def rest(self, job, seconds):
+        """Пауза перед новой попыткой. Esc останавливает и здесь."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            job.sleep(0.1)
+            if desktop.key_pressed('esc'):
+                raise Trouble(tr('остановлено клавишей Esc'))
+
+    def paste(self, job, text, image, again=False):
         loop, done = Loop(), []
-        run = PasteRun(loop, self.hwnd, text, image=str(image) if image else None, send=self.sends,
+        run = PasteRun(loop, self.hwnd, text, image=str(image) if image else None, send=self.sends, again=again,
                        on_done=lambda *how: done.append(how))
         run.start()
         loop.run(lambda: done or job.stopped)

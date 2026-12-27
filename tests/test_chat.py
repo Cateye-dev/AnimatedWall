@@ -252,6 +252,19 @@ class Together(Play):
         self.assertEqual(out['reopened'], [READY, 4, False])                           # вернулись в тот же разговор
         self.assertEqual((out['stopped']['hint'], out['stopped']['wish']), (READY, 'Передумал'))
         self.assertIn('остановлено клавишей Esc', out['esc']['hint'])
+        self.assertIn('остановлено клавишей Esc', out['esc_later']['hint'])            # короткий Esc в паузе между попытками тоже
+        self.assertEqual((out['esc_later']['pressed'], out['esc_later']['wish']), ([], 'Esc в паузе'))
+
+    def test_what_the_person_wrote_stays_theirs(self):
+        """Недописанное сообщение человека не уходит вместе с просьбой."""
+        out = self.play('draft')
+        asks = 'В чате уже есть твой текст. Отправь или сотри его. Попробовать ещё раз?'
+        self.assertEqual((out['asks']['hint'], out['asks']['next'], out['left'], out['asked']), (asks, 'Да', 'Мой личный черновик, никому не показывать.', 1))
+        self.assertNotIn('ctrl+v', out['keys'])
+        self.assertEqual(out['sent'], [READY, False])
+        self.assertEqual(out['hint'], len('Спросите чат'))                             # Windows и правда видит подсказку как текст
+        self.assertEqual(out['with_hint'], [READY, ['ctrl+end', 'v', 'backspace', 'ctrl+v', 'enter'], True])
+        self.assertEqual(out['asks_again'], [asks, 'Мой личный черновик, никому не показывать.'])
 
     def test_claude_enter_is_pressed_by_the_person(self):
         out = self.play('claude')

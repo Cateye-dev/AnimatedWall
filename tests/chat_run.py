@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -254,11 +255,53 @@ def trouble(h):
     h.wait('$("hint").textContent.includes("Копировать")', 20)
     h.js('$("stop").click()')
     out['stopped'] = done(h)
+
+    bring = desktop.bring_to_front
+    def refused(hwnd):                                 # чат перекрыт, а в паузе перед новой попыткой человек коротко нажал Esc
+        desktop.bring_to_front, person.covered = bring, False
+        threading.Timer(0.1, setattr, (person, 'tapped', True)).start()
+        return ''
+    desktop.bring_to_front, pressed = refused, len(person.keys)
+    write(h, 'wish', 'Esc в паузе', 'send')
+    out['esc_later'] = done(h) | {'pressed': person.keys[pressed:]}
     person.esc = True
     write(h, 'wish', 'Esc', 'send')
     out['esc'] = done(h)
     person.esc = False
     return out | {'clip': person.text()[:40], 'hints': hints(h)}
+
+
+@told
+def draft(h):
+    """В поле чата уже есть текст человека. А подсказка сайта в пустом поле это не текст."""
+    job.LiveCheck = Quick
+    site, person = begin(h, lambda text, picture: [code(text)])
+    write(h, 'what', WISH, 'next')
+    person.copy()
+    done(h)
+    mine, pressed = 'Мой личный черновик, никому не показывать.', len(person.keys)
+    person.js('box.textContent = ARGS[0]', mine)
+    write(h, 'wish', 'Быстрее', 'send')
+    h.wait('document.body.classList.contains("asks")', 20)
+    out = {'asks': seen(h), 'left': person.js('return box.textContent'), 'keys': person.keys[pressed:], 'asked': len(site.asked)}
+    person.js('box.textContent = ""')
+    h.js('$("next").click()')
+    person.copy(2)
+    out['sent'] = [done(h)['hint'], mine in site.asked[-1]['text']]
+
+    person.js('box.dataset.hint = "Спросите чат"; blank()')
+    out['hint'] = h.program.maker.talk.look('has_input') and h.program.maker.talk.look('field_length')
+    pressed = len(person.keys)
+    write(h, 'wish', 'Медленнее', 'send')
+    person.copy(3)
+    out['with_hint'] = [done(h)['hint'], person.keys[pressed:], site.asked[-1]['text'][:1] != 'v']
+    person.js('box.textContent = ARGS[0]; blank()', mine)
+    write(h, 'wish', 'Ярче', 'send')
+    h.wait('document.body.classList.contains("asks")', 20)
+    out['asks_again'] = [seen(h)['hint'], person.js('return box.textContent')]
+    h.js('$("stop").click()')
+    done(h)
+    return out
 
 
 @told

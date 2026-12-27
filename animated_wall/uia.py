@@ -19,6 +19,7 @@ TreeScope_Descendants, VT_I4, VT_BSTR = 4, 3, 8
 #   30 ClassName, 35 IsPassword, 38 IsOffscreen, 43 BoundingRectangle
 # IUIAutomationElementArray: 3 Length, 4 GetElement
 PP = ctypes.POINTER(ctypes.c_void_p)
+UNSEEN = dict.fromkeys((0x200B, 0x2060, 0xFEFF))       # невидимые знаки: некоторые сайты держат такой в пустом поле
 
 
 def _int(el, index):
@@ -154,7 +155,7 @@ class FieldFocus:
         if not v.val:
             return 0
         try:
-            return len(ctypes.wstring_at(v.val, oleaut32.SysStringLen(v.val)).strip())
+            return len(ctypes.wstring_at(v.val, oleaut32.SysStringLen(v.val)).translate(UNSEEN).strip())
         finally:
             oleaut32.SysFreeString(v.val)
 

@@ -9,6 +9,7 @@ body { margin: 0; font: 16px Segoe UI; display: flex; flex-direction: column; he
 #log .me { background: #eee; border-radius: 12px; padding: 10px; }
 #log img { max-width: 300px; display: block; }
 #box { border: 1px solid #888; border-radius: 12px; margin: 12px; padding: 12px; min-height: 48px; max-height: 40vh; overflow: auto; }
+#box.blank::before { content: attr(data-hint); color: #888; }
 #over { position: fixed; inset: 0; background: #0008; }
 [hidden] { display: none !important; }
 </style>
@@ -34,6 +35,9 @@ function line(who, { text, picture }) {
   }
   log.scrollTop = 1e9;
 }
+// Как в Gemini: подсказка нарисована внутри поля, и Windows считает её текстом. Любая буква её убирает
+const blank = () => { if (box.dataset.hint) { if (!box.innerText.trim()) { box.textContent = ''; } box.classList.toggle('blank', !box.textContent); } };
+box.addEventListener('input', blank);
 async function load() {
   const state = await (await fetch('/state?id=' + id)).json();
   document.title = state.title;
@@ -54,6 +58,7 @@ box.addEventListener('keydown', async e => {
   if (window.deaf) { return; }                         // сайт не принял Enter
   const text = box.innerText, files = pictures;
   box.textContent = '';
+  blank();
   pictures = [];
   const urls = await Promise.all(files.map(f => new Promise(r => { const read = new FileReader(); read.onload = () => r(read.result); read.readAsDataURL(f); })));
   line('me', { text, picture: urls[0] });
