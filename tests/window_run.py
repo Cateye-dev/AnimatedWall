@@ -96,6 +96,17 @@ class Hands:
         x, y, w, h = self.js('const r = $("screen").getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round)')
         return image.crop((x + 14, y + 14, x + w - 14, y + h - 14))
 
+    def moves(self, still=False):
+        """Насколько всё сдвинулось за полсекунды. still: кадр должен быть один, но медленный сервер мог ещё не дорисовать его: ждём."""
+        end, pause = time.monotonic() + (15 if still else 0), 1
+        while True:
+            time.sleep(pause)
+            before, pause = self.picture(), 0.5
+            time.sleep(0.5)
+            moves = live.difference(before, self.picture())
+            if moves < 0.0005 or time.monotonic() > end:
+                return moves
+
     def open(self, title):
         self.js(f'const all = (await ask("begin")).recent; show(await ask("open", all.find(x => x.title === {json.dumps(title)}).id))')
         self.wait('preview.ready')
@@ -121,10 +132,7 @@ def usual(h):
     out = {'start': h.js('return [document.body.className, $("next").textContent, document.querySelectorAll("#slots .pick").length]')}
     for title in ('Море точек', 'Проба'):
         h.open(title)
-        time.sleep(1)
-        a = h.picture()
-        time.sleep(0.5)
-        moves = live.difference(a, h.picture())
+        moves = h.moves(still=hidden.SERVER and title == 'Проба')
         h.js('$("pause").click()')
         time.sleep(0.5)
         a = h.picture()
@@ -606,10 +614,7 @@ def ready(h):
     out['made'], out['title'] = moves(), h.js('return [$("title").textContent, $("origin").textContent]')
     out['words'], out['after_words'] = ask('пусть летят птицы, а море не двигается'), moves()
     out['mood'], out['after_mood'] = ask('сделай романтично'), moves()
-    time.sleep(1)
-    a = h.picture()
-    time.sleep(0.5)
-    out['moves'] = live.difference(a, h.picture())
+    out['moves'] = h.moves(still=hidden.SERVER)
     return out
 
 

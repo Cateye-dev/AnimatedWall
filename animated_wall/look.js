@@ -234,7 +234,8 @@
   }
   // Костёр, пожар, лава. Модель их не знает и часто принимает за небо. У пламени край красный, середина жёлтая или белая, а вокруг
   // темнее. Рыжий кот, апельсин и закат почти одного цвета. Светящаяся тыква и лампа тоже похожи на огонь, поэтому сам он не загорится.
-  // told: 0 об огне ничего не известно, 1 о нём сказал человек, 2 он на картинке точно есть: чем больше знаем, тем больше верим приметам
+  // told: 0 об огне ничего не известно, 1 о нём сказал человек, 2 он на картинке точно есть, 3 на ней точно есть свечи, их найдёт lights().
+  // Чем больше знаем, тем больше верим приметам
   function flames(px, a, b, sky, water, told) {
     var warm = new Uint8Array(N), figure = agree(a, b, 'figure'), others = told > 1 ? [] : [agree(a, b, 'home'), agree(a, b, 'lamp')].concat(sky ? [sky.p] : [], water ? [water.p] : []), i, got, best;
     for (i = 0; i < N; i++) { var r = px[4 * i], g = px[4 * i + 1], c = px[4 * i + 2]; warm[i] = r > (told ? 175 : 200) && r >= g && g >= c - 5 && r - c > 60 ? 1 : 0; }
@@ -251,8 +252,11 @@
       greens.sort(function (p, q) { return p - q; }); s.full = greens.length / n;
       s.range = greens.length ? greens[Math.min(greens.length - 1, greens.length * 0.95 | 0)] - greens[greens.length * 0.05 | 0] : 0;
       var strong = s.range > 80 && top > 215 && dark > 0.5 * ring, sure = strong && top > 235;
-      s.good = (body < 0.5 || told > 1 && sure) && (not < 0.5 || told && sure) && (told ? blue > 75 && (top > 215 || dark > 0.5 * ring) : strong && blue > 100 && s.full > 0.12); return s;      // стена, которую огонь освещает, не такая яркая
-    }).filter(function (s) { return s.good; });
+      s.good = (body < 0.5 || told > 1 && sure) && (not < 0.5 || told && sure) && (told ? blue > 75 && (top > 215 || dark > 0.5 * ring) : strong && blue > 100 && s.full > 0.12);      // стена, которую огонь освещает, не такая яркая
+      s.dim = body < 0.5 && blue > 75 && s.range > 40 && dark > 0.25 * ring; return s;
+    });
+    if (told > 1 && !got.some(function (s) { return s.good; })) { got.forEach(function (s) { s.good = s.dim; }); }      // кратер издалека и в дыму тусклый
+    got = got.filter(function (s) { return s.good; });
     best = Math.max.apply(null, got.map(function (s) { return s.range * s.full; }).concat(0));
     return got.filter(function (s) { return s.range * s.full >= 0.3 * best; }).sort(function (p, q) { return q.list.length - p.list.length; }).slice(0, 8);
   }
@@ -468,8 +472,10 @@
     }
     var bolt = sky && bolts(image, sky), night = sky && starry(px, sky, bolt), orb = null, bit = sky || place(a, b, 'sky', 0.003), up = null, light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night);      // день или ночь, видно и по клочку неба
     if (who) { light.lights = light.lights.filter(function (l) { return !who.people.some(function (h) { return Math.hypot(l.at[0] / 100 * W / H - h.at[0], l.at[1] / 100 - h.at[1]) < 1.2 * h.size; }); }); }      // лицо у камина тоже яркое и жёлтое, но оно не свеча
-    var blaze = light.fire.length ? [] : flames(px, a, b, sky, water, told || 0), burns = function (x, y) { return blaze.some(function (s) { return x >= s.x0 - 2 && x <= s.x1 + 2 && y >= s.y0 - 2 && y <= s.y1 + 2; }); };
-    if (told > 1 && blaze.length) { who = water = null; light.windows = []; if (night) { night.stars = 0; } }      // снимок отобран ради огня. Воду, звёзды и людей модель на таких видит в отблесках, искрах и языках пламени
+    var blaze = light.fire.length || told > 2 ? [] : flames(px, a, b, sky, water, told || 0), burns = function (x, y) { return blaze.some(function (s) { return x >= s.x0 - 2 && x <= s.x1 + 2 && y >= s.y0 - 2 && y <= s.y1 + 2; }); };
+    if (told > 2 || told > 1 && (blaze.length || light.fire.length)) {      // снимок отобран ради огня. Воду, звёзды, окна и людей модель на таких видит в отблесках, искрах и дыме
+      who = water = null; light.windows = []; if (night) { night.stars = 0; } if (sky) { sky.ok = false; }
+    }
     if (blaze.length) { [sky, water].forEach(function (p) { if (p) { p.except = p.except.concat(blaze.map(outline)); } }); }      // дым над костром плывёт, а сам огонь стоит
     if (told && blaze.length) {                             // лампы, окна и лица внутри пламени это оно само
       light.lights = light.lights.filter(function (l) { return !burns(l.at[0] * W / 100, l.at[1] * H / 100); }); light.windows = light.windows.filter(function (s) { return !burns((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2); });

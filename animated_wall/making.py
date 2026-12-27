@@ -166,7 +166,7 @@ class Maker:
         draft.add(raw)
         raw.unlink()
         placed(draft)
-        return self.alive(job, draft, always=True, before=('load',), fire=2 if found.fire in ('fire', 'lava') else 0) or draft      # свечи программа узнаёт сама
+        return self.alive(job, draft, always=True, before=('load',), fire={'fire': 2, 'lava': 2, 'candles': 3}.get(found.fire, 0)) or draft
 
     def alive(self, job, draft, always=False, before=(), fire=0):
         """Оживить картинку самой, без чата. always: и когда двигать нечего, покажем её и что в неё можно добавить. before: какие шаги

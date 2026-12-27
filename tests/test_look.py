@@ -123,16 +123,21 @@ def night():
     return room
 
 
+def burn(picture, at):
+    """Нарисовать пламя. at: его левый верхний угол."""
+    heat = ImageOps.invert(Image.radial_gradient('L')).resize((520, 640)).point(lambda v: max(0, min(255, int((v - 76) * 1.9))))      # у пламени от края к середине: красное, жёлтое, белое
+    flame = Image.merge('RGB', [heat.point(lambda v, a=a, b=b: max(0, min(255, int((v - a) * b)))) for a, b in ((0, 3), (70, 1.8), (190, 4))])
+    picture.paste(flame, at, heat.point(lambda v: min(255, v * 4)))
+    return picture
+
+
 def bonfire():
     """Ночь, слева костёр, справа апельсин."""
     dark = Image.new('RGB', (1920, 1080), '#0c0d12')
     draw = ImageDraw.Draw(dark)
     draw.rectangle((0, 800, 1920, 1080), fill='#15100c')
     draw.ellipse((1300, 560, 1560, 820), fill='#fca03c')
-    heat = ImageOps.invert(Image.radial_gradient('L')).resize((520, 640)).point(lambda v: max(0, min(255, int((v - 76) * 1.9))))      # у пламени от края к середине: красное, жёлтое, белое
-    flame = Image.merge('RGB', [heat.point(lambda v, a=a, b=b: max(0, min(255, int((v - a) * b)))) for a, b in ((0, 3), (70, 1.8), (190, 4))])
-    dark.paste(flame, (380, 240), heat.point(lambda v: min(255, v * 4)))
-    return dark
+    return burn(dark, (380, 240))
 
 
 def clear():
@@ -166,6 +171,9 @@ class Looking(unittest.TestCase):
             cls.night = look.see(b, cls.home / 'night.jpg')
             bonfire().save(cls.home / 'bonfire.jpg', quality=92)
             cls.fires = [look.see(b, cls.home / 'bonfire.jpg', fire) for fire in (0, 1, 2)]
+            with Image.open(LAKE) as lake:
+                burn(lake.convert('RGB'), (lake.width // 8, lake.height - 660)).save(cls.home / 'camp.jpg', quality=92)
+            cls.camps = [look.see(b, cls.home / 'camp.jpg', 1), look.see(b, cls.home / 'camp.jpg', 2), look.see(b, LAKE, 3)]
             clear().save(cls.home / 'clear.jpg', quality=92)
             cls.clear = look.see(b, cls.home / 'clear.jpg')
             cls.free = scene.fit(b, scene.clean({'effects': cls.clear['spares']})[1], cls.home / 'clear.jpg')
@@ -223,6 +231,11 @@ class Looking(unittest.TestCase):
             xs, ys = zip(*(p for area in fire['area'] for p in area))
             self.assertTrue(20 < min(xs) and max(xs) < 47 and 22 < min(ys) and max(ys) < 82, (min(xs), max(xs), min(ys), max(ys)))
         self.assertTrue(any(e['type'] == 'fire' and not e.get('off') for e in wishes.grant('пусть горит костёр', self.fires[0]['effects'], []).effects))
+
+    def test_a_picture_picked_for_its_fire(self):
+        """Снимки с листа «Взять готовую», отобранные ради огня: горит только он, а за воду и звёзды модель часто принимает его отблески."""
+        moving = [[e['name'] for e in found['effects'] if not e.get('off')] for found in self.camps]
+        self.assertEqual(moving, [['Звёзды', 'Луна', 'Море', 'Огонь'], ['Огонь'], []])
 
     def test_birds_fly_in_a_clear_sky(self):
         """Небо без облаков стоит, но место для птиц и сияния в нём есть. Горы под маску не попали."""

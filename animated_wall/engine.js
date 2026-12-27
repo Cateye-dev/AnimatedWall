@@ -51,6 +51,7 @@
     'vec4 h4(vec2 q) { return texelFetch(N, ivec2(mod(q, 256.)), 0); }',
     'float n1(vec2 q) { vec2 i = floor(q), t = fract(q); t = t * t * t * (t * (t * 6. - 15.) + 10.); return textureLod(N, (i + t + .5) / 256., 0.).r; }',
     'float fbm(vec2 q) { float a = .5, r = 0.; for (int i = 0; i < 4; i++) { r += a * n1(q); q = mat2(.8, .6, -.6, .8) * q * 2.03 + 17.3; a *= .5; } return r / .9375; }',
+    'float fbm2(vec2 q) { return n1(q) * .667 + n1(mat2(.8, .6, -.6, .8) * q * 2.03 + 17.3) * .333; }',      // вдвое легче: там, где мелочей всё равно не видно
     'vec2 place(vec2 s) { vec2 u = vec2(s.x, 1. - s.y); float ra = R.x / R.y; if (ra > A) { u.y = .5 + (u.y - .5) * A / ra; } else { u.x = .5 + (u.x - .5) * ra / A; } return u; }',      // картинка на весь экран, лишнее по краям обрезано
     'vec2 back(vec2 d) { float ra = R.x / R.y; return vec2(d.x * max(A / ra, 1.), -d.y * max(ra / A, 1.)); }',      // сдвиг на картинке, пересчитанный обратно в экран
     // цвет: свечение ярких мест, насыщенность тусклого, глубже тени, чуть темнее по краям
@@ -217,20 +218,21 @@
     },
     fire: function (e) {                                     // дрова стоят, языки огня растут из горячих мест картинки
       var b = e.b, x = (b[0] + b[2]) / 2, y = b[1] * 0.4 + b[3] * 0.6, w = Math.max(b[2] - b[0], 0.02) * A, h = Math.max(b[3] - b[1], 0.02);
-      var up = Math.min(h, 0.2);                             // большой костёр это много языков, а не один огромный: у длинного видно, из чего он сложен
+      var up = Math.min(h, 0.2), step = up * 1.2 / 12;       // большой костёр это много языков, а не один огромный: у длинного видно, из чего он сложен
+      function blur(tall) { return f(Math.max(1, Math.log2(step * tall))); }      // насколько размыта копия, чтобы соседние шаги слились. Резкие ложатся лесенкой
       return 'float fl = flick(3.) + beat * .8; ' + away([x, y]) + 'float far = dot(r, r), src = 0., hot = 0.;' +
         'if (abs(r.x) < ' + f(w * 0.5 + up * 0.5 + 0.02) + ' && uv.y > ' + f(b[1] - up * 1.2) + ' && uv.y < ' + f(b[3] + 0.02) + ') {' +      // дальше языки не достают
-        'vec2 q = p / ' + f(up) + '; float bend = fbm(vec2(q.x * 1.1, q.y * .8 + T * 1.05)) - .5, bend2 = fbm(vec2(q.x * 3.4 + 9., q.y * 1.9 + T * 2.1)) - .5, sum = 0.;' +
-        'for (int i = 0; i < 16; i++) { float s = (float(i) + .5) / 16.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); vec3 w = lod(u, 3.5 + 2. * s); sum += smoothstep(.36, .78, w.r * .6 + w.g * .7) * textureLod(' + e.mask + 'u, 2.5).' + e.part + ' * pow(1. - s, 1.35); }' +      // размытые копии: с резкими у края пламени видна лесенка
-        '{ vec3 w = lod(uv, 1.); hot = smoothstep(.35, .8, w.r * .6 + w.g * .7) * m; } src = 1.12 - 1.12 * exp(-sum * .8);' +
-        'float n = smoothstep(.22, .74, fbm(vec2(q.x * 3.6 + bend * 1.8, q.y * 1.2 + T * 1.55)) * .66 + fbm(vec2(q.x * 8. + bend2 * 2.4, q.y * 2.5 + T * 2.9)) * .34);' +
-        'float v = clamp((src * (.2 + 1.15 * n) - .13) * (1. + fl * .22), 0., 1.), z = hot * k * ((fbm(q * 5. + T * .5) - .5) * .9 + fl * .25);' +
-        'c *= max(1. + max(z, 0.) + min(z, 0.) * mix(vec3(1.), vec3(.05, .35, 3.5), smoothstep(.35, .9, c.b)), 0.);' +      // где жар слабее, белое становится жёлтым, а не серым
-        'c += vec3(1.25 * v, .95 * v * v, .42 * v * v * v * v) * (1. - .45 * c) * smoothstep(0., .22, v) * k; }' +
+        'vec2 q = p / ' + f(up) + '; float bend = fbm2(vec2(q.x * 1.1, q.y * .8 + T * 1.05)) - .5, bend2 = fbm2(vec2(q.x * 3.4 + 9., q.y * 1.9 + T * 2.1)) - .5, sum = 0.;' +
+        'for (int i = 0; i < 12; i++) { float s = (float(i) + .5) / 12.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); vec3 w = lod(u, ' + blur(wide / A) + ' + 2. * s); sum += smoothstep(.36, .78, w.r * .6 + w.g * .7) * textureLod(' + e.mask + 'u, ' + blur(MH) + ').' + e.part + ' * pow(1. - s, 1.35); }' +
+        '{ vec3 w = lod(uv, 1.); hot = smoothstep(.35, .8, w.r * .6 + w.g * .7) * m; } src = 1.12 - 1.12 * exp(-sum * 1.0667); if (src > .09 || hot > 0.) {' +
+        'float n = smoothstep(.22, .74, fbm(vec2(q.x * 3.6 + bend * 1.8, q.y * 1.2 + T * 1.55)) * .66 + fbm2(vec2(q.x * 8. + bend2 * 2.4, q.y * 2.5 + T * 2.9)) * .34);' +
+        'float v = clamp((src * (.2 + 1.15 * n) - .13) * (1. + fl * .22), 0., 1.);' +
+        'if (hot > 0.) { float z = hot * k * ((fbm(q * 5. + T * .5) - .5) * .9 + fl * .25); c *= max(1. + max(z, 0.) + min(z, 0.) * mix(vec3(1.), vec3(.05, .35, 3.5), smoothstep(.35, .9, c.b)), 0.); }' +      // где жар слабее, белое становится жёлтым, а не серым
+        'c += vec3(1.25 * v, .95 * v * v, .42 * v * v * v * v) * (1. - .45 * c) * smoothstep(0., .22, v) * k; } }' +
         'float g = exp(-far / ' + f(Math.pow(Math.max(w, h) * 1.5 + 0.08, 2)) + '), g2 = exp(-far / ' + f(Math.pow(Math.max(w, h) * 3 + 0.2, 2)) + ');' +
         'float lit = 1. - .85 * smoothstep(.2, .6, wide(uv).b);' +        // в свете огня почти нет синего: где его много, там день, и отблески слабее
         'c *= 1. + (g * .36 + g2 * .2) * fl * lit * ' + f(Math.min(1, Math.sqrt(0.35 / Math.max(w, h)))) + ' * k * (1. - .85 * hot); c += c * vec3(1., .5, .2) * (g * .2 + g2 * .16) * lit * k * (1. - c);' +      // большой огонь светит ровнее
-        'if (abs(r.x) < ' + f(w * 0.8) + ' && r.y < 0. && r.y > ' + f(-h * 2.6) + ') for (int i = 0; i < 3; i++) { float fi = float(i); vec2 q = r; q.x -= (fbm(vec2(q.y * 6. + T * .5, fi * 9.)) - .5) * ' + f(w * 0.7) + ' * smoothstep(0., ' + f(-h) + ', q.y);' +
+        'if (abs(r.x) < ' + f(w * 0.8) + ' && r.y < 0. && r.y > ' + f(-h * 2.6) + ') for (int i = 0; i < 3; i++) { float fi = float(i); vec2 q = r; q.x -= (n1(vec2(q.y * 8. + T * .6, fi * 9.)) - .5) * ' + f(w * 0.5) + ' * smoothstep(0., ' + f(-h) + ', q.y);' +
         'vec2 u = q * (22. + fi * 9.) / ' + f(Math.max(h, 0.08) * 5) + ' + vec2(0., T * (2.6 + fi * .8)); vec4 h = h4(floor(u) + fi * 57.); float dd = length(fract(u) - .5 - (h.yz - .5) * .6);' +
         'c += vec3(1., .52, .16) * step(h.x, .07) * smoothstep(' + f(w * 0.5) + ', 0., abs(q.x)) * smoothstep(' + f(-h * 2.5) + ', ' + f(-h * 0.4) + ', q.y) * smoothstep(.1, .02, dd) * (.7 + .5 * sin(T * 11. + h.w * 40.)) * 1.2 * k; }';
     },
