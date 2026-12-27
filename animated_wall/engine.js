@@ -170,6 +170,7 @@
     },
     clouds: function (e) {                                   // небо без облаков стоит, а облака плывут по нему и понемногу меняют форму. Что уплыло за край, входит с другой стороны
       var way = (e.dir || [1, 0])[0] < 0 ? -1 : 1, sp = (e.speed || 1) * way, w = e.b[2] - e.b[0], x0 = e.b[0], part = 0.22 * w, all = w - part;
+      e.lap = all / (0.0046 * sp);                           // за столько облака проходят полный круг и снова стоят где стояли
       return 'vec2 q = uv + (vec2(fbm(p * 3.1 + vec2(-T * .05, T * .02)), fbm(p * 3.1 + vec2(T * .03, -T * .045) + 40.)) - .5) * .012 * min(k, 1.5);' +
         'float x = mod(q.x - ' + f(x0) + ' - G[' + e.i + '] * ' + f(0.0046 * sp) + ', ' + f(all) + '), s = smoothstep(0., ' + f(part) + ', x); vec3 w = sky' + e.i + '(vec2(' + f(x0) + ' + x, q.y)) * sqrt(s), b = fill(uv, ' + f(e.calmed) + ');' +
         'if (s < 1.) { vec3 v = sky' + e.i + '(vec2(' + f(x0 + all) + ' + x, q.y)) * sqrt(1. - s); w = max(max(w, v), 0.) + min(min(w, v), 0.); } w = b + w' + (e.near.length ? ' * (lum(b) + .04)' : '') + ';' +
@@ -569,7 +570,7 @@
   function every(fn) { var a = FX.map(fn); while (a.length < MOST) { a.push(0); } return a; }
   function paint(u, stage, to, w, h) {
     gl.useProgram(u.program); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h);
-    gl.uniform2f(u.R, w, h); gl.uniform1f(u.T, time); gl.uniform1fv(u.K, every(force)); gl.uniform1fv(u.G, every(function (e) { return e.type === 'lightning' ? flash() : e.gone || 0; })); gl.uniform1f(u.juice, s.juice); gl.uniform1f(u.beat, s.music ? bass : 0); gl.uniform1f(u.stage, stage);
+    gl.uniform2f(u.R, w, h); gl.uniform1f(u.T, time); gl.uniform1fv(u.K, every(force)); gl.uniform1fv(u.G, every(function (e) { return e.type === 'lightning' ? flash() : e.gone % e.lap || 0; })); gl.uniform1f(u.juice, s.juice); gl.uniform1f(u.beat, s.music ? bass : 0); gl.uniform1f(u.stage, stage);
     if (u.breath) { gl.uniform2fv(u.breath, [lungs(time, 4.4), lungs(time + 1.9, 5.1)]); } if (u.LOOK) { gl.uniform4fv(u.LOOK, looks()); } if (u.SHUT) { gl.uniform1fv(u.SHUT, shuts()); }
     gl.uniform1f(u.L, Math.max(0, Math.log2(wide / Math.max(w, h * A)) - 0.2));        // картинка крупнее экрана: берём её уменьшенную копию
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -630,7 +631,7 @@
     next();
     var real = Math.max(now - last, 0), dt = Math.min(real / 1000, 0.1), q;
     if (real < 1000 / STEPS[step][0] - 4) { return; }        // экран частый, а нам столько кадров не нужно: видеокарте легче
-    rewind(real > 1500 ? 10800 : 86400); last = now; time += dt * s.speed; if (souls.length) { live(dt * s.speed); } FX.forEach(function (e) { e.gone = (e.gone || 0) + dt * s.speed * force(e); });      // gone: сколько уже проплыло
+    rewind(real > 1500 ? 10800 : 86400); last = now; time += dt * s.speed; if (souls.length) { live(dt * s.speed); } FX.forEach(function (e) { e.gone = (e.gone || 0) + dt * s.speed * force(e); });      // gone: сколько уже проплыло. Видеокарта получает остаток от целых кругов: за месяц без паузы число стало бы для неё слишком длинным
     if (real < 200) { frames++; spent += real; gap = spent / frames; if (clock && frames === 600) { frames = 300; spent /= 2; } }
     bass += (heard - bass) * (1 - Math.exp(-9 * dt)); heard *= Math.exp(-3 * dt);
     while (asked.length && gl.getQueryParameter(asked[0], gl.QUERY_RESULT_AVAILABLE)) {

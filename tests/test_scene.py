@@ -428,6 +428,32 @@ class Engine(unittest.TestCase):
                 self.assertGreater(bright, 20, clock)
                 page.close()
 
+    def test_clouds_float_the_same_after_a_month(self):
+        """Компьютер не выключали месяц. Облака прошли тысячи полных кругов и должны быть ровно там же, где и после первого."""
+        img = Image.new('RGB', (W, H), (60, 110, 190))
+        for n in range(6):
+            ImageDraw.Draw(img).ellipse((160 * n, 60 + n % 3 * 60, 160 * n + 120, 130 + n % 3 * 60), fill=(240, 244, 250))
+        with tempfile.TemporaryDirectory() as folder, cdp.Browser(EDGE) as b:
+            background, start, shots = Path(folder, 'background.jpg'), '(e.gone || 0)', []
+            img.save(background, quality=95)
+            html = scene.page('Облака', *scene.bake(EDGE, scene.clean({'effects': [{'type': 'clouds', 'area': [[0, 0], [100, 0], [100, 60], [0, 60]]}]})[1], background))
+            self.assertEqual(html.count(start), 1)
+            for circles in (0, 15000):
+                gone = f'{circles} * 0.78 * (e.b[2] - e.b[0]) / 0.0046'                # полный круг: ширина неба без полосы, где края сходятся
+                page = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', html.replace(start, f'(e.gone || {gone})').encode()), '/background.jpg': ('image/jpeg', background.read_bytes())}, W, H)
+                page.before_load(live.CLOCK)
+                page.open()
+                page.pump(1)
+                shots.append([])
+                for _ in range(4):
+                    page.js('for (let i = 0; i < 25; i++) { __awStep(33, false); }')
+                    shots[-1].append(page.picture().convert('RGB'))
+                self.assertEqual(page.errors, [])
+                page.close()
+        self.assertGreater(max(x[1] for x in ImageChops.difference(shots[0][0], shots[0][3]).getextrema()), 30)                  # облака плывут
+        for early, late in zip(*shots):
+            self.assertLess(max(x[1] for x in ImageChops.difference(early, late).getextrema()), 6)
+
 
 if __name__ == '__main__':
     unittest.main()
