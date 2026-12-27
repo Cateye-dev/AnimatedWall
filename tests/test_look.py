@@ -195,16 +195,16 @@ class Looking(unittest.TestCase):
         """Значки на листе «Взять готовую»: модель загружаем один раз, а лист закрыли, и она ушла из памяти."""
         news = []
         shop = gallery.Gallery(lambda name, value: news.append(value))
-        for key, path in (('1', LAKE), ('2', self.home / 'grey.jpg')):
+        for key, path, fire in (('1', LAKE, ''), ('2', self.home / 'grey.jpg', 'candles')):
             with Image.open(path) as image:
                 image.thumbnail(gallery.PREVIEW)
                 image.convert('RGB').save(self.home / 'small.jpg')
-            shop.shots[key] = (self.home / 'small.jpg').read_bytes()
+            shop.shots[key], shop.found[key] = (self.home / 'small.jpg').read_bytes(), SimpleNamespace(fire=fire)
         shop.eyes.watch(['1', '2', 'нет такой'])
         worker, end = shop.eyes.thread, time.monotonic() + 60
         while len(news) < 2 and time.monotonic() < end:
             time.sleep(0.05)
-        self.assertEqual(news, [{'key': '1', 'kinds': ['sky', 'water']}, {'key': '2', 'kinds': []}])
+        self.assertEqual(news, [{'key': '1', 'kinds': ['sky', 'water']}, {'key': '2', 'kinds': ['fire']}])      # про огонь известно заранее: снимок отобран
         shop.eyes.watch([])
         worker.join(20)
         self.assertFalse(worker.is_alive())
