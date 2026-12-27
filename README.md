@@ -21,10 +21,10 @@ and they go to the Steam Workshop together with the wallpaper.
 
 ![Find a picture: paintings from museums, and what will move in most of them](docs/pictures/find-en.jpg)
 
-**A drawn character comes alive too.** They breathe, blink and look after your mouse, and the wind moves their hair and clothes.
-The program finds the eyes and the hair by itself, and every movement has its own slider. A large face that looks at you works
-best. In profile the character breathes and the wind plays with the hair and clothes. From behind or far away they only
-breathe.
+**A drawn character comes alive too.** They breathe, blink and follow your mouse with their eyes, and the wind moves their
+hair and clothes. The program finds the eyes and the hair by itself, and every movement has its own slider. A large face that
+looks at you works best. In profile the character breathes and the wind plays with the hair and clothes. From behind or far
+away they only breathe.
 
 **From words, or from a picture with a chat.**
 
