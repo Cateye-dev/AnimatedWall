@@ -4,12 +4,14 @@
   settings.json                чат, язык и другие выборы человека
   walls\\<имя>\\
     wall.json                  название, описание, версии и значения настроек
+    wall.old.json              прошлая такая запись: пригодится, если новая испортится
     background.jpg             фон, если он есть
     versions\\1\\index.html     сами обои, рядом их снимок cover.jpg и размытый aura.jpg для окна. У живой картинки ещё
                                markup.json: где что находится, и spares.json: какие движения можно добавить
   draft\\                     картинки, из которых обои ещё не сделали
-  trash\\                     только что удалённое: пока окно открыто, его можно вернуть
+  trash\\                     только что удалённое: пока окно открыто, его можно вернуть. back.json: что вернуть просили, но не вышло
 """
+import itertools
 import json
 import logging
 import os
@@ -27,6 +29,7 @@ from .walls import Wall
 log = logging.getLogger(__name__)
 HOME = Path(os.environ.get('LOCALAPPDATA', '.')) / 'Animated Wall'
 NAME = re.compile(r'[\w-]+', re.ASCII)                 # имя папки обоев: такие даёт files.folder_name
+BROKEN = (ValueError, KeyError, TypeError, AttributeError)                     # запись об обоях есть, но в ней не то
 COVER = (960, 540)
 CHOICES = {
     'met': False,                  # знакомство (листы А, Б, В) уже было
@@ -114,13 +117,36 @@ class Saved:
 
     @classmethod
     def read(cls, folder):
-        return cls(folder, **json.loads((Path(folder) / 'wall.json').read_text(encoding='utf-8')))
+        """Обои из этой папки. Запись о них испорчена: берём прошлую, в ней нет только последней правки."""
+        try:
+            return cls.parse(folder, 'wall.json')
+        except BROKEN:
+            if not (Path(folder) / 'wall.old.json').is_file():
+                raise
+        return cls.parse(folder, 'wall.old.json')
+
+    @classmethod
+    def parse(cls, folder, name):
+        saved = cls(folder, **json.loads((Path(folder) / name).read_text(encoding='utf-8')))
+        if name != 'wall.json':                        # версию из прошлой записи могли с тех пор удалить
+            saved.versions = [v for v in saved.versions if saved.place(v.n).is_dir()]
+            if saved.versions and not any(v.n == saved.current for v in saved.versions):
+                saved.current = saved.versions[-1].n
+        saved.version()
+        return saved
 
     @property
     def id(self):
         return self.folder.name
 
     def save(self):
+        try:
+            self.parse(self.folder, 'wall.json')
+            shutil.copyfile(self.folder / 'wall.json', self.folder / 'wall.old.json')
+        except OSError:
+            pass                                       # обои новые, прошлой записи ещё нет
+        except BROKEN:                                 # испорченной записью хорошую прошлую не заменяем
+            log.warning('запись была испорчена: %s', self.folder)
         write_json(self.folder / 'wall.json', {
             'number': self.number, 'title': self.title, 'description': self.description, 'story': self.story, 'genre': self.genre,
             'rating': self.rating, 'chat': self.chat, 'talk': self.talk, 'source': self.source, 'current': self.current,
@@ -269,16 +295,19 @@ class Saved:
     def drop(self, numbers, away):
         """Удалить версии с этими номерами. away: Library.away. Возвращает функцию, которая вернёт их назад."""
         versions, current = self.versions, self.current
-        back = away([self.place(n) for n in numbers])
+        gone = [v for v in versions if v.n in numbers]
+        back = away([self.place(v.n) for v in gone], [asdict(v) for v in gone])
         self.versions = [v for v in versions if v.n not in numbers]
         if current in numbers:                         # удалили ту, что на экране: покажем соседнюю
             self.current = max((v.n for v in self.versions if v.n < current), default=self.versions[0].n)
         self.save()
 
         def undo():
-            back()
-            self.versions, self.current = versions, current
+            done = back()
+            self.versions = [v for v in versions if v in self.versions or self.place(v.n).is_dir()]
+            self.current = current if done else self.current
             self.save()
+            return done
         return undo
 
     def snap(self, image):
@@ -355,6 +384,19 @@ def save_cover(image, folder):
     return '#' + ''.join(f'{round(sum(p[i] for p in best) / len(best)):02X}' for i in range(3))
 
 
+def move(place, to):
+    """Перенести папку. Антивирус или Проводник могут на миг её задержать, поэтому пробуем несколько раз. False: не вышло."""
+    for wait in (0.1, 0.3, 0.6, 0):
+        try:
+            os.replace(place, to)
+            return True
+        except OSError:
+            if not wait or not place.exists():
+                log.warning('не переносится %s', place, exc_info=True)
+                return False
+            time.sleep(wait)
+
+
 class Library:
     def __init__(self, home=HOME):
         self.home = Path(home)
@@ -373,14 +415,17 @@ class Library:
 
     def new(self, title, number, background=None, **about):
         """Папка под новые обои. background: уже сохранённая картинка, копируем её к обоям."""
-        folder = self.walls / folder_name(title, number)
-        while folder.exists():                         # тот же файл открыли второй раз: это другие обои, прежние не трогаем
-            number = wall.new_number()
-            folder = self.walls / folder_name(title, number)
+        folder, number = self.free(title, number)
         folder.mkdir(parents=True)
         if background:
             shutil.copyfile(background, folder / wall.BACKGROUND)
         return Saved(folder, number=number, title=title, **about)
+
+    def free(self, title, number):
+        """Папка, которой ещё нет, и её номер. Тот же файл открыли второй раз: это другие обои, прежние не трогаем."""
+        while (self.walls / folder_name(title, number)).exists():
+            number = wall.new_number()
+        return self.walls / folder_name(title, number), number
 
     def open(self, name):
         """Обои по имени папки. Имя приходит со страницы окна, поэтому берём только то, что лежит прямо в walls."""
@@ -391,30 +436,85 @@ class Library:
 
     # --- удаление ---
 
-    def away(self, places):
-        """Убрать эти папки с глаз. Возвращает функцию, которая положит их обратно. Прошлое удалённое стираем насовсем."""
+    def away(self, places, versions=()):
+        """Убрать эти папки с глаз. Возвращает функцию, которая положит их обратно. True: вернулись все. Нет: её можно позвать ещё раз.
+        versions: записи о версиях, если это их папки. Прошлое удалённое стираем насовсем."""
         self.empty()
         trash, moved = self.home / 'trash', []
         trash.mkdir(parents=True, exist_ok=True)
-        for n, place in enumerate(places):
-            for wait in (0.1, 0.3, 0.6, 0):            # антивирус или Проводник могут на миг задержать папку
-                try:
-                    os.replace(place, trash / str(n))
-                    moved.append((place, trash / str(n)))
-                    break
-                except OSError:
-                    if not wait or not place.exists():
-                        log.warning('не убирается %s', place, exc_info=True)
-                        break
-                    time.sleep(wait)
+        spots = (trash / str(n) for n in itertools.count() if not (trash / str(n)).exists())
+        for place, version in itertools.zip_longest(places, versions):
+            kept = next(spots)
+            if move(place, kept):
+                moved.append((place, kept, version))
 
         def back():
-            for place, kept in moved:
-                os.replace(kept, place)
+            mine = {kept.name for _, kept, _ in moved}
+            moved[:] = [(place, kept, version) for place, kept, version in moved if not move(kept, place)]
+            self.owe([one for one in self.owed() if one['kept'] not in mine]
+                     + [{'kept': kept.name, 'place': place.relative_to(self.home).as_posix(), 'version': version} for place, kept, version in moved])
+            return not moved
         return back
 
+    def owed(self):
+        """Что человек просил вернуть, а другая программа не отдала."""
+        try:
+            return json.loads((self.home / 'trash' / 'back.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return []
+
+    def owe(self, those):
+        """Запомнить долг на диске: программу могут закрыть раньше, чем он вернётся."""
+        if those:
+            write_json(self.home / 'trash' / 'back.json', those)
+        else:
+            (self.home / 'trash' / 'back.json').unlink(missing_ok=True)
+
     def empty(self):
-        shutil.rmtree(self.home / 'trash', ignore_errors=True)
+        """Стереть удалённое насовсем, кроме того, что человек просил вернуть."""
+        trash, owed = self.home / 'trash', {one['kept'] for one in self.owed()}
+        for place in trash.iterdir() if owed else ():
+            if place.is_dir() and place.name not in owed:
+                shutil.rmtree(place, ignore_errors=True)
+        if not owed:
+            shutil.rmtree(trash, ignore_errors=True)
+
+    def settle(self):
+        """При запуске и при выходе: вернуть долги, остальное удалённое стереть."""
+        left = []
+        for one in self.owed():
+            try:
+                paid = self.repay(self.home / 'trash' / one['kept'], self.home / one['place'], one['version'])
+            except (OSError, *BROKEN):
+                log.warning('долг не вернулся: %s', one, exc_info=True)
+                paid = False
+            if not paid:
+                left.append(one)
+        self.owe(left)
+        self.empty()
+
+    def repay(self, kept, place, version):
+        """Положить долг на место. Его успели занять: рядом, под новым номером. True: больше не должны."""
+        if version:
+            home = place.parent.parent
+            if not home.is_dir():                      # обои этой версии с тех пор удалили
+                return True
+            saved, version = Saved.read(home), Version.read(version)
+            if place.exists():
+                version.n = max(v.n for v in saved.versions) + 1
+            if not move(kept, saved.place(version.n)):
+                return False
+            saved.versions = sorted([*saved.versions, version], key=lambda v: v.n)
+        else:
+            number = Saved.read(kept).number
+            if place.exists():
+                place, number = self.free(Saved.read(kept).title, number)
+            if not move(kept, place):
+                return False
+            saved = Saved.read(place)
+            saved.number = number
+        saved.save()
+        return True
 
     def recent(self, limit=12):
         """Последние обои, новые первыми. Испорченные пропускаем. limit=None: все."""

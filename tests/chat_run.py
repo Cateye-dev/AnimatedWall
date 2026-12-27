@@ -666,6 +666,8 @@ def offline(h):
     h.wait('on("start")')
     out['again'] = look()
     out['wall'] = press('#slots .slot:nth-child(1) .cross')
+    with open(h.program.library.home / 'trash' / '0' / 'wall.json', encoding='utf-8'):                 # удалённое держит другая программа
+        out['wall_held'] = press('#undo')
     out['wall_back'] = press('#undo')
     out['all'] = press('#wipe')
     out['asked'], out['windows'] = len(site.asked), len(browser.app_windows(browser.BROWSERS['edge']))

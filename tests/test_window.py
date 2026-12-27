@@ -119,6 +119,67 @@ class Shelf(Home):
         self.library.empty()
         self.assertFalse((self.home / 'trash').exists())
 
+    def test_held_folder_comes_back_when_it_can(self):
+        """Удалённое держит другая программа. «Вернуть» не вышло: можно нажать ещё раз, и насовсем ничего не стирается."""
+        saved = self.dots()
+        saved.add(DOTS, saved.version().settings, COVER, asked='крупнее')
+        saved.put('speed', 2.5)
+        back = saved.drop([2], self.library.away)
+        with open(self.home / 'trash' / '0' / 'index.html', encoding='utf-8'), self.assertLogs('animated_wall.library', 'WARNING'):
+            self.assertFalse(back())
+            self.assertEqual([v.n for v in saved.versions], [1])
+            self.library.settle()                                                      # закрыли программу, а папку всё ещё держат
+        self.assertTrue(back())
+        self.assertEqual(([v.n for v in saved.versions], saved.current, saved.version().values), ([1, 2], 2, {'speed': 2.5}))
+        saved.drop([2], self.library.away)()
+        self.library.settle()
+        self.assertFalse((self.home / 'trash').exists())
+
+        # не вернули и закрыли программу: вернётся при следующем запуске, вместе с тем, что человек настроил
+        for places in (lambda: saved.drop([2], self.library.away), lambda: self.library.away([saved.folder])):
+            back = places()
+            held = next((self.home / 'trash').rglob('index.html')).open(encoding='utf-8')
+            with held, self.assertLogs('animated_wall.library', 'WARNING'):
+                self.assertFalse(back())
+            other = self.dots()
+            self.library.away([other.folder])                                          # удалили ещё что-то: просьба вернуть первое не забыта
+            again = Library(self.home)
+            again.settle()
+            saved = again.open(saved.id)
+            self.assertEqual([(v.n, v.values) for v in saved.versions], [(1, {}), (2, {'speed': 2.5})])
+            self.assertEqual(([w.id for w in again.recent()], (self.home / 'trash').exists()), ([saved.id], False))
+
+    def test_undo_can_be_pressed_again(self):
+        saved = self.dots()
+        program = Program(self.library, saved.id)
+        program.saved = saved
+        program.erase('wall', saved.id)
+        with open(self.home / 'trash' / '0' / 'wall.json', encoding='utf-8'), self.assertLogs('animated_wall.library', 'WARNING'):
+            self.assertTrue(program.undo()['held'])
+        self.assertNotIn('held', program.undo())
+        self.assertEqual([w.id for w in self.library.recent()], [saved.id])
+
+    def test_broken_record_is_taken_from_the_last_copy(self):
+        """Пропало электричество, и вместо записи об обоях остались нули."""
+        saved = self.dots()
+        saved.put('speed', 2.5)
+        saved.put('height', 130)
+        for text in ('', '\0' * 400, '[]', '{"versions": 5}'):
+            (saved.folder / 'wall.json').write_text(text, encoding='utf-8')
+            again = Library(self.home)
+            self.assertEqual([w.id for w in again.recent()], [saved.id], text[:5])
+            self.assertEqual(again.open(saved.id).version().values, {'speed': 2.5})    # нет только последней правки
+        with self.assertLogs('animated_wall.library', 'WARNING'):
+            again.open(saved.id).put('height', 120)
+        self.assertEqual(Library(self.home).open(saved.id).version().values, {'speed': 2.5, 'height': 120})
+        # в прошлой записи версия, которую с тех пор удалили: показываем ту, что есть
+        saved = again.open(saved.id)
+        saved.add(DOTS, saved.version().settings, COVER, asked='крупнее')
+        saved.drop([2], self.library.away)
+        self.library.settle()
+        (saved.folder / 'wall.json').write_text('', encoding='utf-8')
+        self.assertEqual([(v.n, 'aw-settings' in w.html()) for w in again.recent() for v in w.versions], [(1, True)])
+
     def test_words_make_a_new_version(self):
         saved = self.dots()
         saved.put('speed', 2)

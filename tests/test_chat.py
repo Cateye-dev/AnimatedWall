@@ -355,6 +355,9 @@ class Together(Play):
         self.assertEqual((out['last_back']['body'], out['last_back']['versions']), ('tune', [all_three[2]]))
         self.assertEqual((out['again']['tab'], out['again']['recent'], out['again']['wipe']), ('own', 1, True))         # начинаем с того же, чем пользовались
         self.assertEqual((out['wall']['recent'], out['wall']['undo'], out['wall_back']['recent']), (0, True, 1))
+        held = out['wall_held']
+        self.assertEqual((held['recent'], held['undo'], held['hint']), (0, True, 'Пока не могу вернуть: папку держит другая программа. Попробуй ещё раз.'))
+        self.assertFalse(out['wall_back']['undo'])
         self.assertEqual((out['all']['recent'], out['all']['hint']), (0, 'Удалила из программы все обои.'))
         self.assertEqual((out['asked'], out['windows']), (0, 0))
         left = [p.name for p in (Path(self.home) / 'walls').iterdir()]

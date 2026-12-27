@@ -20,10 +20,14 @@ def folder_name(title, number):
 
 
 def write_text(path, text):
-    """Записать файл целиком или никак: сначала рядом, потом на место."""
+    """Записать файл целиком или никак: сначала рядом, потом на место. На место он идёт, когда уже лежит на диске, а не в памяти
+    Windows: иначе выключат свет, и вместо записанного останутся нули."""
     path = Path(path)
     tmp = path.with_name(path.name + '.new')
-    tmp.write_text(text, encoding='utf-8', newline='\n')
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
     os.replace(tmp, path)
 
 

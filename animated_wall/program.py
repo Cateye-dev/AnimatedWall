@@ -57,7 +57,7 @@ class Program:
         self.window = None                             # minimize(), maximize(), close(), fullscreen(on), show(), beside(), join(hwnd), call()
         self.send = lambda text: None                  # отправить странице текст JSON
         self.jobs = queue.Queue()
-        self.library.empty()
+        self.library.settle()
         threading.Thread(target=self._work, daemon=True).start()
 
     # --- разговор со страницей ---
@@ -187,23 +187,28 @@ class Program:
 
             def back():
                 draft.numbers, draft.current = numbers, current
+                return True
         else:
             self.drafts[tab], what = None, 'picture'
 
             def back():
                 self.drafts[tab] = draft
+                return True
 
         def undo():
-            back()
-            self.saved = saved
+            done = back()
+            if done:
+                self.saved = saved
+            return done
         self.back = undo
         return self.sheet() | {'gone': [what, name]}
 
     @for_page
     def undo(self):
-        back, self.back = self.back, None
-        if back and not self.job:
-            back()
+        """Вернуть удалённое. held: не вышло, его держит другая программа. Тогда можно нажать ещё раз."""
+        if self.back and not self.job and not self.back():
+            return self.sheet() | {'held': True}
+        self.back = None
         return self.sheet()
 
     @for_page
@@ -380,7 +385,7 @@ class Program:
         """Окно закрыли. Работу останавливаем и ждём, пока она уберёт за собой невидимый браузер и его папку."""
         self.send = lambda text: None
         self.give_up()
-        self.library.empty()
+        self.library.settle()
         wengine.Calm.stop()
         if self.maker.talk:
             self.maker.talk.close()                    # окно чата открывали мы, поэтому и закрываем

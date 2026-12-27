@@ -595,7 +595,14 @@ function next() {                                      // главная кно�
 
 $('again').onclick = () => ask('leave').then(show);
 $('stop').onclick = () => ask('stop');
-$('undo').onclick = () => ask('undo').then(state => show({ ...state, tab, at: on('export') ? 'export' : '' }));
+$('undo').onclick = async () => {
+  const state = await ask('undo');
+  show({ ...state, tab, at: on('export') ? 'export' : '' });
+  if (state.held) {                                    // не отдала другая программа: можно нажать ещё раз
+    hint(words.held, true);
+    $('undo').hidden = false;
+  }
+};
 $('clear').onclick = () => erase('picture');
 $('scratch').onclick = () => turn('chat');
 $('picture').onclick = () => turn('web');
