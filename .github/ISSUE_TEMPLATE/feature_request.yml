@@ -1,0 +1,32 @@
+name: Feature request / Идея или улучшение
+description: Suggest a new motion effect, export improvement, or language / Предложить новое движение, улучшение экспорта или язык
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas and feedback are welcome in **English or Russian**!
+        Идеи и предложения можно писать на **русском или английском**.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / Область
+      options:
+        - Offline animation & effects / Оживление без интернета и эффекты
+        - Drawn characters / Нарисованные персонажи
+        - Wallpaper Engine / Steam Workshop export
+        - Lively Wallpaper export
+        - AI chats & local models / Чаты и локальные модели
+        - Find a picture gallery / «Взять готовую»
+        - UI & languages / Интерфейс и языки
+        - Other / Другое
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see? / Что хочется добавить или улучшить?
+      description: Tell us what you are trying to make and how this would help. / Расскажи, какие обои ты хочешь сделать и чем это поможет.
+    validations:
+      required: true

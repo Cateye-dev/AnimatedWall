@@ -1,0 +1,75 @@
+name: Bug report / Сообщить об ошибке
+description: Something broke, did not animate right, or failed to export / Что-то сломалось или не экспортировалось
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! You can write in **English or Russian**.
+        Спасибо за отчёт! Можно писать на **русском или английском**.
+
+  - type: input
+    id: version
+    attributes:
+      label: Animated Wall version / Версия программы
+      placeholder: "e.g. 1.2.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Where did it happen? / Где это случилось?
+      options:
+        - From a picture (offline) / Из картинки без интернета
+        - Find a picture / Взять готовую
+        - Drawn character animation / Анимация персонажа
+        - From words or picture via AI chat / Через чат (ChatGPT, Gemini, Claude, Other)
+        - Local model (Ollama / LM Studio / llama.cpp) / Своя модель
+        - Export to Wallpaper Engine or Lively / Экспорт в обои
+        - Steam Workshop publishing / Публикация в Steam Workshop
+        - Installer or first launch / Установщик или первый запуск
+        - Other / Другое
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: environment
+    attributes:
+      label: Environment / Окружение
+      options:
+        - label: Windows 11
+        - label: Windows 10
+        - label: Microsoft Edge
+        - label: Google Chrome
+        - label: Wallpaper Engine
+        - label: Lively Wallpaper (Microsoft Store)
+        - label: Lively Wallpaper (installer)
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened? / Что произошло?
+      description: Describe what you expected and what actually happened. Screenshots help a lot. / Опиши, что должно было быть и что вышло на самом деле.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Как повторить
+      placeholder: |
+        1. Opened ...
+        2. Dropped a picture / clicked ...
+        3. Saw error ...
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt (optional) / Фрагмент log.txt (если есть)
+      description: >
+        Found at `%LocalAppData%\Animated Wall\log.txt`.
+        Please skim it before pasting — it may contain your Windows account name.
+        Файл лежит в `%LocalAppData%\Animated Wall\log.txt` — просмотри его перед отправкой, там может быть имя учётной записи Windows.
+      render: text

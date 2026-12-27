@@ -1,98 +1,193 @@
+<div align="center">
+
+<img src="docs/logo/logo.png" width="92" height="92" alt="Animated Wall logo">
+
 # Animated Wall
 
-[Русский](README.ru.md)
+**Free live wallpaper creator with 1-click export to Wallpaper Engine, Lively Wallpaper & Steam Workshop.**<br>
+Drop any picture and watch it come alive offline in ~10 seconds — or describe a wallpaper in your own AI chat.<br>
+No API keys. No coding. No GPU required.
 
-Make your own live wallpaper for Windows. Give it a picture, and the picture comes alive right on your computer. Or describe
-a wallpaper in words, and the AI chat you already use makes it. Either way it ends up moving on your desktop through Lively
-Wallpaper or Wallpaper Engine. No API keys, no code. Free and open source.
+<p>
+  <a href="https://github.com/Cateye-dev/AnimatedWall/releases/latest"><img src="https://img.shields.io/github/v/release/Cateye-dev/AnimatedWall?style=for-the-badge&color=e3c89c&labelColor=211b16&label=Download" alt="Latest Release"></a>
+  <img src="https://img.shields.io/badge/Exports%20to-Wallpaper%20Engine%20%C2%B7%20Lively-e3c89c?style=for-the-badge&labelColor=211b16" alt="Exports to Wallpaper Engine & Lively">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(64--bit)-e3c89c?style=for-the-badge&labelColor=211b16" alt="Windows 10/11 64-bit">
+  <img src="https://img.shields.io/badge/Offline%20AI-No%20API%20Keys-e3c89c?style=for-the-badge&labelColor=211b16" alt="Offline AI, No API Keys">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-e3c89c?style=for-the-badge&labelColor=211b16" alt="MIT License"></a>
+</p>
 
-![Animated Wall: a winter lake with sliders for snow, water and northern lights](docs/pictures/tune-en.jpg)
+<p>
+  <a href="https://github.com/Cateye-dev/AnimatedWall/releases/latest"><b>Download for Windows</b></a>
+  &nbsp;·&nbsp;
+  <a href="#live-demos">Live demos</a>
+  &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a>
+  &nbsp;·&nbsp;
+  <a href="#export--steam-workshop">Export & Workshop</a>
+  &nbsp;·&nbsp;
+  <a href="#install">Install</a>
+  &nbsp;·&nbsp;
+  <a href="#is-it-safe">Safety</a>
+  &nbsp;·&nbsp;
+  <a href="README.ru.md"><b>Русский</b></a>
+</p>
+
+<br>
+
+<img src="docs/pictures/demo-ui.gif" width="880" alt="Animated Wall live UI preview: tuning snow, water and stars in real time">
+
+<sub><i>Real-time tuning inside Animated Wall — live sliders, per-effect checkboxes, versions, and 1-click export.</i></sub>
+
+</div>
+
+<br>
+
+> **A companion studio, not a rival.**
+> Animated Wall does not replace [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) or [Lively Wallpaper](https://apps.microsoft.com/detail/9NTM2QC6QWS7) — it is a free open-source tool built to help their communities create, tune, and publish live wallpapers in seconds without painting masks or writing shaders by hand.
+
+| 1. Create | 2. Tune live | 3. Export in one click |
+|---|---|---|
+| Drop your own image **offline**, browse **open galleries**, animate a **drawn character**, or describe any scene in **ChatGPT / Gemini / Claude / Ollama**. | Toggle every layer with a checkbox, move sliders, preview music reactivity & pause, or ask in plain words (*“falling petals”*, *“slower”*). | Send straight to **Wallpaper Engine**, **Lively Wallpaper**, or both — with **Steam Workshop** title, genre, cover & CC credits ready to go. |
+
+---
+
+## Live demos
+
+A picture does not become a heavy video loop. Animated Wall moves only what would move in real life — keeping the original artwork sharp and your PC nearly idle.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/pictures/demo-lighthouse.gif" width="100%" alt="Offline AI demo: stormy lighthouse with sea waves, moon, beam, lit windows and lightning"><br>
+      <b>100% Offline AI — Stormy Lighthouse</b><br>
+      <sub>Sea waves, moon glow, lighthouse beam, lit windows & lightning detected locally on your PC — no chat, no internet.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/pictures/demo-fireplace.gif" width="100%" alt="Offline AI demo: cozy fireplace, flickering candle, coffee steam and 1-click window rain"><br>
+      <b>100% Offline AI — Fireplace + 1-Click Window Rain</b><br>
+      <sub>Fire, flickering candle & rain behind glass — edge masks fit automatically around the window frame.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/pictures/demo-wishes.gif" width="100%" alt="v1.2 Offline Wishes demo: mountain river with morning fog, falling sakura petals and flock of birds"><br>
+      <b>New in 1.2 — Offline Wishes in Plain Words</b><br>
+      <sub>Type <i>“falling pink petals, a flock of birds, fog”</i> — understood offline on your device and occluded behind mountain peaks.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/pictures/find-en.jpg" width="100%" alt="Find a picture: paintings from open-access museums with automatic water and sky badges"><br>
+      <b>Find a Picture — Free Open Galleries</b><br>
+      <sub>Wikimedia Commons Featured Pictures, WordPress Photos & three open-access museums — author & license travel straight to Steam Workshop.</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## How it works
 
-**From a picture, offline.** Drop it into the window. Animated Wall finds the sky, the water, the stars, the fire, the
-candles, the lamps and the moon by itself and shows the picture alive about ten seconds later. Turn off what you do not need,
-add rain, snow, stars or fog with one press. Or ask in your own words: “falling petals”, “a flock of birds far away”, “northern
-lights”, “slower”. No chat, no account, and the picture never leaves your computer.
+### From a picture, offline
+Drop any image into the window. Animated Wall uses small on-device models to find the **sky, clouds, water, stars, fire, candles, lamps, moon, lightning, and windows**, and brings the picture to life in about ten seconds.
 
-**From a ready picture.** Do not have one? Press “Find a picture”: the best photos of Wikimedia Commons, the photos of WordPress
-and paintings from three museums. Such pictures may be changed and shared. Animated Wall writes down the author and the license,
-and they go to the Steam Workshop together with the wallpaper.
+- Turn off anything you do not need with a single checkbox (hover a label to highlight that exact region).
+- Add **rain, snow, stars, fog, fireflies, dust** — plus **14 extra effects** (petals, autumn leaves, feathers, birds, northern lights, rainbow, shooting stars, bubbles, sparks, butterflies, and more) by button or in plain words: *“falling petals”*, *“a flock of birds far away”*, *“northern lights”*, *“slower”*.
+- No chat, no account, no GPU — and your picture never leaves your computer.
 
-![Find a picture: paintings from museums, and what will move in most of them](docs/pictures/find-en.jpg)
+### From a ready picture
+Do not have a picture handy? Open **Find a picture**: curated **Wikimedia Commons** Featured Pictures, **WordPress Photo Directory**, and public-domain paintings from the **Art Institute of Chicago**, **Cleveland Museum of Art**, and **The Met**.
 
-**A drawn character comes alive too.** They breathe, blink and follow your mouse with their eyes, and the wind moves their
-hair and clothes. The program finds the eyes and the hair by itself, and every movement has its own slider. A large face that
-looks at you works best. In profile the character breathes and the wind plays with the hair and clothes. From behind or far
-away they only breathe.
+- Every visible card is scanned locally to badge what will come alive (*water*, *sky*, *fire*).
+- Pictures can be freely modified and shared; Animated Wall automatically preserves the **author, license, and source link** inside the wallpaper and your Steam Workshop description.
 
-**From words, or from a picture with a chat.**
+### Drawn characters come alive too
+Drop an illustration with a character and Animated Wall detects the face, eyes, hair, and clothes locally:
 
-1. You describe the wallpaper, or give a picture and write what should move in it.
-2. Animated Wall opens your chat in a normal browser window next to it, puts the request in and sends it. ChatGPT, Gemini
-   and Claude are supported, any other chat can be added by its address.
-3. When the chat has answered, you press “Copy” in it, or “Download” if it drew a picture. Animated Wall picks the answer
-   up, checks it and shows the wallpaper already moving.
+- **Breathing, blinking, and eye tracking** that follows your mouse cursor (even while adjusting sliders).
+- **Hair and clothes swaying** in the wind, with individual sliders for every movement.
+- Works best on a large front-facing portrait; in profile, the character breathes and hair/clothes sway; from behind or far away, they breathe gently.
 
-Then move the sliders until you like it, or ask for a change in your own words. Press “Export”, and the wallpaper goes to
-Lively, to Wallpaper Engine or to both at once.
+### From words or a picture via your AI chat
+Want generative patterns, particle fields, audio visualizers, or custom edits (animals, vehicles, new objects)?
 
-A picture does not become a video. Animated Wall only moves the places that would move in real life. The picture stays as it
-was, and the computer hardly notices the wallpaper. If the program misses something, the chat can show it the place. The chat is
-also the one to ask about animals and vehicles.
+1. Describe the wallpaper — or drop a picture and say what should move.
+2. Animated Wall opens your regular **ChatGPT**, **Gemini**, **Claude** (or any custom web chat URL) side-by-side in your browser, pastes the structured request, and sends it.
+3. Press **Copy** when the chat finishes (or **Download** if it drew an image). Animated Wall picks up the answer, validates it in a hidden sandboxed browser, and shows it moving.
 
-![The first page: what to make, and the wallpapers made before](docs/pictures/start-en.jpg)
+<p align="center">
+  <img src="docs/pictures/start-en.jpg" width="840" alt="Animated Wall start screen with four creation modes and recent wallpapers">
+</p>
+
+---
+
+## Export & Steam Workshop
+
+Animated Wall is built to plug cleanly into the wallpaper player you already use:
+
+- **Wallpaper Engine** — Finds your Steam library automatically, creates/updates a clean `myprojects` web wallpaper with an automatic property & audio adapter, preserves your `workshopid` so re-exports never duplicate Steam Workshop items, and includes a dedicated **Steam Workshop** sheet (auto-guessed genre, description, age rating, square cover, CC attribution, and step-by-step hints over Wallpaper Engine's own UI).
+- **Lively Wallpaper** — Supports both the **Microsoft Store** version and the standalone installer, packs `LivelyInfo.json` + `LivelyProperties.json` + thumbnails, activates the wallpaper, and resets cached defaults on re-export.
+- **Both at once** — Export to both libraries simultaneously while keeping only one active on your desktop.
+
+---
 
 ## Install
 
-1. Get `AnimatedWall-…-setup.exe` from [Releases](https://github.com/Cateye-dev/AnimatedWall/releases). It does not need
-   administrator rights.
-2. Windows may say that it protected your PC: the program is not signed yet. Press “More info”, then “Run anyway”.
-3. Install [Lively Wallpaper](https://apps.microsoft.com/detail/9NTM2QC6QWS7) (free) or
-   [Wallpaper Engine](https://store.steampowered.com/app/431960/Wallpaper_Engine/) if you have neither.
+1. Download **`AnimatedWall-…-setup.exe`** from [**Releases**](https://github.com/Cateye-dev/AnimatedWall/releases/latest). No administrator rights needed.
+2. Windows may show SmartScreen (*“Windows protected your PC”*) because this free open-source build does not have a paid code-signing certificate yet. Click **More info → Run anyway** (each release links its VirusTotal scan).
+3. Install [**Lively Wallpaper**](https://apps.microsoft.com/detail/9NTM2QC6QWS7) (free) or [**Wallpaper Engine**](https://store.steampowered.com/app/431960/Wallpaper_Engine/) if you do not have either yet.
 
-You need Windows 10 or 11 (64-bit) and Microsoft Edge or Google Chrome. No graphics card is required. For wallpapers from a
-description you also need an account in one of the chats.
+**Requirements:** Windows 10 or 11 (64-bit) · Microsoft Edge or Google Chrome · No dedicated GPU required (only needed for heavier scenes; the engine automatically scales quality on weak GPUs) · An AI chat account is optional and only needed for text-to-wallpaper mode.
+
+---
 
 ## Is it safe?
 
-- The code of a wallpaper comes from a chat, so Animated Wall treats it as a stranger's. It is checked first, then runs in a
-  closed frame without access to the network, to your files or to the program. The same lock goes with it to Lively and
-  Wallpaper Engine.
-- Your own picture is looked at on your computer. A chat gets it only if you ask the chat about it yourself. Wishes in words are
-  understood on your computer too, without the internet.
-- The program itself goes to the internet only from the “Find a picture” sheet: it sends the words you search for and gets pictures.
-- Animated Wall sends nothing to its author: no statistics, no descriptions, no pictures. If something breaks, the details
-  are in `log.txt` on your own computer.
-- It looks at the clipboard and at the Downloads folder only while it waits for an answer, and takes only its own.
+- **Sandboxed AI code:** Any HTML/JS code written by a chat is treated as untrusted. It is scanned statically, tested in an offline headless browser, and locked inside a strict CSP + runtime sandbox (`lock.js` + `iframe sandbox`) with zero network, file, or host access. The exact same lock ships inside wallpapers exported to Lively and Wallpaper Engine.
+- **Local by default:** Your own pictures and plain-word wishes are analyzed locally on your PC. A chat sees your picture only when you explicitly ask the chat.
+- **Network transparency:** The app connects to the internet **only** when you open *Find a picture* (sending only your search query to public image APIs).
+- **Zero telemetry:** Nothing is sent to the author — no analytics, no prompts, no images. Error details stay in `%LocalAppData%\Animated Wall\log.txt`.
+- **Respectful clipboard & Downloads:** Watched only while waiting for a chat answer, taking only tagged responses and newly downloaded images from that chat.
 
-## Your chat account
+### Your chat account
+AI chat services prohibit automated scraping, and violating their terms risks your account. That is why **you** always press **Copy** and **Download**. Claude's terms are stricter, so you also press **Enter** there by default (an opt-in checkbox is available at your own risk).
 
-The chats do not let programs collect their answers, and it is your account that could be closed for it. That is why “Copy”
-and “Download” are always pressed by you. The terms of Claude are stricter: there you press Enter as well. A checkbox can
-hand that press over to the program. It is off by default, and with it on, the risk is yours.
+---
 
-## Your own model
+<details>
+<summary><b>Use your own local model (Ollama, LM Studio, llama.cpp)</b></summary>
 
-If LM Studio, Ollama or llama.cpp already runs on this computer, Animated Wall can ask it instead of a chat. Open the list of
-chats, choose “Other” and enter the address of the server, for example `http://localhost:11434`. To name the model yourself,
-add it after a hash: `http://localhost:11434#qwen3-vl:8b`. It has to understand pictures and have a context of about 16 thousand
-tokens. Answers come by themselves, there is nothing to copy. This is for those who already keep a model: everything else works
-without it.
+<br>
 
-## From source
+If you already run **LM Studio**, **Ollama**, or **llama.cpp** locally, Animated Wall can talk to it directly instead of opening a browser chat:
 
-```
+1. Open the chat menu in the header and choose **Other**.
+2. Enter your local server address, e.g. `http://localhost:11434`.
+3. Optionally pick a specific model after `#`: `http://localhost:11434#qwen3-vl:8b`.
+
+The model should support vision inputs and a context window of ~16k tokens. Responses arrive automatically — nothing to copy. Everything else in Animated Wall works without a local LLM.
+
+</details>
+
+<details>
+<summary><b>Run and build from source (Python 3.12)</b></summary>
+
+<br>
+
+```powershell
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python -m animated_wall
 ```
 
-Python 3.12. To build the program and the installer, add PyInstaller and, for the installer, Inno Setup, then run
-`python tools/build.py --check`. Tests: `python -m unittest discover tests`. They need Edge or Chrome and show nothing on the
-screen. How everything is made and why is described in [docs](docs/README.md), in Russian.
+- **Build & verify installer:** Install PyInstaller (and Inno Setup 6 for the `.exe` installer), then run `python tools/build.py --check`.
+- **Run tests:** `python -m unittest discover tests` (uses headless Edge/Chrome and hidden desktop; nothing appears on screen).
+- **Architecture & design docs:** [docs/README.md](docs/README.md) (in Russian).
+
+</details>
+
+---
 
 ## License
 
-[MIT](LICENSE). What else is inside the built program: [THIRD-PARTY.md](THIRD-PARTY.md). Animated Wall is not affiliated
-with OpenAI, Google, Anthropic, Lively Wallpaper, Wallpaper Engine or Steam.
+[MIT](LICENSE). Bundled open-source components and ONNX model licenses are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+
+<sub>Animated Wall is an independent open-source project and is not affiliated with OpenAI, Google, Anthropic, Lively Wallpaper, Wallpaper Engine, or Steam.</sub>

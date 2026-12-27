@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Latest Releases / Скачать последнюю версию
+    url: https://github.com/Cateye-dev/AnimatedWall/releases/latest
+    about: Download the latest Windows installer (.exe) and read release notes.
+  - name: Architecture & Documentation (RU) / Документация
+    url: https://github.com/Cateye-dev/AnimatedWall/blob/main/docs/README.md
+    about: How Animated Wall works under the hood, security sandbox, and export details.
