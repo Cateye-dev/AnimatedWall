@@ -38,6 +38,15 @@ requestAnimationFrame(draw);
 </script></body></html>'''
 
 
+def steady(case, rate, want, delta):
+    """Сколько кадров в секунду. Компьютер бывает занят другим, тогда мерим ещё раз, а ошибка в обоях осталась бы и на третий."""
+    for _ in range(3):
+        got = rate()
+        if abs(got - want) <= delta:
+            return
+    case.fail(f'кадров в секунду {got:.1f}, а должно быть {want}')
+
+
 def run(html):
     a = wall.find_answer(html, '7K2M')
     r, s = check.check_text(a)
@@ -104,13 +113,15 @@ class Adapter(unittest.TestCase):
 
     def test_3_frames_follow_the_engine(self):
         p = self.page
+
+        def rate():
+            a, t = p.js('frames'), p.js('performance.now()')
+            p.pump(1.5)
+            return 1000 * (p.js('frames') - a) / (p.js('performance.now()') - t)
         for fps in (30, 15, 60):
             p.js(f'wallpaperPropertyListener.applyGeneralProperties({{fps: {fps}}}); undefined')
             p.pump(0.2)
-            a, t = p.js('frames'), p.js('performance.now()')
-            p.pump(1.5)
-            real = 1000 * (p.js('frames') - a) / (p.js('performance.now()') - t)
-            self.assertAlmostEqual(real, fps, delta=fps * 0.15)
+            steady(self, rate, fps, fps * 0.15)
 
     def test_4_sound(self):
         p = self.page
@@ -183,12 +194,17 @@ class Cage(unittest.TestCase):
         page.pump(1.5)
         return 1000 * (self.ask(page)['frames'] - a) / (page.js('performance.now()') - t)
 
-    def paused(self, page):
-        page.pump(0.3)
-        told = self.ask(page)
-        page.pump(0.4)
-        self.assertEqual((told['paused'], self.ask(page)['frames']), (True, told['frames']))
-        return told['frames']
+    def paused(self, page, more=-1):
+        """Обои на паузе и больше не рисуют. more: до этого они нарисовали больше кадров, чем столько. Когда компьютер занят, пауза и
+        новый размер доходят до них не сразу."""
+        end = time.monotonic() + 8
+        while True:
+            told = self.ask(page)
+            page.pump(0.4)
+            after = self.ask(page)
+            if told['paused'] and after['frames'] == told['frames'] > more:
+                return told['frames']
+            self.assertLess(time.monotonic(), end, (told, after, more))
 
     def test_lively(self):
         with cdp.Browser(EXE) as b:
@@ -215,12 +231,11 @@ class Cage(unittest.TestCase):
             self.assertEqual([x for x in told['got'] if x[0] != 'ask'], [['speed', 1], ['dotColor', '#FF8800'], ['music', True]])
             self.assertEqual((told['bands'], told['paused']), (128, None))
             self.assertEqual([told['can'][n] for n in ('open', 'RTCPeerConnection', 'WebTransport')], ['undefined'] * 3)
-            self.assertAlmostEqual(self.rate(p), 20, delta=4)
+            steady(self, lambda: self.rate(p), 20, 4)
             p.js('wallpaperPropertyListener.setPaused(true); undefined')
             before = self.paused(p)
             p.resize(800, 450)
-            p.pump(0.9)
-            self.assertGreater(self.paused(p), before)                                 # новый размер стёр холст: проснулись, нарисовали и замерли
+            self.paused(p, more=before)                # новый размер стёр холст: проснулись, нарисовали и замерли
             self.assertEqual((p.errors, p.blocked), ([], []))
 
     def test_background_stays(self):
@@ -256,8 +271,7 @@ class Cage(unittest.TestCase):
             p.js('livelyWallpaperPlaybackChanged(\'{"IsPaused": true}\'); undefined')
             before = self.paused(p)
             p.resize(800, 450)
-            p.pump(0.9)
-            self.assertGreater(self.paused(p), before)
+            self.paused(p, more=before)
 
 
 @unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
@@ -277,11 +291,11 @@ class WeakComputer(unittest.TestCase):
             return 1000 * (p.js('frames') - a) / (p.js('performance.now()') - t)
 
     def test_light_code_is_smooth(self):
-        self.assertGreater(self.rate(0), 50)
+        steady(self, lambda: self.rate(0), 60, 10)
 
     def test_heavy_code_draws_less_often(self):
-        self.assertAlmostEqual(self.rate(9), 30, delta=4)
-        self.assertAlmostEqual(self.rate(38), 15, delta=3)
+        steady(self, lambda: self.rate(9), 30, 4)
+        steady(self, lambda: self.rate(38), 15, 3)
 
 
 @unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')
