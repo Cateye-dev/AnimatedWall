@@ -318,6 +318,25 @@ class WeakCard(unittest.TestCase):
             self.assertGreater(spread(p.picture()), 2)
             self.assertEqual(p.errors, [])
 
+    def test_very_long_frames_are_noticed_too(self):
+        """По одному долгие кадры бывают и на быстром компьютере: он был занят другим. А когда они все такие, видеокарта не тянет."""
+        late = """(() => { const raf = window.requestAnimationFrame.bind(window);
+          window.requestAnimationFrame = f => setTimeout(() => raf(f), MS * (window.__small ? __small[0] * __small[1] / innerWidth / innerHeight + 0.08 : 1)); })();"""
+        none = """(() => { const P = WebGL2RenderingContext.prototype, get = P.getParameter;
+          P.getParameter = function (n) { return n === 0x9246 ? 'ANGLE (Microsoft, Microsoft Basic Render Driver)' : get.call(this, n); }; })();"""
+        def stopped():
+            n = p.js('__draws')
+            return p.pump(1.5, lambda: p.js('__draws') > n) is False
+        with cdp.Browser(EDGE) as b:                         # следующий кадр приходит, когда готов прошлый, как и на самом деле
+            for ms, more, done in ((100, '', lambda: p.js('__small')), (300, '', lambda: p.js('__small')), (700, none, stopped)):      # последней нет вовсе: так у серверов
+                p = cdp.Page(b, self.files, 960, 540)
+                p.before_load((self.SLOW + late).replace('MS', str(ms)) + more)
+                self.assertTrue(p.open())
+                self.assertTrue(p.pump(9, done), ms)
+                self.assertGreater(spread(p.picture()), 2)
+                self.assertEqual(p.errors, [])
+                p.close()
+
     def test_no_card_shows_a_still_picture_at_once(self):
         """Видеокарты нет, а браузер не говорит, сколько рисовал: один кадр, и процессор свободен. Ползунки его меняют."""
         with cdp.Browser(EDGE) as b:

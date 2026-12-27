@@ -98,7 +98,7 @@ class Hands:
 
     def moves(self, still=False):
         """Насколько всё сдвинулось за полсекунды. still: кадр должен быть один, но медленный сервер мог ещё не дорисовать его: ждём."""
-        end, pause = time.monotonic() + (15 if still else 0), 1
+        end, pause = time.monotonic() + (40 if still else 0), 1
         while True:
             time.sleep(pause)
             before, pause = self.picture(), 0.5

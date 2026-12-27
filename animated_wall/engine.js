@@ -450,7 +450,7 @@
   // Ступени: сколько кадров в секунду и во сколько раз мельче считать то, что двигается. Неподвижное всегда в полной чёткости.
   // На сильном компьютере первая. На слабом движок спускается сам, пока видеокарта не занята обоями меньше чем на треть
   var main, join, STEPS = [[60, 1], [30, 1], [30, 0.75], [30, 0.55], [30, 0.4], [20, 0.4], [20, 0.3]], step = 0, wide = 1920;
-  var clock, most = 0.33, asked = [], took = [], frames = 0, spent = 0, gap = 0, moved = 0, heavy = 0, tried = 0, small = null, pending = 0, resting = false, soft = false;
+  var clock, most = 0.33, asked = [], took = [], frames = 0, spent = 0, gap = 0, late = 0, moved = 0, heavy = 0, tried = 0, small = null, pending = 0, resting = false, soft = false;
   function prepare() {                                       // что пропустил чат, ставим сами
     var skies = 0; souls = []; FX = FX.filter(function (e) { return DRAW[e.type] || MOVE[e.type] || e.type === 'blink'; });
     FX.forEach(function (e, i) {
@@ -632,14 +632,15 @@
     var real = Math.max(now - last, 0), dt = Math.min(real / 1000, 0.1), q;
     if (real < 1000 / STEPS[step][0] - 4) { return; }        // экран частый, а нам столько кадров не нужно: видеокарте легче
     rewind(real > 1500 ? 10800 : 86400); last = now; time += dt * s.speed; if (souls.length) { live(dt * s.speed); } FX.forEach(function (e) { e.gone = (e.gone || 0) + dt * s.speed * force(e); });      // gone: сколько уже проплыло. Видеокарта получает остаток от целых кругов: за месяц без паузы число стало бы для неё слишком длинным
-    if (real < 200) { frames++; spent += real; gap = spent / frames; if (clock && frames === 600) { frames = 300; spent /= 2; } }
+    late = real < 200 ? 0 : late + 1;                        // один долгий кадр: компьютер был занят другим. Несколько подряд: это видеокарта не тянет
+    if (!late || late > 2) { frames++; spent += real; gap = spent / frames; if (clock && frames === 600) { frames = 300; spent /= 2; } }
     bass += (heard - bass) * (1 - Math.exp(-9 * dt)); heard *= Math.exp(-3 * dt);
     while (asked.length && gl.getQueryParameter(asked[0], gl.QUERY_RESULT_AVAILABLE)) {
       q = asked.shift(); if (!gl.getParameter(clock.GPU_DISJOINT_EXT)) { took.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6); } gl.deleteQuery(q);
     }
-    if (clock && took.length >= (soft ? 3 : moved ? 20 : 6)) { moved = moved || now; weigh(); if (resting) { return; } }
-    if (!clock && !window.__awStep && frames === 90) { guess(); frames = spent = 0; }
-    q = clock && frames > 3 && asked.length < 4 && (frames < 12 || frames % 6 === 0) ? gl.createQuery() : null;
+    if (clock && took.length >= (soft || gap > 60 ? 3 : moved ? 20 : 6)) { moved = moved || now; weigh(); if (resting) { return; } }
+    if (!clock && !window.__awStep && (frames === 90 || spent > 3000)) { guess(); frames = spent = 0; }
+    q = clock && (frames > 3 || soft) && asked.length < 4 && (frames < 12 || gap > 60 || frames % 6 === 0) ? gl.createQuery() : null;
     if (shown) { dim += (want - dim) * (1 - Math.exp(-16 * dt)); if (!want && dim < 0.01) { shown = null; } }
     if (q) { gl.beginQuery(clock.TIME_ELAPSED_EXT, q); }
     picture();
