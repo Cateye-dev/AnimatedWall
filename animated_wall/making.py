@@ -97,9 +97,11 @@ class Maker:
         if old and old.new and not url and old.chat == self.chat and old.alive():
             return self.ready_for(old)
         self.talk = talk = self.ready_for(Server(self.chat) if self.chat.model else Talk(self.chat, self.window()))
-        talk.open(job, url)
-        if old:
-            old.close()
+        try:
+            talk.open(job, url)
+        finally:                                       # и когда новое не открылось: прежнее программа уже забыла, оно так и висело бы
+            if old:
+                old.close()
         return talk
 
     def same(self, about):
@@ -133,10 +135,10 @@ class Maker:
         report, settings, cover = job.check(answer, background)
         if not report.ok:
             raise Trouble(report.block[0])
-        saved = self.library.new(settings.title or path.stem, number)
-        if background:
-            wall.save_background(background, saved.folder / wall.BACKGROUND)
-        saved.add(answer.html, settings.items, cover, about=settings.about)
+        with self.library.fresh(settings.title or path.stem, number) as saved:
+            if background:
+                wall.save_background(background, saved.folder / wall.BACKGROUND)
+            saved.add(answer.html, settings.items, cover, about=settings.about)
         return saved
 
     def attach(self, path, what=''):
@@ -204,9 +206,9 @@ class Maker:
         n = sum(m not in spares for m in marks)
         title = self.title(draft, [m['name'] for m in marks[:n] if not m.get('off')] + [tr(things.NAMES[kind]) for kind, _ in plan.new])
         now, left = scene.only(rest, range(n)), scene.only(rest, range(n, len(marks)))
-        saved = self.library.new(title, wall.new_number(), picture, description=' '.join(what.split()), source=draft.source)
         from PIL import Image
-        with Image.open(picture) as cover:
+        with (self.library.fresh(title, wall.new_number(), picture, description=' '.join(what.split()), source=draft.source) as saved,
+              Image.open(picture) as cover):
             effects, own, masks = now.get('effects', []), now.get('marks', []), now.get('masks', '')
             for kind, text in plan.new:                # чего на картинке не было: место берём у того, что на ней нашлось
                 e = things.make(kind, text, {x['name'] for x in baked})
@@ -401,8 +403,8 @@ class Maker:
 
     def keep(self, talk, made, what, picture=None, source=None):
         title = made.settings.title or what[:40] or tr('Живые обои')
-        saved = self.library.new(title, made.number, picture, description=' '.join(what.split()), source=source or {})
-        saved.add(made.html, made.settings.items, made.cover, made.markup is not None, markup=made.markup, about=made.settings.about)
+        with self.library.fresh(title, made.number, picture, description=' '.join(what.split()), source=source or {}) as saved:
+            saved.add(made.html, made.settings.items, made.cover, made.markup is not None, markup=made.markup, about=made.settings.about)
         talk.about = saved.id
         self.remember(saved, talk)
         return saved

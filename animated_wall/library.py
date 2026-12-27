@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import threading
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
@@ -395,8 +396,9 @@ def move(place, to):
 
 
 class Library:
-    def __init__(self, home=HOME):
-        self.home = Path(home)
+    def __init__(self, home=HOME, alone=True):
+        """alone: эту папку держим только мы. Иначе в корзине лежит то, что ещё может вернуть другое наше окно: её не трогаем."""
+        self.home, self.alone = Path(home), alone
         self.walls = self.home / 'walls'
         self.choices, self.writing = dict(CHOICES), threading.Lock()
         try:
@@ -411,13 +413,23 @@ class Library:
             self.home.mkdir(parents=True, exist_ok=True)
             write_json(self.home / 'settings.json', self.choices)
 
-    def new(self, title, number, background=None, **about):
-        """Папка под новые обои. background: уже сохранённая картинка, копируем её к обоям."""
+    def new(self, *what, **about):
+        with self.fresh(*what, **about) as saved:
+            return saved
+
+    @contextmanager
+    def fresh(self, title, number, background=None, **about):
+        """Папка под новые обои, пока их складывают. background: уже сохранённая картинка, копируем её к обоям. Сорвалось: пустой
+        папки не остаётся, стереть её потом было бы некому."""
         folder, number = self.free(title, number)
         folder.mkdir(parents=True)
-        if background:
-            shutil.copyfile(background, folder / wall.BACKGROUND)
-        return Saved(folder, number=number, title=title, **about)
+        try:
+            if background:
+                shutil.copyfile(background, folder / wall.BACKGROUND)
+            yield Saved(folder, number=number, title=title, **about)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
 
     def free(self, title, number):
         """Папка, которой ещё нет, и её номер. Тот же файл открыли второй раз: это другие обои, прежние не трогаем."""
@@ -470,6 +482,8 @@ class Library:
 
     def empty(self):
         """Стереть удалённое насовсем, кроме того, что человек просил вернуть."""
+        if not self.alone:
+            return
         trash, owed = self.home / 'trash', {one['kept'] for one in self.owed()}
         for place in trash.iterdir() if owed else ():
             if place.is_dir() and place.name not in owed:
@@ -479,6 +493,8 @@ class Library:
 
     def settle(self):
         """При запуске и при выходе: вернуть долги, остальное удалённое стереть."""
+        if not self.alone:
+            return
         left = []
         for one in self.owed():
             try:

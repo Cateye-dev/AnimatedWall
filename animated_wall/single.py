@@ -39,16 +39,23 @@ def mark(hwnd, home):
     user32.SetPropW(hwnd, name(home), 1)
 
 
-def wake(home, file=None, seconds=10):
-    """Вывести вперёд уже открытое окно и отдать ему файл. False: его не видно, хотя папка занята."""
+def enter(home, file=None, seconds=10):
+    """Занять папку обоев или вывести вперёд наше окно, которое её держит. Ответ: (что хранить, пока программа работает, вышло ли то
+    окно). (None, False): папка занята, а окна так и не видно."""
     end = time.monotonic() + seconds
-    while True:                                        # прошлый запуск мог ещё не успеть показаться
-        hwnd = next((h for h in desktop.windows() if user32.GetPropW(h, name(home))), None)
-        if hwnd:
-            break
-        if time.monotonic() > end:
-            return False
+    while True:                                        # прошлый запуск мог ещё не успеть показаться или как раз закрывается
+        held = claim(home)
+        shown = not held and wake(home, file)
+        if held or shown or time.monotonic() > end:
+            return held, shown
         time.sleep(0.1)
+
+
+def wake(home, file=None):
+    """Вывести вперёд уже открытое окно и отдать ему файл. False: его не видно."""
+    hwnd = next((h for h in desktop.windows() if user32.GetPropW(h, name(home))), None)
+    if not hwnd:
+        return False
     if file:
         text = str(Path(file).absolute()).encode('utf-16-le')
         data = COPYDATASTRUCT(SIGN, len(text), ctypes.cast(ctypes.c_char_p(text), ctypes.c_void_p))

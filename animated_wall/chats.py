@@ -5,6 +5,7 @@
 Claude самой»: рядом написано, что за это аккаунт могут закрыть. «Копировать» и «Скачать» везде нажимает человек: сайты
 запрещают программам забирать ответы.
 """
+import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -24,8 +25,7 @@ class Chat:
 
     def owns(self, host):
         """Это адрес самого чата. Незнакомый сайт может перевести на соседний свой адрес: www.site.ai на chat.site.ai."""
-        base = '.'.join(self.host.split('.')[-2:])
-        return host == self.host or self.id == OTHER and f'.{host}'.endswith('.' + base)
+        return host == self.host or self.id == OTHER and f'.{host}'.endswith('.' + site(self.host))
 
 
 OTHER = 'other'
@@ -36,7 +36,15 @@ CHATS = {c.id: c for c in (
 )}
 OLD = {'chat.openai.com': 'chatgpt', 'bard.google.com': 'gemini'}      # прежние адреса: сайт сам переводит на новый
 LOCAL = ('localhost', '127.0.0.1')
+SHARED = re.compile('com?|net|org?|edu|gov|ac|ne|go')  # перед страной это ещё не имя сайта: site.co.uk, site.com.br
 MODEL = '/v1'                                          # так кончается адрес своей модели, а после решётки стоит её имя
+
+
+def site(host):
+    """Главный адрес сайта: chat.site.ai это site.ai, а chat.site.co.uk это site.co.uk."""
+    parts = host.split('.')
+    shared = len(parts) > 2 and len(parts[-1]) == 2 and SHARED.fullmatch(parts[-2])
+    return '.'.join(parts[-3 if shared else -2:])
 
 
 def address(text):
@@ -66,7 +74,7 @@ def other(url):
         return Chat(OTHER, tr('Своя модель'), url, '', host, send=True, draws=False, model=True)
     name = host.removeprefix('www.')
     known = CHATS.get(OLD.get(host)) or next((c for c in CHATS.values() if c.host == name), None)
-    word = name.split('.')[-2] if '.' in name else name                  # chat.site.ai: в заголовке, скорее всего, будет site
+    word = site(name).split('.')[0]                                      # chat.site.ai: в заголовке, скорее всего, будет site
     return known or Chat(OTHER, name, url, word, host, send=False, draws=False)
 
 

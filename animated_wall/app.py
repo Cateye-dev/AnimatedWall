@@ -326,10 +326,10 @@ def main():
     p.add_argument('open', nargs='?', help='картинка, готовый файл HTML или имя обоев, которые открыть сразу')
     a = p.parse_args()
     keep_log(a.home)
-    held = single.claim(a.home)
-    if not held and single.wake(a.home, a.open):
+    held, shown = single.enter(a.home, a.open)
+    if shown:
         return 0
-    library = Library(a.home)
+    library = Library(a.home, alone=bool(held))
     lang.use(library.choices['language'])
     if not has_webview():
         if say(tr(NO_WEBVIEW), ask=True):

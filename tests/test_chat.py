@@ -6,12 +6,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
-from animated_wall import prompts, scene, server, wall
+from animated_wall import making, prompts, scene, server, wall
 from animated_wall.chats import CHATS, address, chosen, other
-from animated_wall.library import Library
+from animated_wall.job import Stopped, Trouble
+from animated_wall.library import CHOICES, Library
 from animated_wall.receive import DownloadsWatch
 from animated_wall.talk import conversation, is_page_of
 from tests import hidden, test_window as window
@@ -59,8 +61,23 @@ class Address(unittest.TestCase):
                           ('https://evilexample.com/', False), ('https://auth.example.com/login', False), ('https://chat.example.com/a/sign-in', False)):
             self.assertEqual(is_page_of(chat, url), ours, url)
         self.assertFalse(is_page_of(CHATS['chatgpt'], 'https://auth.chatgpt.com/'))                                       # у знакомых чатов адрес точный
+        for url, word, ours, other_site in (('https://chat.site.co.uk/', 'site', 'https://www.site.co.uk/c/1', 'https://bank.co.uk/'), ('https://ai.site.com.br/', 'site', 'https://site.com.br/', 'https://loja.com.br/'),
+                                            ('https://t3.chat/', 't3', 'https://t3.chat/chat/1', 'https://other.chat/'), ('https://co.uk/', 'co', 'https://co.uk/', 'https://bank.uk/')):
+            chat = other(url)
+            self.assertEqual((chat.word, is_page_of(chat, ours), is_page_of(chat, other_site)), (word, True, False), url)
         self.assertEqual(chosen({'chat': 'other', 'other': 'https://chat.example.com/'}).id, 'other')
         self.assertEqual(chosen({'chat': 'other', 'other': ''}).id, 'chatgpt')
+
+
+class Windows(unittest.TestCase):
+    def test_previous_window_closes_even_when_the_new_one_failed(self):
+        """Новое окно чата не открылось, или человек остановил работу: прежнее не остаётся висеть, о нём программа уже не помнит."""
+        maker = making.Maker(mock.Mock(choices=dict(CHOICES), **{'recent.return_value': []}), lambda: None)
+        for why in (Trouble('нет браузера'), Stopped()):
+            old = maker.talk = mock.Mock(new=False)
+            with mock.patch.object(making, 'Talk', return_value=mock.Mock(**{'open.side_effect': why})), self.assertRaises(type(why)):
+                maker.begin(None)
+            old.close.assert_called_once_with()
 
 
 class Requests(unittest.TestCase):

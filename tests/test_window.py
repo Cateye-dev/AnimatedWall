@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from animated_wall import browser, desktop, gallery, lang, making, receive, scene, wall
+from animated_wall import browser, check, desktop, gallery, lang, making, receive, scene, single, wall
 from animated_wall.job import Job, Stopped, Trouble
 from animated_wall.library import CHOICES, Library, Version, fit
 from animated_wall.pages import UI, WALL, Pages
@@ -207,6 +207,43 @@ class Shelf(Home):
         for text in ('', '[]', '{"chat": 5, "claude_sends": "yes", "evil": 1}'):
             (self.home / 'settings.json').write_text(text, encoding='utf-8')
             self.assertEqual(Library(self.home).choices, CHOICES)
+
+    def test_second_start_while_the_first_is_closing(self):
+        """Окно закрыли и сразу открыли снова. Прежний запуск ещё убирает за собой, его окна уже нет: ждём, пока он отпустит папку."""
+        first = single.claim(self.home)
+        self.assertEqual(single.enter(self.home, seconds=0.3), (None, False))          # держит и не показывается: открываемся и так
+        threading.Timer(1, single.release, [first]).start()
+        start = time.monotonic()
+        held, shown = single.enter(self.home)
+        self.assertTrue(held and not shown)
+        self.assertLess(time.monotonic() - start, 3)
+        single.release(held)
+
+    def test_second_window_does_not_empty_the_bin(self):
+        """Прежнее окно так и не показалось, и открылось второе. «Вернуть» в первом после этого всё ещё работает."""
+        saved, other = self.dots(), self.dots()
+        back = self.library.away([saved.folder])
+        guest = Library(self.home, alone=False)
+        guest.settle()                                                                 # так начинается и кончается каждый запуск
+        guest.away([other.folder])
+        self.assertTrue(back())
+        self.assertEqual([s.id for s in self.library.recent()], [saved.id])
+        Library(self.home).settle()                                                    # следующий обычный запуск убирает всё
+        self.assertFalse((self.home / 'trash').exists())
+
+    def test_unfinished_leaves_no_folder(self):
+        """Кончилось место, пока складывали новые обои: пустой папки от них не остаётся."""
+        self.dots()
+        before, maker = sorted(self.library.walls.iterdir()), making.Maker(self.library, None)
+        page, settings = self.home / 'dots.html', wall.read_settings(DOTS)
+        page.write_text(DOTS, encoding='utf-8')
+        with unittest.mock.patch('animated_wall.library.Saved.add', side_effect=OSError('нет места')), \
+                unittest.mock.patch.object(Job, 'check', return_value=(check.Report(), settings, COVER)):
+            for name, make in (('готовый файл', lambda: maker.file(Job(), page)), ('ответ чата', lambda: maker.keep(None, making.Made('7K2M', DOTS, settings, COVER), 'точки')),
+                               ('картинки уже нет', lambda: maker.keep(None, making.Made('7K2M', DOTS, settings, COVER), 'точки', self.home / 'нет.jpg'))):
+                with self.assertRaises(OSError, msg=name):
+                    make()
+                self.assertEqual(sorted(self.library.walls.iterdir()), before, name)
 
     def test_file_of_a_newer_program_opens(self):
         v = Version.read({'n': 1, 'future': 1, 'settings': [{'name': 'a', 'type': 'checkbox', 'text': 'a', 'value': True, 'new': 2}]})
