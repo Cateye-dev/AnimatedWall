@@ -194,17 +194,19 @@ class Talk:
         """Просьба в поле, Enter нажимает человек. Когда поле опустеет, она ушла."""
         job.plan(*('press' if step == 'enter' else step for step in job.steps))
         job.step('press')
-        before = self.look('has_input') and self.look('field_length')
-        if run.as_file or not before or before < SMALL:          # длина поля ничего не скажет: просто ждём ответ
+        full = run.full or self.look('has_input') and self.look('field_length')
+        if run.as_file or not full or full < SMALL:    # длина поля ничего не скажет: просто ждём ответ
             return True
-        while self.alive():
+        gone = 0
+        while self.alive() and gone < 3:
             left = self.look('field_length')
-            if left is None:                           # сайт перерисовал поле: найти его заново
-                self.look('has_input')
-            elif left < before / 2:
+            if left is None:                           # сайт перерисовал поле или убрал его, пока отвечает: ищем новое
+                found = self.look('has_input')
+                gone = 0 if found and found[0] == 'ok' else gone + 1
+            elif left < full / 2:
                 return True
             job.sleep(0.6)
-        return False
+        return self.alive()
 
     # --- ответ ---
 
@@ -222,7 +224,8 @@ class Talk:
             text, image = request(numbers[-1], self.new)
             downloads = DownloadsWatch(host=self.chat.host) if wait != 'copy' else None
             sent = self.send(job, text, image, problem)
-            self.empty = self.look('field_length') if sent and self.alive() else self.empty
+            if sent and self.alive():                  # после отправки поле бывает уже другое
+                self.empty = self.look('has_input') and self.look('field_length') or 0
             got = self.wait(job, mine, wait, downloads, 'fixed' if problem else wait) if sent else None
             if got:
                 if self.alive():

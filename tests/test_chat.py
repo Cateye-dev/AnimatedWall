@@ -10,10 +10,11 @@ from unittest import mock
 
 from PIL import Image
 
-from animated_wall import making, prompts, scene, server, talk, wall
+from animated_wall import making, paste, prompts, scene, server, talk, wall
 from animated_wall.chats import CHATS, address, chosen, other
 from animated_wall.job import Stopped, Trouble
 from animated_wall.library import CHOICES, Library
+from animated_wall.loop import Loop
 from animated_wall.receive import DownloadsWatch
 from animated_wall.talk import conversation, is_page_of
 from tests import hidden, test_window as window
@@ -103,6 +104,41 @@ class Windows(unittest.TestCase):
                   mock.patch.object(chat, 'look', lambda name: ('ok', '') if name == 'has_input' else next(urls))):
                 self.assertTrue(chat.ready(mock.Mock()))
             self.assertEqual(list(urls), [], seen)
+
+    def test_field_that_is_gone_after_enter(self):
+        """Человек нажал Enter, и сайт убрал поле, пока отвечает. Просьба ушла: ждём ответ, а не поле."""
+        for lengths, fields in (([3000, None], [('none', 0)]), ([None, 3000, None, None, 3000, None, 2], [('ok', ''), ('none', 0), ('ok', '')])):
+            chat, sizes, finds = self.talk(), iter(lengths), iter(fields)
+            chat.hwnd = 1
+            with (mock.patch.object(talk.desktop, 'window_alive', return_value=True),
+                  mock.patch.object(chat, 'look', lambda name: next(finds, fields[-1]) if name == 'has_input' else next(sizes, None))):
+                self.assertTrue(chat.entered(mock.Mock(steps=(), **{'sleep.side_effect': [None] * 20}), mock.Mock(as_file=False, full=3000)))
+            self.assertEqual(list(sizes), [], lengths)
+
+    def test_draft_in_a_field_the_site_has_just_redrawn(self):
+        """Сайт перерисовал поле сразу после того, как мы его нашли. Черновик человека в нём всё равно замечаем."""
+        field = mock.Mock(text='Мой черновик', found=0)
+
+        def find(hwnd):
+            field.found += 1
+            return 'ok', ''
+
+        def length(hwnd):
+            if field.found < 2:
+                raise OSError('поля больше нет')
+            return len(field.text)
+
+        def press(combo):
+            field.text = {'v': field.text + 'v', 'backspace': field.text[:-1], 'ctrl+v': field.text + 'просьба'}.get(combo, field.text)
+            return True
+        field.focus_input, field.field_length, field.field_focused = find, length, lambda hwnd: True
+        loop, done = Loop(), []
+        fake = {'window_alive': lambda hwnd: True, 'bring_to_front': lambda hwnd: 'сразу', 'foreground_window': lambda: 1, 'key_pressed': lambda name: False, 'send_keys': press,
+                'clipboard_seq': lambda: 1, 'clipboard_save': list, 'clipboard_set_text': lambda *_, **more: 1, 'clipboard_restore': lambda *_, **more: 1}
+        with mock.patch.multiple(paste.desktop, **fake), mock.patch.object(paste.PasteRun, 'scale', 0.05), mock.patch.object(paste.PasteRun, 'new_field', lambda self: field):
+            paste.PasteRun(loop, 1, 'просьба', on_done=lambda *how: done.append(how)).start()
+            loop.run(lambda: done, 20)
+        self.assertEqual((done, field.text), ([(None, 'draft')], 'Мой черновик'))
 
 
 class Requests(unittest.TestCase):
@@ -328,6 +364,8 @@ class Together(Play):
         self.assertEqual(out['hint'], len('Спросите чат'))                             # Windows и правда видит подсказку как текст
         self.assertEqual(out['with_hint'], [READY, ['ctrl+end', 'v', 'backspace', 'ctrl+v', 'enter'], True])
         self.assertEqual(out['asks_again'], [asks, 'Мой личный черновик, никому не показывать.'])
+        self.assertEqual(out['marked'], [READY, ['ctrl+v', 'enter']])                  # пустое поле Gemini видно и без пробной буквы
+        self.assertEqual(out['windows'], 1)                                            # и прежнее окно закрылось, хотя подсказка в нём сменилась
 
     def test_claude_enter_is_pressed_by_the_person(self):
         out = self.play('claude')
@@ -336,7 +374,7 @@ class Together(Play):
         self.assertIn('аккаунт могут закрыть', menu)
         sheet, keys = out['press']
         self.assertEqual((sheet['hint'], self.now(sheet), keys), ('Просьба уже в чате. Нажми Enter.', 'Жду, когда нажмёшь Enter', ['ctrl+v']))
-        self.assertEqual(out['waits'], ['Просьба уже в чате. Нажми Enter.', 0])
+        self.assertEqual(out['waits'], ['Просьба уже в чате. Нажми Enter.', 0])        # и когда сайт перерисовал поле
         self.assertEqual(out['made']['hint'], READY)
         self.assertIn('Картинок не будет', out['prompt'])                              # Claude не рисует: сразу просим код
         self.assertEqual((out['chosen'], out['sent_itself']), (True, ['ctrl+v', 'enter']))

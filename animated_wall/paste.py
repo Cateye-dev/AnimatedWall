@@ -122,6 +122,7 @@ class PasteRun:
         self.trace = []              # шаги одной строкой в журнал
         self.result, self.why = None, ''
         self.pasted = False          # текст просьбы уже в поле
+        self.full = None             # сколько знаков в поле сразу после вставки
         self.as_file = None          # чат превратил длинную вставку во вложенный файл (поле осталось пустым)
         self.saved = self.seq = None
         self.left = None             # номер буфера, каким мы его оставили: всё новее скопировал уже человек
@@ -203,9 +204,19 @@ class PasteRun:
         if not (yield from self.uia_call('field_focused')):
             raise Stop('nofield', 'курсор не удержался')
 
+    def length(self):
+        """Сколько знаков в поле. Сайт его как раз перерисовал: находим новое, в нём то же самое."""
+        for _ in range(FIELD_TRIES):
+            n = yield from self.uia_call('field_length')
+            if n is not None:
+                break
+            yield from self.uia_call('focus_input')
+            yield FOCUS_MS
+        return n
+
     def someones_text(self, before):
-        """Есть ли в поле текст человека. Длина этого не скажет: Gemini пишет в пустом поле подсказку. Но подсказка исчезает от первой
-        же буквы, а текст остаётся. Поэтому ставим в конец одну букву, смотрим и сразу её убираем."""
+        """Есть ли в поле текст человека. Длина этого не скажет: бывает, сайт сам пишет в пустом поле подсказку, и Windows считает её
+        текстом. Но от первой же буквы она исчезает, а текст остаётся. Поэтому ставим в конец одну букву, смотрим и сразу её убираем."""
         yield from self.keep_field()
         self.need_front('перед пробной буквой')
         if not (desktop.send_keys('ctrl+end') and desktop.send_keys('v')):
@@ -214,14 +225,14 @@ class PasteRun:
         try:
             while now == before and time.monotonic() < end:
                 yield FOCUS_MS
-                now = yield from self.uia_call('field_length')
+                now = yield from self.length()
         finally:                               # и после Esc тоже
             if desktop.foreground_window() == self.hwnd:
                 desktop.send_keys('backspace')
         self.note(f'пробная буква: {before} → {now}')
-        if now == before:
+        if now in (None, before):
             raise Stop('slow', 'пробная буква не появилась')
-        return now is not None and now > 1
+        return now > 1
 
     def write_clip(self, setter, value):
         if self.seq is None:
@@ -272,14 +283,14 @@ class PasteRun:
         self.need_front('после паузы')
         yield from self.find_field()
         self.need_front('после поиска поля')
-        before = yield from self.uia_call('field_length')
+        before = yield from self.length()
         if before and (yield from self.someones_text(before)):
             raise Stop('draft')
         if self.image:
             yield from self.paste(desktop.clipboard_set_files, [self.image], 'картинка', FILES_READ_MS)
         yield from self.paste(desktop.clipboard_set_text, self.text, 'текст', TEXT_READ_MS)
         self.pasted = True
-        after = yield from self.uia_call('field_length')
+        after = self.full = yield from self.length()
         self.note(f'знаков в поле: {before} → {after}')
         if after is not None:
             self.as_file = after - (before or 0) < len(self.text) // 2

@@ -144,10 +144,15 @@ class FieldFocus:
             com_release(f)
 
     def field_length(self, hwnd):
-        """Сколько знаков сейчас в нашем поле ввода, None если узнать не вышло. Сам текст не храним."""
+        """Сколько знаков сейчас в нашем поле ввода, None если узнать не вышло. Сам текст не храним. Поля на странице больше
+        нет, например сайт его перерисовал: ошибка OSError."""
         target = self.fields.get(hwnd)
         if not target:
             return None
+        # Сначала класс. О поле, которого нет, он даёт ошибку, а длина молча вышла бы нулевой. И по нему видно пустое поле
+        # Gemini: подсказку в нём Windows считает текстом, и каждый раз она другая
+        if 'ql-blank' in _str(target, 30, 200):
+            return 0
         v = VARIANT()
         com_method(target, 10, ctypes.c_int, ctypes.POINTER(VARIANT))(UIA_ValueValuePropertyId, ctypes.byref(v))
         if v.vt != VT_BSTR:

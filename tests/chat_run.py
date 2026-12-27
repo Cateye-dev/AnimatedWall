@@ -309,7 +309,21 @@ def draft(h):
     out['asks_again'] = [seen(h)['hint'], person.js('return box.textContent')]
     h.js('$("stop").click()')
     done(h)
-    return out
+
+    # Gemini: пустое поле он помечает сам, а подсказка в нём каждый раз другая
+    person.js('box.className = box.textContent = ""; box.dataset.sign = "ql-blank"; box.dataset.hint = "Спросите Gemini"; blank()')
+    pressed = len(person.keys)
+    write(h, 'wish', 'Синее', 'send')
+    person.copy(4)
+    out['marked'] = [done(h)['hint'], person.keys[pressed:]]
+    person.js('box.dataset.hint = "Попросите нарисовать картинку или написать письмо"')
+    h.js('$("again").click()')
+    h.wait('document.body.classList.contains("start")')
+    write(h, 'what', WISH, 'next')
+    person.new_window()
+    person.copy(1)
+    done(h)
+    return out | {'windows': len(browser.app_windows(browser.BROWSERS['edge']))}
 
 
 @told
@@ -322,7 +336,8 @@ def claude(h):
     write(h, 'what', WISH, 'next')
     h.wait('$("hint").textContent.includes("Нажми Enter")', 20)
     out['press'] = [seen(h), person.keys[:]]
-    time.sleep(1.5)
+    person.js('redraw()')                              # просьба в поле та же, но само поле для Windows новое
+    time.sleep(2)
     out['waits'] = [seen(h)['hint'], len(site.asked)]
     person.press('enter')
     h.wait('$("hint").textContent.includes("Копировать")', 20)
