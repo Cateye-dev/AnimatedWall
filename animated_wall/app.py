@@ -297,6 +297,12 @@ class Window:
         self.later(lambda: self.frame.fullscreen(on))
 
 
+def unmark():
+    """Самый первый запуск: Проводник ставит на программу пометку совместимости, а установщик передаёт ей свою. С ней запускались бы и все,
+    кого открываем мы, а Edge от такой пометки сразу закрывается и открывает себя заново."""
+    os.environ.pop('__COMPAT_LAYER', None)
+
+
 def keep_log(home):
     """Ошибки складываем в log.txt рядом с обоями: консоли у собранной программы нет. Сама она его никуда не отправляет."""
     Path(home).mkdir(parents=True, exist_ok=True)
@@ -325,6 +331,7 @@ def main():
     p.add_argument('--smoke', action='store_true', help='для проверки сборки: сделать обои из файла и закрыться')
     p.add_argument('open', nargs='?', help='картинка, готовый файл HTML или имя обоев, которые открыть сразу')
     a = p.parse_args()
+    unmark()
     keep_log(a.home)
     held, shown = single.enter(a.home, a.open)
     if shown:

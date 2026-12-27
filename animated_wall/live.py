@@ -118,6 +118,8 @@ class LiveCheck:
                 self.real_time(browser)
                 if self.r.ok:
                     self.each_setting(browser)
+        except cdp.NoBrowser:                          # до обоев дело не дошло: job.py попробует ещё раз
+            raise
         except (cdp.CdpError, OSError) as e:           # OSError: браузер закрылся посреди разговора
             self.r.block.append(tr('обои зависли или закрылись при проверке: {}', e))
         return self.r

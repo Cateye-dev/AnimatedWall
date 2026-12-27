@@ -181,7 +181,7 @@ class Maker:
         job.step('look')
         picture, what = draft.place(draft.current), draft.what
         try:
-            with cdp.Browser(checker()) as browser:
+            with job.retry(lambda: cdp.Browser(checker())) as browser:
                 job.hold(browser.kill)
                 found = look.see(browser, picture, fire or 'fire' in wishes.named(what, places=True)[0])
                 log.info('на картинке: %s', found['seen'] | found['ms'])
@@ -270,7 +270,8 @@ class Maker:
     def animate(self, job, draft, what, way='chat'):
         """«Оживить». own: только сама, без интернета. web: место каждого движения показывает чат на копии с сеткой. chat (эту
         картинку он и нарисовал): сначала сама, а если на ней ничего не нашлось, то чат. Двигает всегда наш движок."""
-        draft.what = what
+        if draft.own or not wishes.JUST.fullmatch(what):       # «оживи её» о картинке ничего не говорит: помним, какую просили нарисовать
+            draft.what = what
         if way == 'own':
             return self.alive(job, draft, always=True) or draft
         made = None if draft.blind or way == 'web' else self.alive(job, draft)
@@ -286,9 +287,9 @@ class Maker:
         grid = scene.grid(picture, draft.folder / 'grid.png')
 
         def first(number, new):
-            return prompts.markup(what, number), grid
+            return prompts.markup(draft.what, number), grid
         made = self.good_markup(job, talk, talk.get(job, first, scene.find), first, picture)
-        saved = self.keep(talk, made, what, picture, draft.source)
+        saved = self.keep(talk, made, draft.what, picture, draft.source)
         shutil.rmtree(draft.folder, ignore_errors=True)
         return saved
 
@@ -376,7 +377,7 @@ class Maker:
             else:
                 job.step('fit')
                 try:
-                    baked = scene.bake(checker(), effects, background, lambda b: job.hold(b.kill))
+                    baked = job.retry(lambda: scene.bake(checker(), effects, background, lambda b: job.hold(b.kill)))
                 except (cdp.CdpError, OSError) as e:
                     job.go_on()
                     raise Trouble(tr('движение не подогналось под картинку: {}', e)) from e

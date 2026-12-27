@@ -1,6 +1,7 @@
 """Какие программы сейчас запущены и как закрыть ту, что запустили мы, вместе со всеми её процессами."""
 import ctypes
 import os
+import subprocess
 from contextlib import suppress
 from ctypes import wintypes as W
 
@@ -22,24 +23,41 @@ class LIMITS(ctypes.Structure):                         # JOBOBJECT_EXTENDED_LIM
                 ('PeakProcessMemoryUsed', ctypes.c_size_t), ('PeakJobMemoryUsed', ctypes.c_size_t)]
 
 
+class COUNTS(ctypes.Structure):                         # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+    _fields_ = [('times', ctypes.c_int64 * 4), ('faults', W.DWORD), ('total', W.DWORD), ('active', W.DWORD), ('killed', W.DWORD)]
+
+
 class Leash:
-    """Поводок: запущенная нами программа и все процессы, которые она потом запустит сама. Закрываются они разом. А если
+    """Поводок: программа, которую мы запускаем, и все процессы, которые она потом запустит сама. Закрываются они разом. А если
     оборвут нашу программу, их закроет Windows: невидимый браузер не останется жить сам по себе."""
 
-    def __init__(self, proc, quiet=False):
-        """proc: subprocess.Popen, запущенный только что. quiet: все эти процессы уступают процессор остальным."""
+    def __init__(self, args, quiet=False):
+        """args: что запустить. quiet: все эти процессы уступают процессор остальным."""
         k = self.k = ctypes.WinDLL('kernel32', use_last_error=True)
         k.CreateJobObjectW.restype, k.CreateJobObjectW.argtypes = W.HANDLE, [ctypes.c_void_p, W.LPCWSTR]
         k.SetInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.DWORD]
         k.AssignProcessToJobObject.argtypes = [W.HANDLE, W.HANDLE]
         k.TerminateJobObject.argtypes = [W.HANDLE, W.UINT]
+        k.QueryInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, ctypes.c_void_p, W.DWORD, ctypes.c_void_p]
         k.CloseHandle.argtypes = [W.HANDLE]
-        self.proc, self.job = proc, k.CreateJobObjectW(None, None)
+        self.job = k.CreateJobObjectW(None, None)
         limits = LIMITS(LimitFlags=0x2000)                             # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         if quiet:
             limits.LimitFlags, limits.PriorityClass = 0x2020, 0x4000   # ещё JOB_OBJECT_LIMIT_PRIORITY_CLASS: BELOW_NORMAL_PRIORITY_CLASS
         k.SetInformationJobObject(self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
-        self.held = k.AssignProcessToJobObject(self.job, int(proc._handle))
+        # Без окна консоли и пока стоит на месте (CREATE_SUSPENDED): иначе успела бы запустить кого-то ещё раньше, чем мы возьмём её на поводок
+        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000 | 0x4)
+        handle = W.HANDLE(int(self.proc._handle))
+        self.held = k.AssignProcessToJobObject(self.job, handle)
+        ctypes.WinDLL('ntdll').NtResumeProcess(handle)
+
+    def alive(self):
+        """Жив ли на поводке хоть кто-то. Первого уже может не быть: Edge иногда закрывается и запускает вместо себя новый."""
+        if self.proc.poll() is None or not self.held:
+            return self.proc.returncode is None
+        counts = COUNTS()
+        self.k.QueryInformationJobObject(self.job, 1, ctypes.byref(counts), ctypes.sizeof(counts), None)
+        return counts.active > 0
 
     def kill(self):
         """Можно из любого потока и сколько угодно раз."""

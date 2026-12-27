@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from animated_wall import browser, check, desktop, gallery, lang, making, receive, scene, single, wall
+from animated_wall import browser, cdp, check, desktop, gallery, job, lang, making, receive, scene, single, wall
 from animated_wall.job import Job, Stopped, Trouble
 from animated_wall.library import CHOICES, Library, Version, fit
 from animated_wall.pages import UI, WALL, Pages
@@ -501,6 +501,46 @@ class Asked(Home):
         with self.assertRaisesRegex(Trouble, 'слишком большая'):
             self.program.maker.attach(huge)
         self.assertFalse(receive.readable_image(huge))
+
+    def test_silent_checker_is_nobodys_fault(self):
+        """Невидимый браузер не запустился. Картинку чату не отдаём и чинить обои не просим: спрашиваем, попробовать ли ещё раз."""
+        mark = {'type': 'water', 'name': 'Вода', 'area': [[[0, 0], [100, 0], [100, 50], [0, 50]]]}
+        picture, silent = self.home / 'lake.jpg', cdp.NoBrowser('браузер для проверки не запустился')
+        COVER.save(picture)
+        with unittest.mock.patch.object(making.cdp, 'Browser', side_effect=[silent, silent, unittest.mock.MagicMock()]), self.assertLogs('animated_wall.job', 'WARNING'), \
+                unittest.mock.patch.object(making.scene, 'fit', lambda browser, effects, *_: (effects, scene.glue([Image.new('RGB', (64, 36))]))), \
+                unittest.mock.patch.object(making.look, 'see', return_value={'effects': [mark], 'spares': [], 'seen': {}, 'ms': {}}):
+            self.ask('drop', files=[str(picture)])
+            for _ in 'ab':
+                self.until(lambda: self.news and self.news[-1]['news'] == 'work' and self.news[-1]['value']['question'])
+                self.assertIn('не запустился. Попробовать ещё раз?', self.news[-1]['value']['question'])
+                self.news.clear()
+                self.ask('again')
+            self.until(lambda: self.news and self.news[-1]['news'] == 'sheet' and self.news[-1]['value']['done'])
+        self.assertEqual((self.news[0]['value']['hint'], self.news[-1]['value']['wall']['title'], self.news[-1]['value']['trouble']), ('look', 'lake', ''))
+
+        class Check:
+            left = [silent, None]
+
+            def __init__(self, *_):
+                self.cover = COVER
+
+            def run(self):
+                if trouble := self.left.pop(0):
+                    raise trouble
+            stop = run
+        told = []
+
+        def tell(news):
+            told.append(news['question'] or news['hint'])
+            if news['question']:
+                going.again()
+        going = Job(tell)
+        going.plan('check', 'show')
+        going.step('check')
+        with unittest.mock.patch.object(job, 'LiveCheck', Check), self.assertLogs('animated_wall.job', 'WARNING'):
+            report, _, cover = going.check(wall.find_answer(DOTS, '7K2M') or wall.ready_file(DOTS)[0])
+        self.assertEqual((report.block, cover, told[0], told[2], len(told)), ([], COVER, 'check', 'check', 3))
 
     def test_refused_is_off_and_not_unsure(self):
         """«Без воды» выключает воду, как галочка. «Не уверена» стоит только там, где сомневается модель."""

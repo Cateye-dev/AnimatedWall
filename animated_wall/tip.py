@@ -1,19 +1,22 @@
-"""Подсказка поверх чужого окна: «2 из 2. Чат ответил? Нажми «Копировать»» над чатом и что нажать при публикации над
+"""Подсказка поверх чужого окна: «2 из 2. Чат ответил? Нажми «Копировать»» на заголовке окна чата и что нажать при публикации над
 Wallpaper Engine.
 
 Это маленькое полупрозрачное окошко. Мышь проходит сквозь него, фокус оно не берёт, лежит прямо над окном чата и уходит
-вместе с ним под другие окна. Само окно чата мы не меняем.
+вместе с ним под другие окна. Само окно чата мы не меняем. На странице чата подсказке не место: кнопки сайта бывают где угодно,
+а окошко с картинкой и вовсе открывается поверх всего.
 """
 import ctypes
+import functools
 import threading
 from ctypes import wintypes as W
 
 from . import desktop
 from .winapi import gdi32, user32
 
-BACK, EDGE, TEXT, ACCENT = '#211b16', '#e3c89c', '#f1e8da', '#e3c89c'            # те же, что в window/colors.css
-ABOVE, ASIDE = 168, 30                                 # отступы от низа и правого края окна чата: там поле для текста
-LOW = 56                                               # то же для подсказки посередине
+BACK, EDGE, TEXT, ACCENT, INK = '#211b16', '#e3c89c', '#f1e8da', '#e3c89c', '#21180c'            # те же, что в window/colors.css
+BOLD, USUAL = ('seguisb.ttf', 'segoeuib.ttf', 'arialbd.ttf'), ('segoeui.ttf', 'arial.ttf')
+TITLE, BUTTONS = 31, 200                               # высота заголовка окна чата и сколько места в нём справа занимают кнопки браузера
+LOW = 56                                               # отступ от низа окна для подсказки посередине
 MENU, BAR = 424, 10                                    # справа от меню редактора Wallpaper Engine: отступы слева и сверху
 EVERY = 0.05                                           # как часто смотрим, где окно чата
 
@@ -28,28 +31,44 @@ class BITMAPINFOHEADER(ctypes.Structure):
                 ('biClrUsed', W.DWORD), ('biClrImportant', W.DWORD)]
 
 
-def draw(count, text, k=1.0):
-    """Картинка подсказки (PIL.Image, RGBA). count: «2 из 2.», text: что сделать, k: масштаб экрана."""
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+def font(names, size):
+    from PIL import ImageFont
+    for name in names:
+        try:
+            return ImageFont.truetype(name, round(size))
+        except OSError:
+            continue
+    return ImageFont.load_default(round(size))
 
-    def font(names, size):
-        for name in names:
-            try:
-                return ImageFont.truetype(name, round(size * k))
-            except OSError:
-                continue
-        return ImageFont.load_default(round(size * k))
-    bold, usual = font(('seguisb.ttf', 'segoeuib.ttf', 'arialbd.ttf'), 16), font(('segoeui.ttf', 'arial.ttf'), 16)
+
+def rounded(wide, tall, radius, edge=0):
+    """Прямоугольник со скруглёнными углами, отступив внутрь на edge. Рисуем крупнее и уменьшаем: края ровные."""
+    from PIL import Image, ImageDraw
+    big = 3
+    mask = Image.new('L', (wide * big, tall * big))
+    ImageDraw.Draw(mask).rounded_rectangle((edge * big, edge * big, (wide - edge) * big - 1, (tall - edge) * big - 1), (radius - edge) * big, fill=255)
+    return mask.resize((wide, tall), Image.LANCZOS)
+
+
+@functools.lru_cache(8)
+def label(words, k, tall, size):
+    """Подсказка на заголовке окна (PIL.Image, RGBA). Она маленькая, поэтому вся цвета главной кнопки: иначе её не заметить."""
+    from PIL import Image, ImageDraw
+    bold, pad = font(BOLD, size * k), round(12 * k)
+    out = Image.new('RGBA', (round(bold.getlength(words)) + 2 * pad, tall), ACCENT)
+    ImageDraw.Draw(out).text((pad, tall // 2 - round(k)), words, font=bold, fill=INK, anchor='lm')
+    out.putalpha(rounded(*out.size, 8 * k))
+    return out
+
+
+def draw(count, text, k=1.0):
+    """Подсказка с рамкой и тенью. count: «2 из 2.», text: что сделать, k: масштаб экрана."""
+    from PIL import Image, ImageDraw, ImageFilter
+    bold, usual = font(BOLD, 16 * k), font(USUAL, 16 * k)
     gap, pad, tall, room = round(7 * k), round(18 * k), round(46 * k), round(22 * k)
     first = bold.getlength(count)
     wide = round(first + gap + usual.getlength(text)) + 2 * pad
-    big = 3                                            # рисуем крупнее и уменьшаем: края ровные
-    shape = Image.new('L', (wide * big, tall * big))
-    ImageDraw.Draw(shape).rounded_rectangle((0, 0, wide * big - 1, tall * big - 1), 13 * k * big, fill=255)
-    inner = Image.new('L', shape.size)
-    t = max(1, round(1.5 * k)) * big
-    ImageDraw.Draw(inner).rounded_rectangle((t, t, wide * big - 1 - t, tall * big - 1 - t), 13 * k * big - t, fill=255)
-    shape, inner = (m.resize((wide, tall), Image.LANCZOS) for m in (shape, inner))
+    shape, inner = rounded(wide, tall, 13 * k), rounded(wide, tall, 13 * k, max(1, round(1.5 * k)))
     out = Image.new('RGBA', (wide + 2 * room, tall + 2 * room), (0, 0, 0, 0))
     shade = Image.new('L', out.size)
     shade.paste(shape, (room, room + round(5 * k)))
@@ -72,12 +91,12 @@ def draw(count, text, k=1.0):
 class Tip(threading.Thread):
     """Живёт, пока не позовут close() или пока не закроют окно чата."""
 
-    def __init__(self, over, count, text, where='field'):
-        """over: окно, над которым висеть. where: 'field' над полем для просьбы, 'low' у самого низа посередине, 'menu' рядом с
+    def __init__(self, over, count, text, where='title'):
+        """over: окно, над которым висеть. where: 'title' на заголовке окна чата, 'low' у самого низа посередине, 'menu' рядом с
         меню редактора."""
         super().__init__(daemon=True, name='tip')
         self.over, self.count, self.text, self.where = over, count, text, where
-        self.done, self.hwnd, self.size, self.at = threading.Event(), None, (0, 0), None
+        self.done, self.hwnd, self.image, self.at = threading.Event(), None, None, None
         self.start()
 
     def close(self):
@@ -92,24 +111,23 @@ class Tip(threading.Thread):
 
     def run(self):
         k = (user32.GetDpiForWindow(self.over) or 96) / 96
-        image = draw(self.count, self.text, k)
+        card = None if self.where == 'title' else draw(self.count, self.text, k)
         # Слоистое окно, прозрачное для мыши, без фокуса и без кнопки на панели задач
-        self.hwnd = user32.CreateWindowExW(0x80000 | 0x20 | 0x8000000 | 0x80, 'Static', None, 0x80000000, 0, 0, *image.size, None, None, None, None)
+        self.hwnd = user32.CreateWindowExW(0x80000 | 0x20 | 0x8000000 | 0x80, 'Static', None, 0x80000000, 0, 0, 0, 0, None, None, None, None)
         if not self.hwnd:
             return
         try:
-            self.paint(image)
             message = W.MSG()
             while not self.done.is_set() and desktop.window_alive(self.over):
                 while user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
                     user32.DispatchMessageW(ctypes.byref(message))
-                self.follow(k)
+                self.follow(*(self.above(card, k) if card else self.on_title(k)))
                 self.done.wait(EVERY)
         finally:
             user32.DestroyWindow(self.hwnd)
 
     def paint(self, image):
-        self.size = w, h = image.size
+        self.image, (w, h) = image, image.size
         r, g, b, a = image.split()
         from PIL import Image, ImageChops
         dots = Image.merge('RGBA', [*(ImageChops.multiply(c, a) for c in (b, g, r)), a]).tobytes()       # так Windows хранит прозрачные точки
@@ -128,19 +146,36 @@ class Tip(threading.Thread):
             gdi32.DeleteDC(dc)
             user32.ReleaseDC(None, screen)
 
-    def follow(self, k):
-        """Встать над окном чата. Оно свёрнуто или слишком маленькое: спрятаться."""
+    def on_title(self, k):
+        """(картинка, x, y) на заголовке окна чата, слева от кнопок браузера. Места мало: подсказка короче, потом мельче."""
+        left, top, right, _ = desktop.visible_rect(self.over)
+        page = user32.FindWindowExW(self.over, None, 'Chrome_RenderWidgetHostHWND', None)
+        high = desktop.window_rect(page)[1] - top if page else 0
+        if not page or high > 1.5 * TITLE * k:         # между заголовком и страницей бывает ещё и строка самого браузера
+            high = round(TITLE * k)
+        tall = min(high, round(TITLE * k)) - 2 * round(2 * k)
+        room, short = right - left - round((3 + BUTTONS) * k), self.text
+        looks = (label(words, k, tall, size) for words, size in ((f'{self.count} {short}', 13), (short, 13), (short, 12), (short, 11))) if tall > 15 * k else ()
+        return next((image for image in looks if image.width <= room), None), left + round(3 * k), top + (high - tall) // 2
+
+    def above(self, image, k):
+        """(картинка, x, y) прямо над окном Wallpaper Engine. Окно слишком маленькое: вместо картинки None."""
         left, top, right, bottom = desktop.visible_rect(self.over)
-        w, h = self.size
-        x, y = right - round(ASIDE * k) - w, bottom - round(ABOVE * k) - h
+        w, h = image.size
         if self.where == 'low':
             x, y = (left + right - w) // 2, bottom - round(LOW * k) - h
-        elif self.where == 'menu':                                     # ниже всё закрывает собой картинка обоев
+        else:                                          # 'menu': ниже всё закрывает собой картинка обоев
             x, y = min(left + round(MENU * k), right - w), top + round(BAR * k)
-        if user32.IsIconic(self.over) or x < left or y < top:
+        return None if x < left or y < top else image, x, y
+
+    def follow(self, image, x, y):
+        """Встать над окном, если оно не свёрнуто и место на нём нашлось."""
+        if not image or user32.IsIconic(self.over):
             self.at = None
             user32.ShowWindow(self.hwnd, 0)
             return
+        if image is not self.image:
+            self.paint(image)
         above = user32.GetWindow(self.over, 3)                         # GW_HWNDPREV: кто лежит прямо над чатом
         if above != self.hwnd or self.at != (x, y):                    # без нужды порядок чужих окон не трогаем
             self.at = x, y

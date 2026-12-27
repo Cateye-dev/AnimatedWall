@@ -78,12 +78,28 @@ class Profile(unittest.TestCase):
             time.sleep(0.1)
         self.assertFalse(folder.exists())
 
+    def test_very_first_start(self):
+        """Программу открыли в первый раз, например прямо из установщика. Windows помечает её (__COMPAT_LAYER), и Edge от этой пометки
+        закрывается и открывает себя заново. С нашим ключом так не бывает, а без него новый браузер всё равно остаётся на поводке."""
+        key = '--edge-skip-compat-layer-relaunch'
+        for args in (cdp.ARGS, tuple(x for x in cdp.ARGS if x != key)):
+            with self.subTest(key=key in args), mock.patch.dict(os.environ, __COMPAT_LAYER='DetectorsAppHealth'), mock.patch.object(cdp, 'ARGS', args):
+                with cdp.Browser(EXE) as b:
+                    page = cdp.Page(b, {'/index.html': ('text/html', b'<title>7K2M</title>')}, 320, 180)
+                    self.assertTrue(page.open())
+                    self.assertEqual(page.js('document.title'), '7K2M')
+                    again = b.leash.proc.poll() is not None
+                self.assertEqual((b.leash.alive(), b.dir.exists()), (False, False))
+                self.assertFalse(again and key in args, 'ключ больше не помогает')
+                if not again and key not in args:
+                    self.skipTest('этот браузер себя заново не открывает')
+
     def test_quiet_one_gives_way(self):
         """Пока человек листает готовые картинки, модель смотрит на них, только когда процессор никому не нужен."""
         usual = ctypes.windll.kernel32.GetPriorityClass(ctypes.c_void_p(-1))           # как у самих проверок: на GitHub они идут ниже обычного
         for quiet, priority in ((False, usual), (True, 0x4000)):
             with cdp.Browser(EXE, quiet=quiet) as b:
-                self.assertEqual(ctypes.windll.kernel32.GetPriorityClass(int(b.proc._handle)), priority)
+                self.assertEqual(ctypes.windll.kernel32.GetPriorityClass(int(b.leash.proc._handle)), priority)
 
 
 @unittest.skipUnless(EXE, 'нет ни Edge, ни Chrome')

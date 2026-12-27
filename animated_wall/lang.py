@@ -67,6 +67,7 @@ EN = {
 
     # проверка. Эти же слова уходят в чат, когда он чинит обои
     'для проверки нужен Edge или Chrome': 'Edge or Chrome is needed to check the wallpaper',
+    'Браузер для проверки обоев не запустился. Попробовать ещё раз?': 'The browser that checks the wallpaper did not start. Try again?',
     'файл пришёл не до конца': 'the file is cut off',
     'код обращается в интернет': 'the code uses the internet',
     'код обращается к файлам на диске': 'the code uses files on the disk',

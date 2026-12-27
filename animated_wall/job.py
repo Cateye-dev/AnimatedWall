@@ -1,10 +1,13 @@
 """Одна долгая работа программы: она рассказывает, на каком шаге, умеет спросить человека и сразу остановиться."""
+import logging
 import threading
 import time
 
-from . import browser, check
+from . import browser, cdp, check
 from .lang import tr
 from .live import LiveCheck
+
+log = logging.getLogger(__name__)
 
 
 class Stopped(Exception):
@@ -78,6 +81,18 @@ class Job:
         self.pressed.wait()
         self.go_on()
 
+    def retry(self, fn):
+        """fn(): то, для чего нужен невидимый браузер. Он не запустился: обои и чат тут ни при чём, поэтому ничего не чиним, а спрашиваем
+        человека и пробуем ещё раз."""
+        while True:
+            try:
+                return fn()
+            except cdp.NoBrowser as e:
+                was = self.now
+                log.warning('%s', e)
+                self.ask(tr('Браузер для проверки обоев не запустился. Попробовать ещё раз?'))
+                self.show(**was)
+
     def sleep(self, seconds):
         end = time.monotonic() + seconds
         while True:
@@ -95,7 +110,7 @@ class Job:
             return report, settings, None
         live = LiveCheck(checker(), answer.html, settings, report, background, answer.own)
         self.hold(live.stop)
-        live.run()
+        self.retry(live.run)
         self.cut = None
         self.go_on()
         return report, settings, live.cover

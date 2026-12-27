@@ -372,7 +372,7 @@ def pictures(h):
     out['variants'] = h.js('return [...document.querySelectorAll("#slots .pick")].map(b => [b.textContent, b.getAttribute("aria-current")])')
     h.js('document.querySelectorAll("#slots .pick")[0].click()')
     h.wait('now.drafts.chat.pictures[0].current')
-    h.js('$("next").click()')
+    write(h, 'what', 'Оживи её!', 'next')              # это не о самой картинке: в разметке и в названии остаётся озеро
     person.copy(3)
     person.copy(4)
     out['living'] = done(h)
@@ -664,7 +664,8 @@ def first(h):
     h.wait('$("hint").textContent.includes("Копировать")', 25)
     time.sleep(0.5)
     box = desktop.window_rect(tips[0].hwnd) if tips and tips[0].hwnd else None
-    out['tip'] = [len(tips), tips[0].count, tips[0].text, bool(user32.IsWindowVisible(tips[0].hwnd)), user32.GetWindow(opened, 3) == tips[0].hwnd, box, desktop.visible_rect(opened)]
+    page = user32.FindWindowExW(opened, None, 'Chrome_RenderWidgetHostHWND', None)
+    out['tip'] = [len(tips), tips[0].count, tips[0].text, bool(user32.IsWindowVisible(tips[0].hwnd)), user32.GetWindow(opened, 3) == tips[0].hwnd, box, desktop.visible_rect(opened), desktop.window_rect(page)]
     person.copy()
     out['made'] = done(h) | {'tip': bool(tips[0].hwnd and desktop.window_alive(tips[0].hwnd)), 'same': h.program.maker.talk.hwnd == opened, 'asked': site.asked[0]['text']}
     h.js('$("again").click()')

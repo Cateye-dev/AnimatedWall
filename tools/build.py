@@ -105,8 +105,9 @@ def installer():
 
 def check(exe):
     """Собранная программа открывает окно, принимает готовые обои и картинки, находит на них море и персонажа, слышит просьбу и кладёт
-    обои в свою папку."""
+    обои в свою папку. Открываем её с той же пометкой, какую Windows ставит при самом первом запуске: app.py, unmark()."""
     from tests import hidden
+    os.environ['__COMPAT_LAYER'] = 'DetectorsAppHealth'
     for sample, alive in (('dots.html', ''), ('lake/background.jpg', 'water'), ('girl/background.jpg', 'blink')):
         home = Path(tempfile.mkdtemp(prefix='aw-build-'))
         try:

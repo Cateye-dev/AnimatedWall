@@ -9,7 +9,6 @@ import os
 import shutil
 import socket
 import struct
-import subprocess
 import tempfile
 import time
 from collections import deque
@@ -25,6 +24,7 @@ ARGS = (
     '--disable-default-apps', '--disable-domain-reliability', '--disable-client-side-phishing-detection',
     '--disable-component-extensions-with-background-pages', '--disable-features=SpareRendererForSitePerProcess',      # голос, отзывы, запасная вкладка: минус 200 МБ
     '--do-not-de-elevate',                     # программу запустили от имени администратора: Edge перезапустил бы себя сам, и мы бы его потеряли
+    '--edge-skip-compat-layer-relaunch',       # то же, если на программе пометка совместимости, как при самом первом запуске: app.py, unmark()
     '--mute-audio', '--hide-scrollbars', '--force-color-profile=srgb', '--force-device-scale-factor=1',
     '--autoplay-policy=no-user-gesture-required',
     '--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=<-loopback>',
@@ -35,6 +35,10 @@ ARGS = (
 
 class CdpError(Exception):
     pass
+
+
+class NoBrowser(CdpError):
+    """Браузер так и не запустился. Обои тут ни при чём, и чинить их незачем: job.py, retry()."""
 
 
 class WebSocket:
@@ -137,12 +141,11 @@ class Browser:
     def __init__(self, exe, quiet=False):
         """quiet: работать, только когда процессор не нужен никому другому."""
         forget_old_profiles()
+        self.leash, self.ws, self.last = None, None, 0
         self.dir = Path(tempfile.mkdtemp(prefix=PROFILE))
-        self.proc = subprocess.Popen([exe, f'--user-data-dir={self.dir}', *ARGS], stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, creationflags=0x08000000)       # без окна консоли
-        self.kill = Leash(self.proc, quiet).kill             # закрыть сразу и целиком, можно из другого потока
-        self.ws, self.last = None, 0
         try:
+            self.leash = Leash([exe, f'--user-data-dir={self.dir}', *ARGS], quiet)
+            self.kill = self.leash.kill                      # закрыть сразу и целиком, можно из другого потока
             port_file, end = self.dir / 'DevToolsActivePort', time.monotonic() + 60      # на слабом компьютере браузер стартует долго
             while True:
                 try:
@@ -151,10 +154,13 @@ class Browser:
                     lines = []
                 if len(lines) >= 2:
                     break
-                if time.monotonic() > end or self.proc.poll() is not None:
-                    raise CdpError('браузер для проверки не запустился')
+                if time.monotonic() > end or not self.leash.alive():
+                    raise CdpError('порт для связи не открылся')
                 time.sleep(0.05)
             self.ws = WebSocket(int(lines[0]), lines[1])
+        except (CdpError, OSError) as e:
+            self.close()
+            raise NoBrowser(f'браузер для проверки не запустился: {e}') from e
         except BaseException:
             self.close()
             raise
@@ -176,11 +182,11 @@ class Browser:
     def close(self):
         if self.ws:
             self.ws.close()
-        self.kill()                            # профиль всё равно временный, прощаться с браузером незачем
-        try:
-            self.proc.wait(10)
-        except subprocess.TimeoutExpired:      # видеодрайвер иногда держит процесс дольше: на итог проверки это не влияет
-            pass
+        if self.leash:
+            self.leash.kill()                  # профиль всё равно временный, прощаться с браузером незачем
+            end = time.monotonic() + 10        # видеодрайвер иногда держит процесс дольше: на итог проверки это не влияет
+            while self.leash.alive() and time.monotonic() < end:
+                time.sleep(0.02)
         for _ in range(50):                    # процессы браузера отпускают файлы профиля не сразу
             shutil.rmtree(self.dir, ignore_errors=True)
             if not self.dir.exists():

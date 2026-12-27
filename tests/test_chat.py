@@ -550,9 +550,9 @@ class First(Play):
         self.assertEqual(g['examples'], [['Снегопад', 'true'], ['Звёздное небо', 'false'], ['Волны под музыку', 'false']])
         self.assertIn('Звёздное небо:', out['g_second']['text'])
         self.assertEqual((out['g_empty']['tip'], [on for _, on in out['g_empty']['examples']]), (False, ['false'] * 3))
-        count, step, text, seen, above, box, chat = out['tip']
+        count, step, text, seen, above, box, chat, page = out['tip']
         self.assertEqual((count, step, text, seen, above), (1, '2 из 2.', 'Чат ответил? Нажми «Копировать»', True, True))
-        self.assertTrue(chat[0] <= box[0] and box[2] <= chat[2] and chat[1] <= box[1] and box[3] <= chat[3], (box, chat))
+        self.assertTrue(chat[0] <= box[0] < box[2] <= chat[2] - 138 and chat[1] <= box[1] < box[3] <= page[1], (box, chat, page))        # на заголовке окна: ни кнопки сайта, ни кнопки браузера не закрыты
         made = out['made']
         self.assertEqual((made['hint'], made['tip'], made['same']), (READY, False, True))                                # чат тот же, в который человек вошёл
         self.assertIn('Картинок не будет', made['asked'])                                                                # для примера картинка не нужна
