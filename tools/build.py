@@ -7,8 +7,10 @@
 Нужны библиотеки из requirements.txt и PyInstaller. Для раздачи программу собирает GitHub (.github/workflows/build.yml).
 """
 import argparse
+import ast
 import importlib.metadata
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,10 +26,12 @@ from animated_wall import __version__                                           
 NAME = 'Animated Wall'
 BUILD, DIST = ROOT / 'build', ROOT / 'dist'
 SKIP = ['numpy', 'tkinter', 'PIL.ImageTk', 'PIL.ImageQt', 'PIL._avif', 'PIL.AvifImagePlugin', 'lxml', 'webview.platforms.android', 'webview.platforms.cocoa',
-        'webview.platforms.gtk', 'webview.platforms.qt', 'webview.platforms.cef', 'webview.platforms.mshtml', 'unittest', 'pydoc', 'sqlite3', 'curses']
+        'webview.platforms.gtk', 'webview.platforms.qt', 'webview.platforms.cef', 'webview.platforms.mshtml', 'unittest', 'pydoc', 'sqlite3', 'curses',
+        'setuptools', '_distutils_hack', 'pkg_resources', 'packaging']                # их тянет cffi, но только чтобы собирать программы на C
 EXTRA = ['webview/lib/pywebview-android.jar', 'webview/lib/WebBrowserInterop.x64.dll', 'webview/lib/WebBrowserInterop.x86.dll']      # для Android и старого движка
-LIBRARIES = ('pywebview', 'pythonnet', 'clr_loader', 'cffi', 'pycparser', 'pillow', 'bottle', 'proxy_tools', 'typing_extensions', 'truststore')
-ISCC = [Path(os.environ[v]) / name / 'ISCC.exe' for v in ('ProgramFiles(x86)', 'ProgramFiles') if v in os.environ for name in ('Inno Setup 6', 'Inno Setup 7')]
+LIBRARIES = ('pywebview', 'pythonnet', 'clr_loader', 'cffi', 'pycparser', 'pillow', 'bottle', 'proxy_tools', 'typing_extensions', 'truststore', 'pyinstaller')
+ISCC = [Path(os.environ[v]) / inside / name / 'ISCC.exe' for v, inside in (('ProgramFiles(x86)', ''), ('ProgramFiles', ''), ('LOCALAPPDATA', 'Programs')) if v in os.environ
+        for name in ('Inno Setup 6', 'Inno Setup 7')]
 
 ABOUT = '''VSVersionInfo(
   ffi=FixedFileInfo(filevers=({numbers}, 0), prodvers=({numbers}, 0), mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0),
@@ -55,23 +59,39 @@ def program():
     for name in EXTRA:
         path = folder / '_internal' / name
         shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+    known()
     licenses(folder / 'licenses')
     return folder
 
 
+def known():
+    """Внутри лежат только те библиотеки, которые названы в LIBRARIES. Другая могла прийти следом за ними."""
+    owners, inside = importlib.metadata.packages_distributions(), set()
+    for name, path, _ in ast.literal_eval((BUILD / NAME / 'PYZ-00.toc').read_text(encoding='utf-8'))[1]:
+        if 'site-packages' in path:
+            inside.update(x.lower().replace('-', '_') for x in owners.get(name.split('.')[0], [name]))
+    if extra := inside - set(LIBRARIES):
+        raise SystemExit('В программу попало лишнее, и лицензии для него нет: ' + ', '.join(sorted(extra)))
+
+
 def licenses(folder):
-    """Тексты лицензий всего чужого, что лежит в папке программы: этого они и требуют."""
+    """Тексты лицензий всего чужого, что лежит в папке программы: этого они и требуют. Какой текст к чему, сказано в THIRD-PARTY.md."""
     folder.mkdir()
     for name in ('LICENSE', 'THIRD-PARTY.md'):
         shutil.copy(ROOT / name, folder / f'{Path(name).stem}.txt')
     shutil.copy(Path(sys.base_prefix) / 'LICENSE.txt', folder / 'Python.txt')
     for path in (ROOT / 'animated_wall' / 'model').glob('LICENSE-*.txt'):
         shutil.copy(path, folder / path.name.removeprefix('LICENSE-'))
+    for path in (ROOT / 'tools' / 'licenses').glob('*.txt'):                           # своего текста с собой не приносят
+        shutil.copy(path, folder)
     for name in LIBRARIES:
         library = importlib.metadata.distribution(name)
         texts = [f for f in library.files or [] if 'licen' in str(f).lower() and Path(f).name.upper().startswith(('LICENSE', 'COPYING'))]
-        if texts:                                      # у proxy_tools своего файла нет, она названа в THIRD-PARTY.md
+        if texts:
             (folder / f'{name}.txt').write_text('\n\n'.join(library.locate_file(f).read_text(encoding='utf-8', errors='replace') for f in texts), encoding='utf-8')
+    promised = set(re.findall(r'`([\w-]+\.txt)`', (ROOT / 'THIRD-PARTY.md').read_text(encoding='utf-8')))
+    if wrong := promised ^ {p.name for p in folder.iterdir()} - {'LICENSE.txt', 'THIRD-PARTY.txt'}:
+        raise SystemExit('Тексты лицензий не сходятся с THIRD-PARTY.md: ' + ', '.join(sorted(wrong)))
 
 
 def installer():
