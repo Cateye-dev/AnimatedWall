@@ -565,6 +565,27 @@ def busy(h):
     return {'second': second}
 
 
+def thinking(h):
+    """Программа долго думает над просьбой. Сколько секунд при этом ждут «Свернуть» и крестик."""
+    def think(*_):
+        time.sleep(4)
+        return h.program.sheet()
+    think.for_page = True
+    h.program.tweak = think
+    hwnd, out = h.window.frame.hwnd, {}
+
+    def pressed(button, ready):
+        h.js(f'setTimeout(() => $("{button}").click(), 300)')                         # сам крестик ответить нам уже не успеет
+        start = time.monotonic() + 0.3
+        while not ready() and time.monotonic() - start < 10:
+            time.sleep(0.02)
+        out[button] = time.monotonic() - start
+    h.js('void ask("tweak", "романтика")')
+    pressed('minimize', lambda: user32.IsIconic(hwnd))
+    pressed('close', lambda: not desktop.window_alive(hwnd))
+    return out
+
+
 def kept(h):
     """Окно открывается таким, каким его закрыли. Сценарий идёт три раза подряд с одной папкой."""
     frame, hwnd = h.window.frame, h.window.frame.hwnd

@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import shutil
+import threading
 import time
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
@@ -401,7 +402,7 @@ class Library:
     def __init__(self, home=HOME):
         self.home = Path(home)
         self.walls = self.home / 'walls'
-        self.choices = dict(CHOICES)
+        self.choices, self.writing = dict(CHOICES), threading.Lock()
         try:
             saved = json.loads((self.home / 'settings.json').read_text(encoding='utf-8'))
             self.choices.update({k: v for k, v in saved.items() if k in CHOICES and type(v) is type(CHOICES[k])})
@@ -409,9 +410,10 @@ class Library:
             pass                                       # первого запуска ещё не было или файл испорчен: берём обычное
 
     def choose(self, **changed):
-        self.choices.update(changed)
-        self.home.mkdir(parents=True, exist_ok=True)
-        write_json(self.home / 'settings.json', self.choices)
+        with self.writing:                             # место окна записывает поток окна, всё остальное поток просьб
+            self.choices.update(changed)
+            self.home.mkdir(parents=True, exist_ok=True)
+            write_json(self.home / 'settings.json', self.choices)
 
     def new(self, title, number, background=None, **about):
         """Папка под новые обои. background: уже сохранённая картинка, копируем её к обоям."""

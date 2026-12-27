@@ -288,6 +288,51 @@ class Asked(Home):
             self.assertIn('error', self.ask('put', 'speed', 'быстро'))
         self.assertEqual(self.ask('put', 'speed', 9)['value'], 3)                       # после всего этого программа жива
 
+    def test_buttons_of_the_window_do_not_wait(self):
+        """Программа думает над просьбой, а крестик и «Свернуть» срабатывают сразу. То, о чём просили раньше, при этом не теряется."""
+        busy, go = threading.Event(), threading.Event()
+
+        def think():
+            busy.set()
+            go.wait(5)
+        think.for_page = True
+        self.program.tweak = think
+        self.addCleanup(go.set)
+
+        def ask(name, *args):
+            self.program.receive(json.dumps({'id': 0, 'name': name, 'args': args}))
+        ask('tweak')
+        self.assertTrue(busy.wait(2))
+        ask('put', 'speed', 2.5)                                                       # последний сдвиг ползунка ещё в очереди
+        ask('create', 'Море', 0)
+        for name in ('minimize', 'maximize', 'fullscreen', 'close'):
+            ask(name, *([True] if name == 'fullscreen' else []))
+            self.assertEqual(getattr(self.program.window, name).call_count, 1, name)
+        threading.Timer(0.2, go.set).start()
+        self.program.finish()
+        self.assertEqual(Library(self.home).open(self.saved.id).version().values, {'speed': 2.5})
+        self.assertIsNone(self.program.job)                                            # новую работу после крестика не начинаем
+
+    def test_two_threads_keep_choices_at_once(self):
+        """Место окна записывает поток окна, всё остальное поток просьб. Человек что-то выбрал и сразу закрыл программу."""
+        troubles = []
+
+        def choose(name, values):
+            try:
+                for value in values:
+                    self.library.choose(**{name: value})
+            except OSError as e:
+                troubles.append(e)
+        threads = [threading.Thread(target=choose, args=(name, values)) for name, values in
+                   (('window', [[0, 0, 900 + n, 700, 0] for n in range(15)]), ('pixabay', ['1' * n for n in range(15)]))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(troubles, [])
+        kept = Library(self.home).choices
+        self.assertEqual((kept['window'], kept['pixabay']), ([0, 0, 914, 700, 0], '1' * 14))
+
     def test_only_real_choices_are_kept(self):
         kept = lambda: {k: self.library.choices[k] for k in ('to', 'show_in', 'language', 'chat', 'claude_sends', 'met')}
         usual = kept()
@@ -566,6 +611,10 @@ class RealWindow(unittest.TestCase):
         self.assertIn('упали два раза', out['twice'][1])
         self.assertEqual(out['next'], [True, 'Нравится? Забирай на рабочий стол.'])
         self.assertIs(out['restart'], True)
+
+    def test_buttons_of_the_window_do_not_wait(self):
+        out = self.run_window('thinking')
+        self.assertLess(max(out['minimize'], out['close']), 1.5, out)                  # а просьба идёт четыре секунды
 
     def test_closed_in_the_middle_of_a_check(self):
         out = self.run_window('closing')

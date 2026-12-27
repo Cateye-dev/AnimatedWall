@@ -1,6 +1,7 @@
 """Что умеет программа за окном. Страница просит словами из этого класса, других просьб она не знает.
 
-Просьбы выполняются по очереди в одном потоке: ползунок, который двигают быстро, не обгонит сам себя.
+Просьбы выполняются по очереди в одном потоке: ползунок, который двигают быстро, не обгонит сам себя. Без очереди отвечают
+только кнопки самого окна: программа может думать над просьбой несколько секунд, а крестик ждать не должен.
 """
 import base64
 import io
@@ -37,6 +38,12 @@ def for_page(fn):
     return fn
 
 
+def at_once(fn):
+    """То же, но без очереди. Зовём прямо из потока окна, поэтому внутри только то, что не ждёт."""
+    fn.at_once = True
+    return for_page(fn)
+
+
 class Program:
     def __init__(self, library=None, first=None):
         """first: имя обоев из библиотеки, готовые обои HTML или картинка, которые открыть сразу."""
@@ -44,6 +51,7 @@ class Program:
         self.first = first if first and first.lower().endswith(HTML + IMAGES) else None
         self.saved = self.library.open(first) if first and not self.first else None
         self.job = self.thread = None                  # работа, которая идёт прямо сейчас, и её поток
+        self.closed = False                            # окно закрыли: новую работу не начинаем
         self.maker = Maker(self.library, lambda: self.window)
         self.gallery = Gallery(self.tell, lambda: self.library.choices['pixabay'])
         self.led = None                                # чьи подсказки висят над окнами Wallpaper Engine
@@ -58,30 +66,46 @@ class Program:
         self.send = lambda text: None                  # отправить странице текст JSON
         self.jobs = queue.Queue()
         self.library.settle()
-        threading.Thread(target=self._work, daemon=True).start()
+        self.worker = threading.Thread(target=self._work, daemon=True)
+        self.worker.start()
 
     # --- разговор со страницей ---
 
     def receive(self, text, files=()):
         """Просьба страницы: {"id": 5, "name": "put", "args": ["speed", 1.25]}. Ответ уйдёт с тем же номером."""
-        self.jobs.put((text, tuple(files)))
+        number = None
+        try:
+            message = json.loads(text)
+            number, name, args = message['id'], str(message['name']), list(message['args'])
+            fn = getattr(self, name, None)
+            if not getattr(fn, 'for_page', False):
+                raise KeyError(f'нет такой просьбы: {name}')
+        except Exception as e:
+            self.refuse(number, e)
+            return
+        job = number, fn, (tuple(files), *args) if files else args
+        if getattr(fn, 'at_once', False):
+            self.do(*job)
+        else:
+            self.jobs.put(job)
 
     def _work(self):
-        while True:
-            text, files = self.jobs.get()
-            number = None
-            try:
-                message = json.loads(text)
-                number, name, args = message['id'], str(message['name']), list(message['args'])
-                fn = getattr(self, name, None)
-                if not getattr(fn, 'for_page', False):
-                    raise KeyError(f'нет такой просьбы: {name}')
-                answer = {'id': number, 'value': fn(files, *args) if files else fn(*args)}
-            except Exception as e:                     # что бы ни случилось, окно должно жить дальше
-                log.exception('просьба страницы не выполнена')
-                answer = {'id': number, 'error': f'{type(e).__name__}: {e}'}
-            if number:
-                self.send(json.dumps(answer, ensure_ascii=False))
+        while job := self.jobs.get():
+            self.do(*job)
+
+    def do(self, number, fn, args):
+        try:
+            self.answer(number, value=fn(*args))
+        except Exception as e:                         # что бы ни случилось, окно должно жить дальше
+            self.refuse(number, e)
+
+    def answer(self, number, **what):
+        if number:
+            self.send(json.dumps({'id': number} | what, ensure_ascii=False))
+
+    def refuse(self, number, e):
+        log.error('просьба страницы не выполнена', exc_info=e)
+        self.answer(number, error=f'{type(e).__name__}: {e}')
 
     def tell(self, news, value):
         """Новость для страницы, о которой она не спрашивала."""
@@ -302,6 +326,8 @@ class Program:
     def enter(self):
         """Лист Б: открыть выбранный чат и ждать, пока человек в него войдёт. Как идут дела, говорят новости chat."""
         self.give_up()                                 # передумал и нажал на другой чат
+        if self.closed:
+            return
 
         def tell(news):
             self.tell('chat', {'is': 'trouble' if news['question'] else news['hint'], 'why': news['question']})
@@ -341,7 +367,7 @@ class Program:
     def work(self, fn, at=''):
         """Долгая работа в своём потоке, одна за раз. fn(job) возвращает готовые обои (можно вместе со словарём для листа),
         картинку для них или, если обои остались прежними, один словарь. at: на какой лист потом вернуться."""
-        if self.job:
+        if self.job or self.closed:
             return
 
         def tell(news):
@@ -382,9 +408,12 @@ class Program:
         self.thread.start()
 
     def finish(self):
-        """Окно закрыли. Работу останавливаем и ждём, пока она уберёт за собой невидимый браузер и его папку."""
-        self.send = lambda text: None
+        """Окно закрыли. Работу останавливаем и ждём, пока она уберёт за собой невидимый браузер и его папку. Просьбы, которые уже
+        пришли, например последний сдвиг ползунка, доделываем: их успели нажать раньше крестика."""
+        self.send, self.closed = lambda text: None, True
         self.give_up()
+        self.jobs.put(None)
+        self.worker.join(20)
         self.library.settle()
         wengine.Calm.stop()
         if self.maker.talk:
@@ -602,18 +631,18 @@ class Program:
 
     # --- окно ---
 
-    @for_page
+    @at_once
     def minimize(self):
         self.window.minimize()
 
-    @for_page
+    @at_once
     def maximize(self):
         self.window.maximize()
 
-    @for_page
+    @at_once
     def close(self):
         self.window.close()
 
-    @for_page
+    @at_once
     def fullscreen(self, on):
         self.window.fullscreen(bool(on))
