@@ -236,9 +236,9 @@
         'c += vec3(1., .52, .16) * step(h.x, .07) * smoothstep(' + f(w * 0.5) + ', 0., abs(q.x)) * smoothstep(' + f(-h * 2.5) + ', ' + f(-h * 0.4) + ', q.y) * smoothstep(.1, .02, dd) * (.7 + .5 * sin(T * 11. + h.w * 40.)) * 1.2 * k; }';
     },
     light: function (e) {                                    // лампа, свеча, окно, луна: свет мягко дышит, белого пятна не будет
-      var r = e.size, calm = e.kind === 'candle' ? 1 : e.kind === 'moon' || e.kind === 'sun' ? 0.12 : 0.3;
+      var r = e.size, sky = e.kind === 'moon' || e.kind === 'sun', calm = sky ? 0.12 : e.kind === 'candle' ? Math.min(1, Math.sqrt(0.04 / r)) : 0.3;      // свеча вблизи освещает весь кадр: пусть мигает мягче
       return away(e.at) + 'float q = dot(r, r), g = exp(-q / ' + f(Math.pow(r * 1.6, 2)) + '), h = exp(-q / ' + f(Math.pow(r * 4.5, 2)) + '), fl = flick(' + f(e.at[0] * 90 + 5) + ') * ' + f(calm) + ' + sin(T * .6 + ' + f(e.at[0] * 9) + ') * .1 + beat * .6;' +
-        'float room = 1. - smoothstep(.25, .95, lum(c)); c *= 1. + (g * .55 + h * .3) * fl * k * (.25 + .75 * room); c += ' + v3(e.color) + ' * (g * .07 + h * .05) * (1. + fl) * k * room * (.4 + 2. * lum(c));';
+        'float room = 1. - smoothstep(.25, .95, lum(c)), z = (g * .55 + h * .3) * fl * k * (.25 + .75 * room); c *= 1. + max(z, 0.) + min(z, 0.) * ' + (sky ? '1.' : 'mix(vec3(1.), vec3(.3, .7, 2.2), smoothstep(.6, .95, c.b))') + '; c += ' + v3(e.color) + ' * (g * .07 + h * .05) * (1. + fl) * k * room * (.4 + 2. * lum(c));';
     },
     smoke: function (e) {                                    // пар над чашкой, дым из трубы
       return '{ ' + away(e.at) + 'vec2 q = r / ' + f(e.size) + '; q.y = -q.y; if (q.y > 0. && q.y < 1.25 && abs(q.x) < 1.) { float b = (fbm(vec2(q.y * 1.6 - T * .38, 3.)) - .5) * 1.1 * q.y, x = (q.x - b) / (.07 + .24 * q.y), g = fbm(vec2(q.x * 4. + b * 4., q.y * 2.8 - T * .55));' +
