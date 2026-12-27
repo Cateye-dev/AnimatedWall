@@ -217,17 +217,18 @@
     },
     fire: function (e) {                                     // дрова стоят, языки огня растут из горячих мест картинки
       var b = e.b, x = (b[0] + b[2]) / 2, y = b[1] * 0.4 + b[3] * 0.6, w = Math.max(b[2] - b[0], 0.02) * A, h = Math.max(b[3] - b[1], 0.02);
-      return 'float fl = flick(3.) + beat * .8; ' + away([x, y]) + 'float far = dot(r, r);' +
-        'if (abs(r.x) < ' + f(w * 0.75) + ' && uv.y > ' + f(b[1] - h * 0.9) + ' && uv.y < ' + f(b[3] + 0.02) + ') { float src = 0., hot = 0.;' +
-        'vec2 q = p / ' + f(h) + '; float bend = fbm(vec2(q.x * 1.1, q.y * .8 + T * 1.05)) - .5, bend2 = fbm(vec2(q.x * 3.4 + 9., q.y * 1.9 + T * 2.1)) - .5, sum = 0.;' +
-        'for (int i = 0; i < 16; i++) { float s = (float(i) + .3) / 16.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(h / A * 1.7) + ', s * ' + f(h * 1.2) + '); vec3 w = lod(u, 3. + 2. * s); sum += smoothstep(.36, .78, w.r * .6 + w.g * .7) * textureLod(' + e.mask + 'u, 0.).' + e.part + ' * pow(1. - s, 1.35); }' +
+      var up = Math.min(h, 0.2);                             // большой костёр это много языков, а не один огромный: у длинного видно, из чего он сложен
+      return 'float fl = flick(3.) + beat * .8; ' + away([x, y]) + 'float far = dot(r, r), src = 0., hot = 0.;' +
+        'if (abs(r.x) < ' + f(w * 0.5 + 0.25 * Math.min(w, 0.6)) + ' && uv.y > ' + f(b[1] - up * 0.9) + ' && uv.y < ' + f(b[3] + 0.02) + ') {' +
+        'vec2 q = p / ' + f(up) + '; float bend = fbm(vec2(q.x * 1.1, q.y * .8 + T * 1.05)) - .5, bend2 = fbm(vec2(q.x * 3.4 + 9., q.y * 1.9 + T * 2.1)) - .5, sum = 0., jit = h4(gl_FragCoord.xy).g;' +      // jit: каждая точка смотрит вниз со своим шагом, иначе у края пламени видна лесенка
+        'for (int i = 0; i < 16; i++) { float s = (float(i) + jit) / 16.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); vec3 w = lod(u, 3. + 2. * s); sum += smoothstep(.36, .78, w.r * .6 + w.g * .7) * textureLod(' + e.mask + 'u, 0.).' + e.part + ' * pow(1. - s, 1.35); }' +
         '{ vec3 w = lod(uv, 1.); hot = smoothstep(.35, .8, w.r * .6 + w.g * .7) * m; } src = 1.12 - 1.12 * exp(-sum * .8);' +
         'float n = smoothstep(.22, .74, fbm(vec2(q.x * 3.6 + bend * 1.8, q.y * 1.2 + T * 1.55)) * .66 + fbm(vec2(q.x * 8. + bend2 * 2.4, q.y * 2.5 + T * 2.9)) * .34);' +
-        'float v = clamp((src * (.2 + 1.15 * n) - .13) * (1. + fl * .22), 0., 1.);' +
-        'c *= 1. + hot * k * ((fbm(q * 5. + T * .5) - .5) * .9 + fl * .25);' +
+        'float v = clamp((src * (.2 + 1.15 * n) - .13) * (1. + fl * .22), 0., 1.), z = hot * k * ((fbm(q * 5. + T * .5) - .5) * .9 + fl * .25);' +
+        'c *= max(1. + max(z, 0.) + min(z, 0.) * mix(vec3(1.), vec3(.05, .35, 3.5), smoothstep(.35, .9, c.b)), 0.);' +      // где жар слабее, белое становится жёлтым, а не серым
         'c += vec3(1.25 * v, .95 * v * v, .42 * v * v * v * v) * (1. - .45 * c) * smoothstep(0., .22, v) * k; }' +
         'float g = exp(-far / ' + f(Math.pow(Math.max(w, h) * 1.5 + 0.08, 2)) + '), g2 = exp(-far / ' + f(Math.pow(Math.max(w, h) * 3 + 0.2, 2)) + ');' +
-        'c *= 1. + (g * .36 + g2 * .2) * fl * k; c += c * vec3(1., .5, .2) * (g * .2 + g2 * .16) * k * (1. - c);' +
+        'c *= 1. + (g * .36 + g2 * .2) * fl * k * (1. - .85 * hot); c += c * vec3(1., .5, .2) * (g * .2 + g2 * .16) * k * (1. - c);' +
         'if (abs(r.x) < ' + f(w * 0.8) + ' && r.y < 0. && r.y > ' + f(-h * 2.6) + ') for (int i = 0; i < 3; i++) { float fi = float(i); vec2 q = r; q.x -= (fbm(vec2(q.y * 6. + T * .5, fi * 9.)) - .5) * ' + f(w * 0.7) + ' * smoothstep(0., ' + f(-h) + ', q.y);' +
         'vec2 u = q * (22. + fi * 9.) / ' + f(Math.max(h, 0.08) * 5) + ' + vec2(0., T * (2.6 + fi * .8)); vec4 h = h4(floor(u) + fi * 57.); float dd = length(fract(u) - .5 - (h.yz - .5) * .6);' +
         'c += vec3(1., .52, .16) * step(h.x, .07) * smoothstep(' + f(w * 0.5) + ', 0., abs(q.x)) * smoothstep(' + f(-h * 2.5) + ', ' + f(-h * 0.4) + ', q.y) * smoothstep(.1, .02, dd) * (.7 + .5 * sin(T * 11. + h.w * 40.)) * 1.2 * k; }';
@@ -270,9 +271,10 @@
     confetti: 'a = smoothstep(.62, .52, abs(t.x)) * smoothstep(.95, .85, abs(t.y)); l = .75 + .35 * abs(cos(T * 3. + h.y * 6.3));',
     heart: 'vec2 q = vec2(abs(t.x), -t.y * .95 + .28); float d = q.y + q.x > 1. ? length(q - vec2(.25, .75)) - .3535 : min(length(q - vec2(0., 1.)), length(q - .5 * max(q.x + q.y, 0.))) * sign(q.x - q.y); a = smoothstep(.04, -.05, d); l = .85 + .3 * smoothstep(.45, .0, length(t - vec2(-.35, -.4)));',
     butterfly: 'float fl = abs(cos(T * 5.5 + h.w * 20.)) * .85 + .15; vec2 q = vec2(abs(t.x) / fl, t.y); float u = length((q - vec2(.46, -.32)) * vec2(1.05, 1.25)) - .5, b = length((q - vec2(.34, .42)) * vec2(1.25, 1.2)) - .36; a = smoothstep(.05, -.05, min(u, b)); l = .55 + .6 * smoothstep(.05, -.3, min(u, b)); float bd = smoothstep(.09, .04, abs(t.x)) * smoothstep(.62, .5, abs(t.y)); a = max(a, bd); l *= 1. - .8 * bd;',
-    // машет, потом парит. Крыло из двух частей, кончик запаздывает. Против светлого неба птица тёмная, против ночного светлая
+    // машет, потом парит. Крыло из двух частей, кончик запаздывает. Против светлого неба птица тёмная, против ночного светлая. wd: тоньше
+    // точки экрана крыло не бывает, иначе у дальней птицы оно рассыпается пунктиром
     bird: 'float bk = (g.w - .5) * .5 + sin(T * .37 + h.x * 9.) * .12; t = mat2(cos(bk), sin(bk), -sin(bk), cos(bk)) * t; float go = smoothstep(-.45, .3, sin(T * .5 + h.y * 30.)), ph = T * (6.5 + 2.5 * h.x) + h.w * 40., root = .2 + .6 * go * sin(ph), tip = -.32 + .75 * go * sin(ph - 1.1);' +
-      'float x = abs(t.x) * (1. + .25 * abs(root)), bend = x - .4; bend = .5 * (bend + sqrt(bend * bend + .012)); float y = -t.y - root * (x - bend) - tip * bend + .06, th = mix(.1, .014, smoothstep(.0, .95, x)); a = smoothstep(th, th * .45, abs(y)) * smoothstep(1.02, .96, x); a = max(a, smoothstep(1.2, .8, length((t - vec2(.03, -.02)) / vec2(.2, .1))));' +
+      'float x = abs(t.x) * (1. + .25 * abs(root)), bend = x - .4; bend = .5 * (bend + sqrt(bend * bend + .012)); float y = -t.y - root * (x - bend) - tip * bend + .06, th = mix(.1, .014, smoothstep(.0, .95, x)), wd = max(th, 1.1 / (R.y * rad * (.7 + .6 * g.z))); a = smoothstep(wd, wd * .3, abs(y)) * mix(1., th / wd, .45) * smoothstep(1.02, .96, x); a = max(a, smoothstep(1.2, .8, length((t - vec2(.03, -.02)) / vec2(.2, .1))));' +
       'tint = LOOK;',
     bubble: 'float d = length(t); c = mix(c, c * .6, smoothstep(.74, .97, d) * smoothstep(1.05, .97, d) * min(k, 1.) * m * .6); a = smoothstep(1., .93, d) * (.07 + .75 * smoothstep(.62, 1., d) * smoothstep(1.02, .92, d)); float sp = smoothstep(.2, .02, length((t - vec2(-.42, -.48)) * mat2(.8, .6, -.6, .8) * vec2(1., 1.9))) + .5 * smoothstep(.14, .02, length(t - vec2(.45, .5))); a = max(a, sp * .95 * step(d, 1.)); l = 1.15 + .8 * sp; tint = .55 + .45 * cos(6.3 * (d * .9 + atan(t.y, t.x) * .16 + h.x) + vec3(0., 2.1, 4.2));',
     star: 'float d = length(t); a = clamp(.016 / (abs(t.x * t.y) + .012) * smoothstep(1., .1, d) - .1, 0., 1.); a *= .55 + .45 * sin(T * (1.5 + h.x * 2.) + h.y * 6.3); l = 1.6;'

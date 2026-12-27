@@ -19,7 +19,7 @@ KINDS = {name: re.compile(words, re.I) for name, words in {
     'glow': r'\bсветляч|\bпылин|\bfirefl|\bdust\b',
     'water': r'\bвод[аеуыо]|\bмор[еяю]|\bозер|\bреч?к|\bрек[аеиу]|\bволн|\bприбо|\bруч(?:ей|ь)|\bводопад|\bряб(?:ь|и)|\bwater|\bsea\b|\bocean|\blake|\briver|\bwave(?!s? (?:his|her|its|their|a)\b)|\bstream',
     'clouds': r'\bнеб[аоеу]|\bоблак|\bтуч|\bsky|\bcloud',
-    'fire': r'\bог(?:онь\b|ня|не(?!й))|\bкост[её]?р|\bкамин|\bплам|\bуг(?:ли|ли)|\bfire(?!f)|\bflame',
+    'fire': r'\bог(?:онь\b|ня|не(?!й|нн))|\bкост[её]?р|\bкамин|\bплам|\bуг(?:л(?:и|ей|ях)\b|оль)|\bлав[аеуы]\b|\bfire(?!f|w)|\bflame|\blava\b',
     'light': r'\bламп|\bсвеч|\bфонар|\bлун[аеуы]|\bсолнц|\bгирлянд|\bсвет(?:а|ом|у|ит|ят|ить)?\b|\blamp|\bcandle|\blantern|\bmoon|\bsun\b|\blight',
     'twinkle': r'\bок(?:на|нах|ошк)|\bгород|\bwindow|\bcity',
     'sway': r'\bвет(?:ер|р)|\bwind(?!ow)',

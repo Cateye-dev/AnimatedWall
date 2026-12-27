@@ -401,9 +401,15 @@
     if (/^(glow|twinkle|rays|petal|leaf|feather|confetti|heart|butterfly|bubble|star|spark|dust)$/.test(e.type)) { i = e.fan ? 26 : 6; return mean(mean(map(m, cut, function (a, b) { return a * (1 - b); }), i), i); }
     near = mean(mean(m, 16), 12);
     if (e.type === 'fire') {                                 // самое горячее рядом с обводкой: по нему движок пускает языки. Стены, которые огонь только освещает, не горят
-      var heat = new Float32Array(N), levels = [], top;
-      for (i = 0; i < N; i++) { heat[i] = near[i] < 0.02 ? 0 : (px[4 * i] * 0.6 + px[4 * i + 1] * 0.7) / 255 * smooth(1.15, 1.7, (px[4 * i] + 20) / (px[4 * i + 2] + 20)); if (heat[i] > 0) { levels.push(heat[i]); } }
+      var heat = new Float32Array(N), core = new Float32Array(N), levels = [], top;
+      for (i = 0; i < N; i++) {
+        if (near[i] < 0.02) { continue; }
+        heat[i] = (px[4 * i] * 0.6 + px[4 * i + 1] * 0.7) / 255 * smooth(1.15, 1.7, (px[4 * i] + 20) / (px[4 * i + 2] + 20)); if (heat[i] > 0) { levels.push(heat[i]); }
+        core[i] = heat[i] > 0.4 ? 1 : px[4 * i] > 240 && px[4 * i + 1] > 210 ? 0.5 : 0;
+      }
       levels.sort(function (a, b) { return a - b; }); top = Math.max(0.4, levels[levels.length * 0.985 | 0] || 0);
+      core = spots(core, function (list) { return list.filter(function (j) { return core[j] === 1; }).length > 0.15 * list.length; });
+      for (i = 0; i < N; i++) { if (core[i] === 0.5) { heat[i] = top; } }      // середина большого пламени белая. Горит она или это светлая стена, видно по тому, что вокруг
       for (i = 0; i < N; i++) { m[i] = smooth(0.02, 0.2, near[i]) * smooth(top * 0.62, top * 0.9, heat[i]); }
       return each(mean(spots(m, function (list) { return list.some(function (j) { return heat[j] >= top; }); }), 2), 0.05, 0.4);
     }

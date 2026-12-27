@@ -123,6 +123,18 @@ def night():
     return room
 
 
+def bonfire():
+    """Ночь, слева костёр, справа апельсин."""
+    dark = Image.new('RGB', (1920, 1080), '#0c0d12')
+    draw = ImageDraw.Draw(dark)
+    draw.rectangle((0, 800, 1920, 1080), fill='#15100c')
+    draw.ellipse((1300, 560, 1560, 820), fill='#fca03c')
+    heat = ImageOps.invert(Image.radial_gradient('L')).resize((520, 640)).point(lambda v: max(0, min(255, int((v - 76) * 1.9))))      # у пламени от края к середине: красное, жёлтое, белое
+    flame = Image.merge('RGB', [heat.point(lambda v, a=a, b=b: max(0, min(255, int((v - a) * b)))) for a, b in ((0, 3), (70, 1.8), (190, 4))])
+    dark.paste(flame, (380, 240), heat.point(lambda v: min(255, v * 4)))
+    return dark
+
+
 def clear():
     """Луг, горы и небо без единого облака."""
     day = Image.linear_gradient('L').resize((1920, 1080)).point(lambda v: v // 3)
@@ -152,6 +164,8 @@ class Looking(unittest.TestCase):
             cls.storm = look.see(b, cls.home / 'storm.jpg')
             night().save(cls.home / 'night.jpg', quality=92)
             cls.night = look.see(b, cls.home / 'night.jpg')
+            bonfire().save(cls.home / 'bonfire.jpg', quality=92)
+            cls.fires = [look.see(b, cls.home / 'bonfire.jpg', fire) for fire in (0, 1, 2)]
             clear().save(cls.home / 'clear.jpg', quality=92)
             cls.clear = look.see(b, cls.home / 'clear.jpg')
             cls.free = scene.fit(b, scene.clean({'effects': cls.clear['spares']})[1], cls.home / 'clear.jpg')
@@ -200,6 +214,15 @@ class Looking(unittest.TestCase):
     def test_an_orange_cat_is_not_a_candle(self):
         """Оба яркие и жёлтые, но светит только огонёк."""
         self.assertEqual([round(e['at'][0]) for e in self.night['effects'] if e['type'] == 'light'], [75])
+
+    def test_a_bonfire_waits_for_a_word(self):
+        """Большой огонь программа видит, но с тыквой и лампой может спутать: сам он горит, только когда о нём известно."""
+        for found, sure in zip(self.fires, (False, True, True)):
+            fire, = [e for e in found['effects'] if e['type'] == 'fire']
+            self.assertEqual((fire['name'], fire.get('off', False)), ('Огонь', not sure))
+            xs, ys = zip(*(p for area in fire['area'] for p in area))
+            self.assertTrue(20 < min(xs) and max(xs) < 47 and 22 < min(ys) and max(ys) < 82, (min(xs), max(xs), min(ys), max(ys)))
+        self.assertTrue(any(e['type'] == 'fire' and not e.get('off') for e in wishes.grant('пусть горит костёр', self.fires[0]['effects'], []).effects))
 
     def test_birds_fly_in_a_clear_sky(self):
         """Небо без облаков стоит, но место для птиц и сияния в нём есть. Горы под маску не попали."""

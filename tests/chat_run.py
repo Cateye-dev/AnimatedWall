@@ -63,7 +63,7 @@ def markup(text, snow='Снег'):
         {'type': 'water', 'name': 'Вода', 'area': [[0, 60], [100, 60], [100, 100], [0, 100]]}, {'type': 'snow', 'name': snow}]}, ensure_ascii=False)}
 
 
-def nothing_moves(browser, picture):
+def nothing_moves(browser, picture, fire=0):
     """Вместо look.see: на нарисованных здесь пятнах двигать нечего."""
     return {'effects': [], 'spares': [{'type': 'snow', 'name': 'Снег'}], 'seen': {}, 'ms': {}}
 
@@ -341,7 +341,7 @@ def own(h):
     out['own_living'] = done(h)
     out['own_marked'] = [bool(site.asked[-1]['picture']), [s.text for s in h.program.saved.version().settings], h.js('return now.wall.spares'), len(h.program.saved.versions)]
 
-    def broken(browser, picture):
+    def broken(browser, picture, fire=0):
         raise making.cdp.CdpError('мало памяти')
     making.look.see = broken                           # посмотреть самой не вышло: всё делает чат, как в версии 1.0
     h.js('$("again").click()')

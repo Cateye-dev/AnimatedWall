@@ -166,18 +166,19 @@ class Maker:
         draft.add(raw)
         raw.unlink()
         placed(draft)
-        return self.alive(job, draft, always=True, before=('load',)) or draft
+        return self.alive(job, draft, always=True, before=('load',), fire=2 if found.fire in ('fire', 'lava') else 0) or draft      # свечи программа узнаёт сама
 
-    def alive(self, job, draft, always=False, before=()):
+    def alive(self, job, draft, always=False, before=(), fire=0):
         """Оживить картинку самой, без чата. always: и когда двигать нечего, покажем её и что в неё можно добавить. before: какие шаги
-        уже позади. None: на ней самой ничего не нашлось или посмотреть не вышло, и это сделает чат."""
+        уже позади. fire: что известно об огне, как в look.see. None: на ней самой ничего не нашлось или посмотреть не вышло, и это
+        сделает чат."""
         job.plan(*before, 'look', 'fit', 'show')
         job.step('look')
         picture, what = draft.place(draft.current), draft.what
         try:
             with cdp.Browser(checker()) as browser:
                 job.hold(browser.kill)
-                found = look.see(browser, picture)
+                found = look.see(browser, picture, fire or 'fire' in wishes.named(what, places=True)[0])
                 log.info('на картинке: %s', found['seen'] | found['ms'])
                 with hear.Ear(browser) as ear:
                     plan = wishes.grant(what, found['effects'], found['spares'], scene.MAX_EFFECTS, ear)

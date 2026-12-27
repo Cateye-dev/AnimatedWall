@@ -143,6 +143,7 @@ class Found:
     canvas: bool = False                               # живопись
     shape: float = SHAPE[0]                            # во сколько раз она должна быть шире, чем выше
     least: float = 1                                   # какую долю обычного размера ей прощаем
+    fire: str = ''                                     # огонь на ней точно есть, снимок отобран глазами. С какой он нашей полки: fire, candles или lava
 
     def fits(self):
         """Годится на рабочий стол."""
@@ -355,6 +356,9 @@ class Best(Wikimedia):
             return [], False
         place = {title: i for i, title in enumerate(titles[:self.each])}
         found, _ = self.pictures(titles='|'.join(place))
+        ours = {f'File:{title}': name for name, some in OURS.items() for title in some}
+        for f in found:
+            f.fire = ours.get(f.id, '')
         if ask.topic == 'space':                       # туманности снимают квадратом, а края у них обрезать не жалко: верха и низа в космосе нет
             for f in found:
                 f.shape = 1
@@ -755,7 +759,7 @@ class Eyes:
                         time.sleep(0.2)
                         continue
                     seen = glance(self.gallery.shots[key])
-                    self.known[key] = sorted({self.SEES[kind] for kind in seen if kind in self.SEES})
+                    self.known[key] = sorted({self.SEES[kind] for kind in seen if kind in self.SEES} | ({'fire'} if self.gallery.found[key].fire else set()))
                     self.gallery.tell('alive', {'key': key, 'kinds': self.known[key]})
                     last = time.monotonic()
         except (cdp.CdpError, OSError, Trouble) as e:  # значков не будет, а картинки всё равно можно выбирать

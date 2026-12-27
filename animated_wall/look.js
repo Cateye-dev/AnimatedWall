@@ -45,6 +45,7 @@
     } }
     return o;
   }
+  function agree(a, b, k) { return grow(a[k].map(function (v, i) { return (v + b[k][i]) / 2; }), a.w, a.h); }      // среднее двух взглядов: прямого и в зеркало
 
   // ---- пятна и их обводка ----
   function pieces(m) {                                       // связные пятна: [{ list, x0, y0, x1, y1 }]
@@ -196,7 +197,7 @@
   // ---- огонь, свечи, лампы, луна: по цвету и яркости ----
   function lights(px, a, b, sky, water, bright) {            // bright: небо светлое, значит день
     var hot = new Uint8Array(N), i, mean = 0, seen = 0, outside = 0, out = [], fire = [], windows = [], both = {};
-    ['hearth', 'lamp', 'home', 'pane', 'still'].forEach(function (k) { both[k] = grow(a[k].map(function (v, i) { return (v + b[k][i]) / 2; }), a.w, a.h); });
+    ['hearth', 'lamp', 'home', 'pane', 'still'].forEach(function (k) { both[k] = agree(a, b, k); });
     for (i = 0; i < N; i++) {
       var r = px[4 * i], g = px[4 * i + 1], c = px[4 * i + 2], l = 0.3 * r + 0.59 * g + 0.11 * c; mean += l / N; seen += both.pane[i]; outside += l * both.pane[i];
       hot[i] = r > 215 && g > 90 && r - c > 90 && r - g > 15 && !(sky && sky.p[i] > 0.3) && !(water && water.p[i] > 0.3) && both.still[i] < 0.5 ? 1 : 0;
@@ -230,6 +231,30 @@
     out.sort(function (p, q) { return q.n - p.n; });
     out = out.filter(function (l, k) { return !out.slice(0, k).some(function (o) { return Math.hypot((o.at[0] - l.at[0]) * W / H, o.at[1] - l.at[1]) < 7; }) && !fire.some(function (s) { return l.at[0] > 100 * s.x0 / W - 4 && l.at[0] < 100 * s.x1 / W + 4 && l.at[1] > 100 * s.y0 / H - 6 && l.at[1] < 100 * s.y1 / H + 4; }); }).slice(0, 3);
     return { fire: fire, lights: out, windows: windows, beams: [] };
+  }
+  // Костёр, пожар, лава. Модель их не знает и часто принимает за небо. У пламени край красный, середина жёлтая или белая, а вокруг
+  // темнее. Рыжий кот, апельсин и закат почти одного цвета. Светящаяся тыква и лампа тоже похожи на огонь, поэтому сам он не загорится.
+  // told: 0 об огне ничего не известно, 1 о нём сказал человек, 2 он на картинке точно есть: чем больше знаем, тем больше верим приметам
+  function flames(px, a, b, sky, water, told) {
+    var warm = new Uint8Array(N), figure = agree(a, b, 'figure'), others = told > 1 ? [] : [agree(a, b, 'home'), agree(a, b, 'lamp')].concat(sky ? [sky.p] : [], water ? [water.p] : []), i, got, best;
+    for (i = 0; i < N; i++) { var r = px[4 * i], g = px[4 * i + 1], c = px[4 * i + 2]; warm[i] = r > (told ? 175 : 200) && r >= g && g >= c - 5 && r - c > 60 ? 1 : 0; }
+    got = pieces(warm).filter(function (s) { return s.list.length > (told ? 0.0008 : 0.003) * N; }).map(function (s) {
+      var n = s.list.length, on = {}, greens = [], own = 0, dark = 0, ring = 0, blue = 0, body = 0, not = 0, top = 0, x, y;
+      s.list.forEach(function (j) {
+        on[j] = 1; own += (0.3 * px[4 * j] + 0.59 * px[4 * j + 1] + 0.11 * px[4 * j + 2]) / n; blue += (px[4 * j] - px[4 * j + 2]) / n; if (px[4 * j] >= (told ? 215 : 245)) { greens.push(px[4 * j + 1]); }
+        body += figure[j] / n; not += others.reduce(function (most, p) { return Math.max(most, p[j]); }, 0) / n;
+        [j - 1, j + 1, j - W, j + W].forEach(function (k) { if (k >= 0 && k < N) { top = Math.max(top, Math.min(px[4 * k], px[4 * k + 1])); } });      // белая середина не в самом пятне, но рядом
+      });
+      for (y = Math.max(0, s.y0 - 14); y <= Math.min(H - 1, s.y1 + 14); y++) { for (x = Math.max(0, s.x0 - 14); x <= Math.min(W - 1, s.x1 + 14); x++) {
+        var j = y * W + x; if (!on[j]) { ring++; dark += 0.3 * px[4 * j] + 0.59 * px[4 * j + 1] + 0.11 * px[4 * j + 2] < 0.5 * own; }
+      } }
+      greens.sort(function (p, q) { return p - q; }); s.full = greens.length / n;
+      s.range = greens.length ? greens[Math.min(greens.length - 1, greens.length * 0.95 | 0)] - greens[greens.length * 0.05 | 0] : 0;
+      var strong = s.range > 80 && top > 215 && dark > 0.5 * ring;
+      s.good = body < 0.5 && (told ? blue > 75 && (top > 215 || dark > 0.5 * ring) && (not < 0.5 || strong && top > 235) : not < 0.5 && strong && blue > 100 && s.full > 0.12); return s;      // стена, которую огонь освещает, не такая яркая
+    }).filter(function (s) { return s.good; });
+    best = Math.max.apply(null, got.map(function (s) { return s.range * s.full; }).concat(0));
+    return got.filter(function (s) { return s.range * s.full >= 0.3 * best; }).sort(function (p, q) { return q.list.length - p.list.length; }).slice(0, 8);
   }
   // Луч маяка или прожектора: тёплая полоса на ночном небе, которая начинается у огня и расходится клином. Он остаётся на
   // месте, иначе облака унесли бы его с собой. spots: огни, [x, y, радиус] в точках. Возвращает [номер огня, обводка луча]
@@ -403,7 +428,7 @@
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1; ort.env.wasm.wasmPaths = '/';
   }
   async function people(image, a, b, urls, hints) {          // не вышло, например не хватило памяти: небо, вода и огонь оживут и без этого, а причина уйдёт в журнал
-    try { return await awPeople(image, grow(a.figure.map(function (v, i) { return (v + b.figure[i]) / 2; }), a.w, a.h), urls, hints); } catch (e) { return { people: [], trouble: String(e && e.message || e).slice(0, 200) }; }
+    try { return await awPeople(image, agree(a, b, 'figure'), urls, hints); } catch (e) { return { people: [], trouble: String(e && e.message || e).slice(0, 200) }; }
   }
   function lively(who) {                                     // движения человека. Точное место каждого masks.js возьмёт у people.js
     var out = [], seen = who ? who.people : [], face = seen.some(function (h) { return h.eyes.length; });
@@ -424,8 +449,9 @@
   // effects: то же, что ответ чата. off: место похоже, но уверенности нет, поэтому оно стоит. spares: что можно добавить.
   // seen и ms для журнала: доля места, уверенность, время
   var kept = null;
-  // urls: где лежат модели, { scene, parts, points }. keep: смотрим подряд много маленьких картинок. Модель держим в памяти, людей не ищем
-  window.awLook = async function (image, urls, keep) {
+  // urls: где лежат модели, { scene, parts, points }. keep: смотрим подряд много маленьких картинок. Модель держим в памяти, людей не ищем.
+  // told: что известно об огне, см. flames
+  window.awLook = async function (image, urls, keep, told) {
     ready();
     var t0 = performance.now(), session = kept || await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), t1 = performance.now();
     kept = keep ? session : null;
@@ -442,12 +468,18 @@
     }
     var bolt = sky && bolts(image, sky), night = sky && starry(px, sky, bolt), orb = null, bit = sky || place(a, b, 'sky', 0.003), up = null, light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night);      // день или ночь, видно и по клочку неба
     if (who) { light.lights = light.lights.filter(function (l) { return !who.people.some(function (h) { return Math.hypot(l.at[0] / 100 * W / H - h.at[0], l.at[1] / 100 - h.at[1]) < 1.2 * h.size; }); }); }      // лицо у камина тоже яркое и жёлтое, но оно не свеча
+    var blaze = light.fire.length ? [] : flames(px, a, b, sky, water, told || 0), burns = function (x, y) { return blaze.some(function (s) { return x >= s.x0 - 2 && x <= s.x1 + 2 && y >= s.y0 - 2 && y <= s.y1 + 2; }); };
+    if (blaze.length && sky) { sky.except = sky.except.concat(blaze.map(outline)); }      // дым над костром плывёт, а сам огонь стоит
+    if (told && blaze.length) {                             // лампы, окна и лица внутри пламени это оно само
+      light.lights = light.lights.filter(function (l) { return !burns(l.at[0] * W / 100, l.at[1] * H / 100); }); light.windows = light.windows.filter(function (s) { return !burns((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2); });
+      if (who && who.people.every(function (h) { return blaze.some(function (s) { return s.list.indexOf(Math.round(h.at[1] * H) * W + Math.round(h.at[0] * H)) >= 0; }); })) { who = null; }
+    }
     if (sky) {
       orb = sky.ok && (disc(px, sky, night.night) || night.night && disc(px, sky, true, true));
       sky.thin = thin(px, sky, bolt); sky.relief = relief(px, sky, bolt ? sky.thin.mask.map(function (v, i) { return v || bolt[i]; }) : sky.thin.mask);      // мачты, провода и молния не в счёт: они не облака и стоят
       up = night.night && night.stars > 0.5 ? add({ type: 'stars', name: 'Звёзды', falling: true }, sky) : sky.relief > 1.75 ? add({ type: 'clouds', name: 'Небо', dir: [1, 0], speed: 0.8 }, sky) : null;
       if (up && sky.thin.length) { up.except = (up.except || []).concat(sky.thin); }
-      if (orb) { add({ type: 'light', name: orb.kind === 'moon' ? 'Луна' : 'Солнце', kind: orb.kind, at: orb.at, size: orb.size }); }
+      if (orb && !(told && burns(orb.at[0] * W / 100, orb.at[1] * H / 100))) { add({ type: 'light', name: orb.kind === 'moon' ? 'Луна' : 'Солнце', kind: orb.kind, at: orb.at, size: orb.size }); }
       if (bolt) { add({ type: 'lightning', name: 'Молния' }, { area: pieces(bolt).map(outline), except: [], ok: sky.ok }); }
     }
     if (water) {
@@ -456,6 +488,7 @@
       add({ type: 'water', name: open ? 'Море' : 'Вода', waves: open ? 0.45 : river > lake ? 0.3 : 0.15, dir: river > lake && !open ? [0.2, 1] : [0.4, 0.8] }, water);
     }
     if (light.fire.length) { add({ type: 'fire', name: 'Огонь', area: light.fire.map(function (s) { var a = 100 * (s.x0 - 3) / W, b = 100 * (s.y0 - 3) / H, c = 100 * (s.x1 + 4) / W, d = 100 * (s.y1 + 4) / H; return [[a, b], [c, b], [c, d], [a, d]]; }) }); }
+    if (blaze.length) { add({ type: 'fire', name: 'Огонь', area: blaze.map(outline), off: told ? undefined : true }); }
     if (night && night.night && sky.ok) {
       var panes = light.windows.slice(), spots = light.lights.map(function (l) { return [l.at[0] * W / 100, l.at[1] * H / 100, l.size * H / 100]; }).concat(panes.map(function (s) { return [(s.x0 + s.x1 + 1) / 2, (s.y0 + s.y1 + 1) / 2, Math.max(s.x1 - s.x0, s.y1 - s.y0) / 2 + 1]; }));
       beams(px, sky, spots).forEach(function (beam) {

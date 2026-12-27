@@ -6,6 +6,7 @@ import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -213,6 +214,10 @@ class Search(Case):
             self.assertEqual((sorted(fire), net.asked), (sorted(title for some in ours.values() for title in some), []))
             self.assertEqual({name for title in fire[:3] for name, some in ours.items() if title in some}, set(ours))
             self.assertEqual(len(gallery.Best().titles(Ask('candles'))), len(ours['candles']))
+        shots = [SimpleNamespace(id=f'File:{ours[name][0]}') for name in ('fire', 'candles', 'lava')]
+        with mock.patch.object(gallery, 'fetch', net), mock.patch.object(gallery.Best, 'pictures', return_value=(shots, False)):
+            gallery.Best().page(Ask(alive=('fire',)), 0)
+        self.assertEqual([f.fire for f in shots], ['fire', 'candles', 'lava'])
 
     def test_busy_search_is_asked_again(self):
         """Поиск Викимедиа занят через раз и говорит об этом внутри обычного ответа."""

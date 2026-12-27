@@ -55,11 +55,12 @@ i.onload = function () { awLook(i, { scene: '/model.onnx' }, true).then(function
         return {e['type'] for e in page.js('window.done.effects') if not e.get('off')}
 
 
-def see(browser, background):
+def see(browser, background, fire=0):
     """Что нашлось на картинке. effects: разметка, как от чата, у места, в котором модель не уверена, стоит off. spares:
-    чего на картинке нет, но можно добавить. still среди них: чистое небо, само оно не движется, это место для птиц. who: люди на ней, для scene.fit(). seen и ms: доли, уверенность и время, для
-    журнала."""
-    found = ask(browser, background, 'awLook(i, urls)')
+    чего на картинке нет, но можно добавить. still среди них: чистое небо, само оно не движется, это место для птиц. who: люди на ней,
+    для scene.fit(). seen и ms: доли, уверенность и время, для журнала. fire: 1, если об огне на картинке
+    сказал человек, 2, если он там точно есть."""
+    found = ask(browser, background, f'awLook(i, urls, false, {int(fire)})')
     names = []
     for e in found['effects'] + found['spares']:
         name = e['name'] = tr(e['name'])
