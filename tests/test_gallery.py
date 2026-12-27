@@ -1,16 +1,22 @@
 """«Взять готовую»: ответы служб здесь записаны заранее, сами службы не спрашиваем. Живую проверку делает tests/gallery_run.py."""
+import email.utils
+import gzip
 import io
 import json
+import os
 import socket
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
+from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import mock
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image
 
@@ -82,7 +88,7 @@ class Net:
         return {'objectID': 436524, 'isPublicDomain': True, 'title': 'Sunflowers', 'artistDisplayName': 'Vincent van Gogh', 'objectURL': 'https://www.metmuseum.org/art/collection/search/436524',
                 'primaryImage': 'https://images.metmuseum.org/big.jpg', 'primaryImageSmall': 'https://images.metmuseum.org/small.jpg'}
 
-    def __call__(self, url, most=0, patience=0, going=lambda: True):
+    def __call__(self, url, most=0, patience=0, going=lambda: True, wait=0):
         gallery.proper(url)
         self.asked.append(url)
         answer = self.answers.get(urlsplit(url).hostname)
@@ -96,7 +102,16 @@ class Net:
         return [{k: v[0] for k, v in parse_qs(urlsplit(u).query).items()} for u in self.asked if urlsplit(u).hostname == host]
 
 
+def rest(shop):
+    """Дождаться, пока галерея всё спросит и докачает."""
+    for pool in (shop.asks, shop.pool, shop.loads):
+        pool.shutdown()
+
+
 class Case(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(gallery.Wikimedia, 'pace', Pace((1000, 1))))       # здесь она не настоящая и не торопит. Темп проверяет Polite
+
     def search(self, net=None, key='', rounds=1, **ask):
         """Найти и дождаться конца: (галерея, все карточки, последняя новость)."""
         news, ready = [], threading.Event()
@@ -106,8 +121,7 @@ class Case(unittest.TestCase):
             if value.get('done'):
                 ready.set()
         self.net = net or Net()
-        with mock.patch.object(gallery, 'fetch', self.net), mock.patch.object(gallery, 'FIRST', 0.2), mock.patch.object(gallery.Wikimedia, 'pace', Pace((100, 1))), \
-                mock.patch.object(gallery.Wikimedia, 'AGAIN', (0.01, 0.01)):
+        with mock.patch.object(gallery, 'fetch', self.net), mock.patch.object(gallery, 'FIRST', 0.2), mock.patch.object(gallery.Wikimedia, 'AGAIN', (0.01, 0.01)):
             found = Gallery(tell, lambda: key)
             found.find(**ask)
             for n in range(rounds):
@@ -115,7 +129,7 @@ class Case(unittest.TestCase):
                 ready.clear()
                 if n < rounds - 1:
                     found.more()
-            found.pool.shutdown()
+            rest(found)
         self.previews = {v['key']: v['good'] for name, v in news if name == 'preview'}
         return found, [c for name, v in news if name == 'finds' for c in v['cards']], [v for name, v in news if name == 'finds'][-1]
 
@@ -157,13 +171,13 @@ class Search(Case):
     def test_same_question_is_asked_once(self):
         """Человек нажал тему, передумал и вернулся: собрания об этом не спрашивают ещё раз."""
         ready, net = threading.Event(), Net()
-        with mock.patch.object(gallery, 'fetch', net), mock.patch.object(gallery.Wikimedia, 'pace', Pace((100, 60))):
+        with mock.patch.object(gallery, 'fetch', net):
             found = Gallery(lambda name, value: value.get('done') and ready.set())
             for topic in ('space', 'winter', 'space', 'winter', 'space'):
                 found.find(topic=topic)
                 self.assertTrue(ready.wait(10))
                 ready.clear()
-            found.pool.shutdown()
+            rest(found)
         asked = [u for u in net.asked if not u.endswith('.jpg')]
         self.assertEqual(len(asked), len(set(asked)))
         self.assertEqual(len(net.query('wordpress.org')), 2)
@@ -371,12 +385,154 @@ class Line(unittest.TestCase):
         shop.pool.shutdown()
 
 
+class Street:
+    """Интернет под самой программой: ответ идёт не сразу, а мы считаем, сколько их идёт разом. Может попросить подождать или сжать ответ."""
+
+    def __init__(self, net, busy=None, packed=False):
+        """busy: {сервер: (код, заголовки, сколько раз)}."""
+        self.net, self.busy, self.packed, self.lock = net, dict(busy or {}), packed, threading.Lock()
+        self.now, self.most, self.log = Counter(), Counter(), []
+
+    def times(self, host):
+        """Когда спрашивали этот сервер."""
+        return [at for name, at in self.log if name == host]
+
+    @contextmanager
+    def open(self, request, timeout=0):
+        host = urlsplit(request.full_url).hostname
+        with self.lock:
+            self.now[host] += 1
+            self.most[host] = max(self.most[host], self.now[host])
+            self.log.append((host, time.monotonic()))
+            code, headers, left = self.busy.get(host, (0, {}, 0))
+            self.busy[host] = code, headers, left - 1
+        try:
+            time.sleep(0.03)
+            if left > 0:
+                raise urllib.error.HTTPError(request.full_url, code, 'busy', headers, None)
+            data = self.net(request.full_url)
+            yield SimpleNamespace(read=io.BytesIO(gzip.compress(data) if self.packed else data).read, length=None, headers={'Content-Encoding': 'gzip'} if self.packed else {})
+        finally:
+            with self.lock:
+                self.now[host] -= 1
+
+
+def plenty(url):
+    """Викимедиа, у которой на каждой полке по шесть снимков."""
+    ask = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+    if ask.get('list') == 'categorymembers':
+        return {'query': {'categorymembers': [{'title': f'File:{ask["cmtitle"].split(" of ")[1]} {n}.jpg'} for n in range(6)]}}
+    lake = COMMONS['query']['pages'][0]
+    shot = lake['imageinfo'][0]
+    return {'query': {'pages': [lake | {'title': title, 'imageinfo': [shot | {name: shot[name].replace('Lake_Bled.jpg', quote(title[5:])) for name in ('url', 'thumburl')} | {
+        'extmetadata': shot['extmetadata'] | {'Artist': {'value': title}}}]} for title in ask.get('titles', '').split('|')]}}
+
+
+class Polite(unittest.TestCase):
+    """Как просят обращаться к себе сами собрания."""
+
+    def setUp(self):
+        for name, many in (('PICTURES', 2), ('QUESTIONS', 1)):                         # просьба подождать из одной проверки не должна дойти до другой
+            self.enterContext(mock.patch.object(gallery, name, gallery.Host(many)))
+        self.enterContext(mock.patch.object(gallery.Wikimedia, 'pace', Pace(*gallery.Wikimedia.pace.limits)))
+
+    def look(self, street, seconds=15, before=lambda shop: None, **ask):
+        """Искать и дождаться всех картинок: (галерея, карточки, последняя новость, у каких карточек есть картинка)."""
+        news, over = [], threading.Event()
+        shop = Gallery(lambda name, value: (news.append((name, value)), value.get('done') and over.set()))
+        with mock.patch.object(gallery, 'opener', lambda: street):
+            before(shop)
+            shop.find(**ask)
+            self.assertTrue(over.wait(seconds))
+            cards, end = [c['key'] for name, v in news if name == 'finds' for c in v['cards']], time.monotonic() + seconds
+            while sum(name == 'preview' for name, _ in news) < len(cards) and time.monotonic() < end:
+                time.sleep(0.02)
+            shop.watch([])
+        return shop, cards, next(v for name, v in reversed(news) if name == 'finds'), [v['key'] for name, v in news if name == 'preview' and v['good']]
+
+    def test_wikimedia_gets_one_question_and_two_pictures(self):
+        """https://wikitech.wikimedia.org/wiki/Robot_policy: вопросы по одному и меньше пяти в секунду, картинок не больше двух сразу."""
+        street = Street(Net(**{'commons.wikimedia.org': plenty}))
+        _, cards, _, good = self.look(street)
+        self.assertEqual((len(cards), len(good)), (50, 50))
+        self.assertEqual((street.most['commons.wikimedia.org'], street.most['upload.wikimedia.org']), (1, 2))
+        asked = street.times('commons.wikimedia.org')
+        self.assertEqual(len(asked), len(gallery.START) + 1)
+        self.assertGreater(min(late - early for early, late in zip(asked, asked[4:])), 0.95)
+
+    def test_told_to_wait(self):
+        """Сервер картинок просит подождать секунду: ждём, и ни одна карточка не пропадает."""
+        street = Street(Net(**{'commons.wikimedia.org': plenty}), {'upload.wikimedia.org': (429, {'Retry-After': '1'}, 1)})
+        _, cards, _, good = self.look(street)
+        self.assertEqual(sorted(good), sorted(cards))
+        first, *rest = street.times('upload.wikimedia.org')
+        self.assertLessEqual(sum(at - first < 1 for at in rest), 1)                     # вторая картинка в эту секунду уже шла
+
+    def test_how_long_to_wait(self):
+        """Просят подождать кто как: сколько секунд, до какого часа или до какой секунды с 1970 года. Не сказали: пять."""
+        now, stamp = time.time(), email.utils.formatdate
+        for headers, seconds in (({'Retry-After': '11'}, 11), ({'Retry-After': stamp(now + 20, usegmt=True)}, 20), ({'X-RateLimit-Reset': '3'}, 3), ({'X-RateLimit-Reset': str(int(now + 30))}, 30),
+                                 ({}, 5), ({'Retry-After': 'скоро'}, 5), ({'Retry-After': '0'}, 1), ({'Retry-After': stamp(now - 9, usegmt=True)}, 1), ({'Retry-After': '99999'}, 3600)):
+            self.assertAlmostEqual(gallery.pause(headers), seconds, delta=2 if seconds in (20, 30) else 0, msg=headers)
+
+    def test_told_to_wait_for_long(self):
+        """Викимедиа просит подождать две минуты: больше её не трогаем, а человеку говорим, что собрания заняты."""
+        street = Street(Net(), {'commons.wikimedia.org': (429, {'Retry-After': '120'}, 99)})
+        with self.assertLogs('animated_wall.gallery', 'WARNING'):
+            _, cards, end, _ = self.look(street, what='lake castle', topic='anime', free=True)
+            self.assertEqual((cards, end['trouble'], len(street.times('commons.wikimedia.org'))), ([], 'busy', 1))
+            self.look(street, what='lake')
+        self.assertEqual(len(street.times('commons.wikimedia.org')), 1)
+
+    def test_old_search_gives_way(self):
+        """Человек уже ищет другое: на полки прежнего поиска новый не ждёт."""
+        street = Street(Net(**{'commons.wikimedia.org': plenty}))
+
+        def before(shop):
+            shop.find()
+            while len(street.times('commons.wikimedia.org')) < 2:
+                time.sleep(0.01)
+        self.look(street, before=before, topic='winter')
+        self.assertLess(len(street.times('commons.wikimedia.org')), 9)
+
+    def test_packed_answer(self):
+        """Ответ просим сжатым. Распаковываем не больше, чем разрешено."""
+        street = Street(Net(**{'commons.wikimedia.org': plenty}), packed=True)
+        _, cards, _, good = self.look(street, topic='winter')
+        self.assertEqual((sorted(good), len(cards)), (sorted(cards), 19))
+        with mock.patch.object(gallery, 'opener', lambda: Street(lambda url: b' ' * 5_000_000, packed=True)), self.assertRaises(Silence):
+            gallery.fetch('https://x.org/a', most=1_000_000)
+
+    def test_pixabay_is_asked_once_a_day(self):
+        """https://pixabay.com/api/docs/: ответы помним сутки, даже если программу закрывали. Ключа в этих файлах нет."""
+        with TemporaryDirectory() as folder:
+            net, home = Net(), Path(folder) / 'find'
+
+            def search():
+                over = threading.Event()
+                shop = Gallery(lambda name, value: value.get('done') and over.set(), lambda: 'secret', home)
+                shop.sources = []
+                shop.find('lake', free=False)
+                self.assertTrue(over.wait(10))
+                rest(shop)
+                return sum('q' in q for q in net.query('pixabay.com')), len(shop.found)
+            with mock.patch.object(gallery, 'fetch', net):
+                self.assertEqual([search(), search()], [(1, 1), (1, 1)])
+                kept, = home.iterdir()
+                self.assertNotIn('secret', kept.name + kept.read_text(encoding='utf-8'))
+                os.utime(kept, (time.time() - 90000,) * 2)                              # вчерашний ответ: ссылки на картинки в нём уже не работают
+                (home / 'old.json').write_text('{}', encoding='utf-8')
+                os.utime(home / 'old.json', (time.time() - 90000,) * 2)
+                self.assertEqual(search(), (2, 1))
+                self.assertEqual([p.name for p in home.iterdir()], [kept.name])
+
+
 class Closed(unittest.TestCase):
     def test_closed_sheet_loads_nothing(self):
         """Лист закрыли: маленькие картинки больше не качаем. Вернулись: докачиваем остальные, и ни одна карточка не пропала."""
         came, halfway = [], threading.Event()
 
-        def slow(url, most=0, patience=0, going=lambda: True):
+        def slow(url, most=0, patience=0, going=lambda: True, wait=0):
             for _ in range(20):                        # картинка приходит по кусочкам
                 time.sleep(0.01)
                 if not going():

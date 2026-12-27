@@ -53,7 +53,7 @@ class Program:
         self.job = self.thread = None                  # работа, которая идёт прямо сейчас, и её поток
         self.closed = False                            # окно закрыли: новую работу не начинаем
         self.maker = Maker(self.library, lambda: self.window)
-        self.gallery = Gallery(self.tell, lambda: self.library.choices['pixabay'])
+        self.gallery = Gallery(self.tell, lambda: self.library.choices['pixabay'], self.library.home / 'find')
         self.led = None                                # чьи подсказки висят над окнами Wallpaper Engine
         self.drafts = {'chat': None, 'own': None}      # картинки, из которых обои ещё не сделали: от чата и своя
         self.tab = self.library.choices['tab']         # из чего делаем: chat, web или own, как в library.CHOICES
@@ -413,6 +413,7 @@ class Program:
         """Окно закрыли. Работу останавливаем и ждём, пока она уберёт за собой невидимый браузер и его папку. Просьбы, которые уже
         пришли, например последний сдвиг ползунка, доделываем: их успели нажать раньше крестика."""
         self.send, self.closed = lambda text: None, True
+        self.gallery.watch([])                         # иначе программа ещё жила бы, пока не докачает все картинки листа
         self.give_up()
         self.jobs.put(None)
         self.worker.join(20)

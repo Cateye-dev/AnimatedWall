@@ -1,10 +1,11 @@
 """«Взять готовую»: картинки из открытых собраний, из которых программа потом делает живые обои.
 
 Каждая служба здесь это класс с одним делом: по словам отдать страницу картинок (Found). Правила у служб разные, и выполняет
-их сама программа: спрашивает не чаще, чем разрешено (Pace), не показывает взрослого и всегда держит рядом с картинкой
-автора, лицензию и ссылку. Пока человек не открыл этот лист, в интернет программа не ходит.
+их сама программа: спрашивает не чаще, чем разрешено (Pace), и не больше, чем просят, сразу (Host), не показывает взрослого и
+всегда держит рядом с картинкой автора, лицензию и ссылку. Пока человек не открыл этот лист, в интернет программа не ходит.
 """
 import functools
+import hashlib
 import html
 import http.client
 import io
@@ -17,14 +18,19 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 from collections import deque
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
+from email.utils import parsedate_to_datetime
 from itertools import chain
 from urllib.parse import quote, urlencode, urlsplit
 
 from . import cdp, foreign, look
+from .files import write_text
 from .job import Trouble, checker
 from .lang import tr
 
@@ -38,6 +44,7 @@ PREVIEW = (560, 420)
 PLENTY = 400                                           # столько маленьких картинок держим в памяти
 PATIENCE = 4                                           # секунд ждём своей очереди к службе
 REST = 8                                               # секунд держим модель в памяти, когда смотреть больше не на что
+DAY = 24 * 60 * 60
 FIRST = 3                                              # секунд ждём, чтобы лучшие собрания оказались выше остальных
 ENOUGH = 24                                            # столько карточек за раз хватает: запасное собрание бережём для следующего
 UNSAFE = re.compile(r'\b(?:nud(?:e|es|ity|ist)|naked|topless|erotic\w*|porn\w*|sex\w*|nsfw|hentai|ecchi|bondage|fetish|genital\w*|penis|vagina|breasts?|corpse|gore|execution)\b', re.I)
@@ -56,6 +63,14 @@ class Silence(Exception):
 
 class Dropped(Silence):
     """Ответ больше не нужен: человек закрыл лист или ищет уже другое."""
+
+
+class Later(Silence):
+    """Сервер занят и просит прийти через столько секунд."""
+
+    def __init__(self, why, seconds):
+        super().__init__(why, busy=True)
+        self.seconds = seconds
 
 
 class Safe(urllib.request.HTTPRedirectHandler):
@@ -81,13 +96,76 @@ def proper(url):
         raise Silence(f'странный адрес: {url[:80]}')
 
 
-def fetch(url, most=SMALL, patience=15, going=lambda: True):
-    """Байты по этому адресу, все до последнего. going(): нужны ли они ещё."""
+class Host:
+    """Как просит обращаться к себе сервер: сколько обращений сразу. А сказал прийти позже, до того времени его не трогаем."""
+
+    def __init__(self, many):
+        self.free, self.after = threading.Semaphore(many), 0.0
+
+    @contextmanager
+    def turn(self, going, wait):
+        """Дождаться своей очереди. wait: сколько секунд согласны ждать, если он просил прийти позже."""
+        while not self.free.acquire(timeout=0.1):
+            if not going():
+                raise Dropped('уже не нужно')
+        try:
+            while (left := self.after - time.monotonic()) > 0:
+                if not going():
+                    raise Dropped('уже не нужно')
+                if left > wait:
+                    raise Silence('просит прийти позже', busy=True)
+                time.sleep(min(left, 0.1))
+            yield
+        finally:
+            self.free.release()
+
+
+# https://wikitech.wikimedia.org/wiki/Robot_policy: картинок не больше двух сразу, вопросы ей и Википедии по одному
+PICTURES, QUESTIONS, HOSTS = Host(2), Host(1), {}
+
+
+def host(url):
+    name = urlsplit(url).hostname
+    if name == 'upload.wikimedia.org':
+        return PICTURES
+    return QUESTIONS if name.endswith(('.wikimedia.org', '.wikipedia.org')) else HOSTS.setdefault(name, Host(4))
+
+
+def pause(headers):
+    """Сколько секунд просят подождать. Не сказали: пять, так советует Викимедиа. Дольше часа не ждём никого."""
+    text = str(headers.get('Retry-After') or headers.get('X-RateLimit-Reset') or '')
+    try:
+        seconds = int(text) if text.isdigit() else (parsedate_to_datetime(text) - datetime.now(UTC)).total_seconds()
+    except (TypeError, ValueError):
+        seconds = 5
+    if seconds > 10 ** 9:                              # назвали не сколько ждать, а до какой секунды с 1970 года
+        seconds -= time.time()
+    return min(max(seconds, 1), 3600)
+
+
+def fetch(url, most=SMALL, patience=15, going=lambda: True, wait=PATIENCE):
+    """Байты по этому адресу, все до последнего. going(): нужны ли они ещё. wait: сколько секунд согласны ждать, если сервер
+    занят: тогда пробуем ещё раз."""
     proper(url)
-    request = urllib.request.Request(url, headers={'User-Agent': WHO, 'AIC-User-Agent': WHO} if urlsplit(url).hostname.endswith('artic.edu') else {'User-Agent': WHO})      # музей в Чикаго просит представиться ещё раз
+    server = host(url)
+    for last in (False, True):
+        with server.turn(going, wait):
+            try:
+                return load(url, most, patience, going)
+            except Later as e:
+                server.after = max(server.after, time.monotonic() + e.seconds)
+                if last or e.seconds > wait:
+                    raise
+
+
+def load(url, most, patience, going):
+    """Одно обращение к серверу."""
+    headers = {'User-Agent': WHO, 'Accept-Encoding': 'gzip'}
+    if urlsplit(url).hostname.endswith('artic.edu'):   # музей в Чикаго просит представиться ещё раз
+        headers['AIC-User-Agent'] = WHO
     parts, size = [], 0
     try:
-        with opener().open(request, timeout=patience) as answer:
+        with opener().open(urllib.request.Request(url, headers=headers), timeout=patience) as answer:
             while part := answer.read(256 * 1024):
                 parts.append(part)
                 size += len(part)
@@ -97,11 +175,24 @@ def fetch(url, most=SMALL, patience=15, going=lambda: True):
                     raise Silence('слишком большой файл')
             if answer.length:                          # обещали больше: Питон сам об этом молчит
                 raise Silence('ответ оборвался на середине')
+            data = b''.join(parts)
+            return unpack(data, most) if answer.headers.get('Content-Encoding') == 'gzip' else data
     except urllib.error.HTTPError as e:
-        raise Silence(f'{urlsplit(url).hostname}: {e.code}', e.code == 429) from e
-    except (OSError, ValueError, http.client.HTTPException) as e:       # нет сети, оборвалось, не тот сертификат
+        why = f'{urlsplit(url).hostname}: {e.code}'
+        raise (Later(why, pause(e.headers)) if e.code in (429, 503) else Silence(why)) from e
+    except (OSError, ValueError, http.client.HTTPException, zlib.error) as e:      # нет сети, оборвалось, не тот сертификат
         raise Silence(f'{urlsplit(url).hostname}: {e}') from e
-    return b''.join(parts)
+
+
+def unpack(data, most):
+    """Распаковать gzip, но не больше разрешённого: маленький файл может оказаться огромным."""
+    whole = zlib.decompressobj(31)
+    data = whole.decompress(data, most + 1)
+    if len(data) > most:
+        raise Silence('слишком большой файл')
+    if not whole.eof:
+        raise Silence('ответ оборвался на середине')
+    return data
 
 
 class Pace:
@@ -256,6 +347,7 @@ class Ask:
     topic: str = ''
     alive: tuple = ()
     free: bool = True
+    going: Callable = lambda: True                     # ждут ли ещё ответа. Нет: человек ищет уже другое
 
     def turn(self, n):
         """Для страницы n: (слова, какая это по счёту страница с такими словами)."""
@@ -311,7 +403,7 @@ class Wikimedia(Source):
     """Викимедиа. Отказывает она вежливо: ответ как ответ, а внутри ошибка. Поиск у неё занят то и дело, тогда спрашиваем ещё раз,
     чуть позже."""
     id, name = 'wikimedia', 'Wikimedia Commons'
-    pace = Pace((100, 60))                             # поиск, подборки и Википедия вместе
+    pace = Pace((4, 1), (100, 60))                     # поиск, подборки и Википедия вместе. Просят меньше пяти в секунду
     AGAIN = 1, 1, 2, 4                                 # через столько секунд
     API = 'https://commons.wikimedia.org/w/api.php?'
     SHOTS = (500, 3840)                                # ширина уменьшенных копий: Викимедиа отдаёт только круглые размеры
@@ -379,8 +471,11 @@ class Best(Wikimedia):
         if not must and not ask.words:
             must = [(START, set())]
         names = list(dict.fromkeys(name for some in (*(some for some, _ in must), *words.values()) for name in some))
-        with ThreadPoolExecutor(3) as pool:
-            shelves = dict(zip(names, pool.map(self.shelf, names)))
+        shelves = {}
+        for name in names:
+            if not ask.going():
+                raise Dropped('ищут уже другое')
+            shelves[name] = self.shelf(name)
         order = {}                                     # с каждой полки по очереди, чтобы полная не заслонила остальные
         for name, shelf in shelves.items():
             late = 1000 * (f"landscapes in {name.removeprefix('the ')}" in shelves)      # у страны сначала пейзажи, а потом всё, что там сняли: самолёты, рыбы, люди
@@ -564,12 +659,33 @@ class Pixabay(Source):
     id, name = 'pixabay', 'Pixabay'
     pace = Pace((100, 60))
 
-    def __init__(self, key):
+    def __init__(self, key, folder=None):
+        """folder: где помнить ответы."""
         super().__init__()
-        self.key = key
+        self.key, self.folder = key, folder
 
     def suits(self, ask):
         return bool(self.key) and not ask.free and ask.topic != 'anime'
+
+    def json(self, url):
+        """Помнить ответы сутки просят их правила, даже если программу за это время закрывали. Дольше незачем: ссылки на картинки
+        в них живут столько же. Ключа в этих файлах нет, а от адреса остаётся только отпечаток."""
+        if not self.folder:
+            return super().json(url)
+        place = self.folder / f'{hashlib.sha256(url.encode()).hexdigest()[:32]}.json'
+        try:
+            for old in self.folder.glob('*.json'):
+                if time.time() - old.stat().st_mtime > DAY:
+                    old.unlink()
+            return json.loads(place.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            answer = super().json(url)
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            write_text(place, json.dumps(answer, ensure_ascii=False))
+        except OSError as e:
+            log.warning('не запомнила ответ: %s', e)
+        return answer
 
     def page(self, ask, n):
         words, deep = ask.turn(n)
@@ -590,15 +706,16 @@ class Pixabay(Source):
 class Gallery:
     """Лист «Взять готовую». tell(новость, значение) отправляет находки странице: сами карточки, а потом их маленькие картинки."""
 
-    def __init__(self, tell, key=lambda: ''):
-        """key(): ключ Pixabay, если человек его вписал."""
-        self.tell, self.key = tell, key
+    def __init__(self, tell, key=lambda: '', folder=None):
+        """key(): ключ Pixabay, если человек его вписал. folder: где помнить ответы Pixabay."""
+        self.tell, self.key, self.folder = tell, key, folder
         self.sources = [Best(), Commons(), WordPress(), Cleveland(), Met(), Chicago(), Wallhaven()]
         self.found, self.shots, self.seen = {}, {}, set()      # по ключу карточки: Found и байты маленькой картинки. seen: что уже показали
         self.ask, self.turn, self.pages, self.busy = Ask(), 0, {}, False
         self.shut, self.late = False, []               # лист закрыт. late: какие картинки докачать, когда его откроют снова
         self.lock = threading.RLock()
-        self.pool = ThreadPoolExecutor(6, thread_name_prefix='gallery')
+        # у Викимедиа свои очереди: один вопрос и две картинки сразу. Остальные собрания из-за неё не ждут
+        self.asks, self.loads, self.pool = (ThreadPoolExecutor(many, thread_name_prefix='gallery') for many in (1, 2, 6))
         self.eyes = Eyes(self, checker)
 
     def find(self, what='', topic='', alive=(), free=True, turn=0):
@@ -616,8 +733,8 @@ class Gallery:
             with self.lock:
                 if turn != self.turn:
                     return
-                self.ask = Ask(' '.join(words.split())[:120], topic, tuple(alive), bool(free))
-                sources = [*self.sources, Pixabay(self.key())]
+                self.ask = Ask(' '.join(words.split())[:120], topic, tuple(alive), bool(free), lambda: turn == self.turn)
+                sources = [*self.sources, Pixabay(self.key(), self.folder)]
                 self.pages = {s: 0 for s in sources if s.suits(self.ask)}
             self.more(turn)
         threading.Thread(target=run, daemon=True).start()
@@ -629,7 +746,7 @@ class Gallery:
             if self.busy or turn != self.turn:
                 return
             self.busy, ask, asked = True, self.ask, dict(self.pages)
-        jobs = {self.pool.submit(self.page, source, ask, n): source for source, n in asked.items()}
+        jobs = {(self.asks if isinstance(source, Wikimedia) else self.pool).submit(self.page, source, ask, n): source for source, n in asked.items()}
         wait(list(jobs)[:1], FIRST)                    # первое собрание самое отборное, пусть и стоит первым
         ready, troubles, got = [j for j in jobs if j.done()], [], 0
         for job in chain(ready, as_completed([j for j in jobs if j not in ready])):      # остальных не ждём: кто ответил, того и показываем
@@ -650,7 +767,7 @@ class Gallery:
             if fresh:
                 self.tell('finds', {'turn': turn, 'cards': [self.card(key) for key in fresh], 'more': True})
                 for key in fresh:
-                    self.pool.submit(self.shoot, key, turn)
+                    self.bring(key, turn)
         with self.lock:
             if turn != self.turn:
                 return
@@ -662,8 +779,12 @@ class Gallery:
     @staticmethod
     def page(source, ask, n):
         try:
+            if not ask.going():
+                raise Dropped('ищут уже другое')
             found, more = source.page(ask, n)
             return [f for f in found if f.fits() and (f.free or not ask.free) and (PAPER.search(ask.words) or not PAPER.search(f.title))], more, None
+        except Dropped:
+            return [], False, None
         except Silence as e:
             log.warning('%s молчит: %s', source.id, e)
             return [], False, e
@@ -696,8 +817,12 @@ class Gallery:
             if keys:
                 self.late = []
         for key, turn in late:
-            self.pool.submit(self.shoot, key, turn)
+            self.bring(key, turn)
         self.eyes.watch(keys)
+
+    def bring(self, key, turn):
+        """Поставить картинку карточки в очередь."""
+        (self.loads if self.found[key].source == Wikimedia.name else self.pool).submit(self.shoot, key, turn)
 
     def shoot(self, key, turn):
         """Маленькая картинка для карточки. Пересохраняем её сами: чужие байты в окно не попадают."""
@@ -709,7 +834,7 @@ class Gallery:
                 return
         f = self.found[key]
         try:
-            data = fetch(f.preview, going=lambda: turn == self.turn and not self.shut)
+            data = fetch(f.preview, going=lambda: turn == self.turn and not self.shut, wait=60)
             from PIL import Image
             with Image.open(io.BytesIO(data), formats=['JPEG', 'PNG', 'WEBP']) as image:
                 wide = image.width / image.height
@@ -744,7 +869,7 @@ class Gallery:
     def take(self, key, target, going=lambda: True):
         """Скачать саму картинку в файл target. Возвращает Found. Silence: не вышло."""
         f = self.found[key]
-        data = fetch(f.full, BIG, 30, going)
+        data = fetch(f.full, BIG, 30, going, 30)
         try:
             from PIL import Image
             with Image.open(io.BytesIO(data), formats=['JPEG', 'PNG', 'WEBP']) as image:

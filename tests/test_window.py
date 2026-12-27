@@ -312,6 +312,7 @@ class Asked(Home):
             self.assertEqual(getattr(self.program.window, name).call_count, 1, name)
         threading.Timer(0.2, go.set).start()
         self.program.finish()
+        self.assertTrue(self.program.gallery.shut)                                     # и картинки листа «Взять готовую» больше не качает
         self.assertEqual(Library(self.home).open(self.saved.id).version().values, {'speed': 2.5})
         self.assertIsNone(self.program.job)                                            # новую работу после крестика не начинаем
 
