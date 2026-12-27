@@ -218,13 +218,12 @@
     },
     fire: function (e) {                                     // дрова стоят, языки огня растут из горячих мест картинки
       var b = e.b, x = (b[0] + b[2]) / 2, y = b[1] * 0.4 + b[3] * 0.6, w = Math.max(b[2] - b[0], 0.02) * A, h = Math.max(b[3] - b[1], 0.02);
-      var up = Math.min(h, 0.2), step = up * 1.2 / 12;       // большой костёр это много языков, а не один огромный: у длинного видно, из чего он сложен
-      function blur(tall) { return f(Math.max(1, Math.log2(step * tall))); }      // насколько размыта копия, чтобы соседние шаги слились. Резкие ложатся лесенкой
+      var up = Math.min(h, 0.2), step = up * 1.2 / 10;       // большой костёр это много языков, а не один огромный: у длинного видно, из чего он сложен
       return 'float fl = flick(3.) + beat * .8; ' + away([x, y]) + 'float far = dot(r, r), src = 0., hot = 0.;' +
         'if (abs(r.x) < ' + f(w * 0.5 + up * 0.5 + 0.02) + ' && uv.y > ' + f(b[1] - up * 1.2) + ' && uv.y < ' + f(b[3] + 0.02) + ') {' +      // дальше языки не достают
         'vec2 q = p / ' + f(up) + '; float bend = fbm2(vec2(q.x * 1.1, q.y * .8 + T * 1.05)) - .5, bend2 = fbm2(vec2(q.x * 3.4 + 9., q.y * 1.9 + T * 2.1)) - .5, sum = 0.;' +
-        'for (int i = 0; i < 12; i++) { float s = (float(i) + .5) / 12.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); vec3 w = lod(u, ' + blur(wide / A) + ' + 2. * s); sum += smoothstep(.36, .78, w.r * .6 + w.g * .7) * textureLod(' + e.mask + 'u, ' + blur(MH) + ').' + e.part + ' * pow(1. - s, 1.35); }' +
-        '{ vec3 w = lod(uv, 1.); hot = smoothstep(.35, .8, w.r * .6 + w.g * .7) * m; } src = 1.12 - 1.12 * exp(-sum * 1.0667); if (src > .09 || hot > 0.) {' +
+        'for (int i = 0; i < 10; i++) { float s = (float(i) + .5) / 10.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); sum += textureLod(' + e.mask + 'u, ' + f(Math.max(1, Math.log2(step * MH) + 0.3)) + ' + s).' + e.part + ' * pow(1. - s, 1.35); }' +      // маска тут размытая, чтобы соседние шаги слились: резкая ложится лесенкой
+        '{ vec3 w = lod(uv, 1.); hot = smoothstep(.35, .8, w.r * .6 + w.g * .7) * min(m * 3., 1.); } src = 1.12 - 1.12 * exp(-sum * 1.28); if (src > .09 || hot > 0.) {' +
         'float n = smoothstep(.22, .74, fbm(vec2(q.x * 3.6 + bend * 1.8, q.y * 1.2 + T * 1.55)) * .66 + fbm2(vec2(q.x * 8. + bend2 * 2.4, q.y * 2.5 + T * 2.9)) * .34);' +
         'float v = clamp((src * (.2 + 1.15 * n) - .13) * (1. + fl * .22), 0., 1.);' +
         'if (hot > 0.) { float z = hot * k * ((fbm(q * 5. + T * .5) - .5) * .9 + fl * .25); c *= max(1. + max(z, 0.) + min(z, 0.) * mix(vec3(1.), vec3(.05, .35, 3.5), smoothstep(.35, .9, c.b)), 0.); }' +      // где жар слабее, белое становится жёлтым, а не серым
@@ -517,6 +516,7 @@
       function power(layer) { for (i = 0; i < a.length; i++) { layers[layer][4 * i + 3] = d[4 * i + 1]; } }
       for (i = 0; i < a.length; i++) { a[i] = d[4 * i] / 255; m[n >> 2][4 * i + (n & 3)] = d[4 * i]; }
       if (e.type === 'water' || e.type === 'clouds') { e.fill = layers.push(spread(px, a)) - 1; power(e.fill); }
+      if (e.type === 'fire') { for (i = 0; i < a.length; i++) { var heat = Math.min(1, Math.max(0, (px[4 * i] * 0.6 + px[4 * i + 1] * 0.7) / 107 - 0.86)); m[n >> 2][4 * i + (n & 3)] *= heat * heat * (3 - 2 * heat); } }      // языки растут оттуда, где горячо
       if (e.type === 'clouds') { e.near = FX.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun'); }); e.glow = layers.push(blurred(layers[e.fill], 12)) - 1; clouds(e, e.picture, layers); }
       if (e.type === 'breath') { e.fill = layers.push(inhale(e, a)) - 1; }
       if ((e.type === 'gaze' || e.type === 'blink') && !patches) { var own = new Uint8Array(4 * MW * MH); for (i = 0; i < 32 * MW; i++) { own[4 * i] = d[4 * i + 1]; own[4 * i + 1] = d[4 * (i + 32 * MW) + 1]; own[4 * i + 2] = d[4 * (i + 64 * MW) + 1]; } patches = layers.push(own) - 1; }

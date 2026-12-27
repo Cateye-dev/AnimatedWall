@@ -508,7 +508,7 @@
         light.beams.push({ type: 'rays', name: 'Луч', from: [100 * p[0] / W, 100 * p[1] / H], area: [beam[1]] });
       });
     }
-    light.lights.forEach(function (l) { if (sky) { l.kind = 'lamp'; } add({ type: 'light', name: l.kind === 'lamp' ? 'Лампа' : 'Свеча', kind: l.kind, at: l.at, size: l.size, color: '#FFC98A' }); });
+    light.lights.forEach(function (l) { l.kind = told > 2 ? 'candle' : sky ? 'lamp' : l.kind; add({ type: 'light', name: l.kind === 'lamp' ? 'Лампа' : 'Свеча', kind: l.kind, at: l.at, size: l.size, color: '#FFC98A' }); });
     light.beams.forEach(function (b) { add(b); });
     if (light.windows.length) { add({ type: 'twinkle', name: 'Свет в окнах', area: light.windows.sort(function (p, q) { return q.list.length - p.list.length; }).slice(0, 12).map(outline) }); }
     var more = extras(a, b, sky, night, water, glass && glass.ok ? { area: glass.area, except: glass.except } : null, mean);
