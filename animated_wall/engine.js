@@ -228,7 +228,8 @@
         'c *= max(1. + max(z, 0.) + min(z, 0.) * mix(vec3(1.), vec3(.05, .35, 3.5), smoothstep(.35, .9, c.b)), 0.);' +      // где жар слабее, белое становится жёлтым, а не серым
         'c += vec3(1.25 * v, .95 * v * v, .42 * v * v * v * v) * (1. - .45 * c) * smoothstep(0., .22, v) * k; }' +
         'float g = exp(-far / ' + f(Math.pow(Math.max(w, h) * 1.5 + 0.08, 2)) + '), g2 = exp(-far / ' + f(Math.pow(Math.max(w, h) * 3 + 0.2, 2)) + ');' +
-        'c *= 1. + (g * .36 + g2 * .2) * fl * k * (1. - .85 * hot); c += c * vec3(1., .5, .2) * (g * .2 + g2 * .16) * k * (1. - c);' +
+        'float lit = 1. - .85 * smoothstep(.2, .6, wide(uv).b);' +        // в свете огня почти нет синего: где его много, там день, и отблески слабее
+        'c *= 1. + (g * .36 + g2 * .2) * fl * lit * ' + f(Math.min(1, Math.sqrt(0.35 / Math.max(w, h)))) + ' * k * (1. - .85 * hot); c += c * vec3(1., .5, .2) * (g * .2 + g2 * .16) * lit * k * (1. - c);' +      // большой огонь светит ровнее
         'if (abs(r.x) < ' + f(w * 0.8) + ' && r.y < 0. && r.y > ' + f(-h * 2.6) + ') for (int i = 0; i < 3; i++) { float fi = float(i); vec2 q = r; q.x -= (fbm(vec2(q.y * 6. + T * .5, fi * 9.)) - .5) * ' + f(w * 0.7) + ' * smoothstep(0., ' + f(-h) + ', q.y);' +
         'vec2 u = q * (22. + fi * 9.) / ' + f(Math.max(h, 0.08) * 5) + ' + vec2(0., T * (2.6 + fi * .8)); vec4 h = h4(floor(u) + fi * 57.); float dd = length(fract(u) - .5 - (h.yz - .5) * .6);' +
         'c += vec3(1., .52, .16) * step(h.x, .07) * smoothstep(' + f(w * 0.5) + ', 0., abs(q.x)) * smoothstep(' + f(-h * 2.5) + ', ' + f(-h * 0.4) + ', q.y) * smoothstep(.1, .02, dd) * (.7 + .5 * sin(T * 11. + h.w * 40.)) * 1.2 * k; }';
