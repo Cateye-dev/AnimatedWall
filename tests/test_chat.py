@@ -116,29 +116,41 @@ class Windows(unittest.TestCase):
             self.assertEqual(list(sizes), [], lengths)
 
     def test_draft_in_a_field_the_site_has_just_redrawn(self):
-        """Сайт перерисовал поле сразу после того, как мы его нашли. Черновик человека в нём всё равно замечаем."""
-        field = mock.Mock(text='Мой черновик', found=0)
+        """Сайт перерисовал поле сразу после того, как мы его нашли. Черновик человека в нём всё равно замечаем. А если он перерисовал
+        его после пробной буквы, от черновика ничего не убудет и лишнего в нём не останется, сохранил сайт эту букву или потерял."""
+        for letter, why in (('', 'draft'), ('потерял', 'slow'), ('сохранил', 'draft')):
+            field = mock.Mock(text='Мой черновик', cursor=0, found=0, ready=1 if letter else 2)       # ready: какое по счёту поле уже не исчезнет
 
-        def find(hwnd):
-            field.found += 1
-            return 'ok', ''
+            def find(hwnd):
+                field.found, field.cursor = field.found + 1, 0
+                return 'ok', ''
 
-        def length(hwnd):
-            if field.found < 2:
-                raise OSError('поля больше нет')
-            return len(field.text)
+            def length(hwnd):
+                if field.found < field.ready:
+                    raise OSError('поля больше нет')
+                return len(field.text)
 
-        def press(combo):
-            field.text = {'v': field.text + 'v', 'backspace': field.text[:-1], 'ctrl+v': field.text + 'просьба'}.get(combo, field.text)
-            return True
-        field.focus_input, field.field_length, field.field_focused = find, length, lambda hwnd: True
-        loop, done = Loop(), []
-        fake = {'window_alive': lambda hwnd: True, 'bring_to_front': lambda hwnd: 'сразу', 'foreground_window': lambda: 1, 'key_pressed': lambda name: False, 'send_keys': press,
-                'clipboard_seq': lambda: 1, 'clipboard_save': list, 'clipboard_set_text': lambda *_, **more: 1, 'clipboard_restore': lambda *_, **more: 1}
-        with mock.patch.multiple(paste.desktop, **fake), mock.patch.object(paste.PasteRun, 'scale', 0.05), mock.patch.object(paste.PasteRun, 'new_field', lambda self: field):
-            paste.PasteRun(loop, 1, 'просьба', on_done=lambda *how: done.append(how)).start()
-            loop.run(lambda: done, 20)
-        self.assertEqual((done, field.text), ([(None, 'draft')], 'Мой черновик'))
+            def press(combo):
+                before, after = field.text[:field.cursor], field.text[field.cursor:]
+                if combo == 'v' and letter:
+                    field.ready = field.found + 1
+                if combo == 'ctrl+end':
+                    before, after = field.text, ''
+                elif combo == 'backspace':
+                    before = before[:-1]
+                elif combo == 'ctrl+v' or letter != 'потерял':
+                    before += {'v': 'v', 'ctrl+v': 'просьба'}.get(combo, '')
+                field.text, field.cursor = before + after, len(before)
+                return True
+            field.focus_input, field.field_length, field.field_focused = find, length, lambda hwnd: True
+            loop, done = Loop(), []
+            fake = {'window_alive': lambda hwnd: True, 'bring_to_front': lambda hwnd: 'сразу', 'foreground_window': lambda: 1, 'key_pressed': lambda name: False, 'send_keys': press,
+                    'clipboard_seq': lambda: 1, 'clipboard_save': list, 'clipboard_set_text': lambda *_, **more: 1, 'clipboard_restore': lambda *_, **more: 1}
+            with (mock.patch.multiple(paste.desktop, **fake), mock.patch.object(paste.PasteRun, 'scale', 0.05),
+                  mock.patch.object(paste.PasteRun, 'new_field', lambda self: field)):
+                paste.PasteRun(loop, 1, 'просьба', on_done=lambda *how: done.append(how)).start()
+                loop.run(lambda: done, 20)
+            self.assertEqual((done, field.text), ([(None, why)], 'Мой черновик'), letter)
 
 
 class Requests(unittest.TestCase):

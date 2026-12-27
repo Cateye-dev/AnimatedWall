@@ -123,6 +123,7 @@ class PasteRun:
         self.result, self.why = None, ''
         self.pasted = False          # текст просьбы уже в поле
         self.full = None             # сколько знаков в поле сразу после вставки
+        self.redrawn = 0             # сколько раз поле приходилось искать заново
         self.as_file = None          # чат превратил длинную вставку во вложенный файл (поле осталось пустым)
         self.saved = self.seq = None
         self.left = None             # номер буфера, каким мы его оставили: всё новее скопировал уже человек
@@ -210,6 +211,7 @@ class PasteRun:
             n = yield from self.uia_call('field_length')
             if n is not None:
                 break
+            self.redrawn += 1
             yield from self.uia_call('focus_input')
             yield FOCUS_MS
         return n
@@ -221,13 +223,16 @@ class PasteRun:
         self.need_front('перед пробной буквой')
         if not (desktop.send_keys('ctrl+end') and desktop.send_keys('v')):
             raise Stop('keys', 'пробная буква')
-        now, end = before, time.monotonic() + LETTER_MS * self.scale / 1000
+        now, end, redrawn = before, time.monotonic() + LETTER_MS * self.scale / 1000, self.redrawn
         try:
             while now == before and time.monotonic() < end:
                 yield FOCUS_MS
                 now = yield from self.length()
         finally:                               # и после Esc тоже
-            if desktop.foreground_window() == self.hwnd:
+            new = self.redrawn > redrawn       # поле уже другое. Буквы в нём нет: стирать нечего. Есть: курсор мог встать в начало
+            if desktop.foreground_window() == self.hwnd and (now != before or not new):
+                if new:
+                    desktop.send_keys('ctrl+end')
                 desktop.send_keys('backspace')
         self.note(f'пробная буква: {before} → {now}')
         if now in (None, before):
