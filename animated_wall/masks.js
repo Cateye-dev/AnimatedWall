@@ -607,7 +607,7 @@
       if (e.type === 'stars' && flash) { m = map(m, flash, function (a, b) { return a * (1 - b); }); }      // молния не звезда: она не мерцает
       if (flash && (e.type === 'clouds' || e.type === 'stars')) { var night = dusk(flash, map(whole, taken, function (a, b) { return a * (1 - b); }), px); dark = dark ? dark.map(function (v, ch) { return map(v, night[ch], Math.min); }) : night; }
       if (pane && e.area) { for (i = 0; i < N; i++) { all += m[i]; seen += m[i] * pane[i]; } if (seen > 0.5 * all) { m = map(m, pane, mul); } }      // это тоже за окном: на раму и мебель не заходит
-      if (e.type === 'clouds') {
+      if (e.type === 'clouds' && !e.still) {
         var free = beam ? map(m, beam, function (a, b) { return a * (1 - b); }) : m;      // небо без луча и молнии: его и несёт ветер
         if (flash) { var by = mean(m, 6), cut = each(mean(flash, 4), 0.02, 0.2); free = map(free, cut, function (a, b) { return a * (1 - b); }); m = m.map(function (v, i) { return Math.max(v, flash[i] * smooth(0.2, 0.5, by[i])); }); }      // тучи идут и там, где была молния
         var sober = dark ? px.map(function (v, i) { return i % 4 > 2 ? v : v * dark[i % 4][i >> 2]; }) : px;

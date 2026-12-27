@@ -110,6 +110,16 @@ def night():
     return room
 
 
+def clear():
+    """Луг, горы и небо без единого облака."""
+    day = Image.linear_gradient('L').resize((1920, 1080)).point(lambda v: v // 3)
+    day = Image.composite(Image.new('RGB', day.size, 'white'), Image.new('RGB', day.size, '#2f74c8'), day)
+    draw = ImageDraw.Draw(day)
+    draw.polygon([(0, 640), (260, 430), (520, 600), (800, 380), (1100, 610), (1420, 420), (1700, 590), (1920, 480), (1920, 1080), (0, 1080)], fill='#6d7f92')
+    draw.polygon([(0, 740), (400, 690), (900, 730), (1500, 680), (1920, 720), (1920, 1080), (0, 1080)], fill='#4f7f3a')
+    return day
+
+
 @unittest.skipUnless(EDGE, 'нужен Edge')
 class Looking(unittest.TestCase):
     @classmethod
@@ -129,6 +139,9 @@ class Looking(unittest.TestCase):
             cls.storm = look.see(b, cls.home / 'storm.jpg')
             night().save(cls.home / 'night.jpg', quality=92)
             cls.night = look.see(b, cls.home / 'night.jpg')
+            clear().save(cls.home / 'clear.jpg', quality=92)
+            cls.clear = look.see(b, cls.home / 'clear.jpg')
+            cls.free = scene.fit(b, scene.clean({'effects': cls.clear['spares']})[1], cls.home / 'clear.jpg')
             pairs = [(m, e) for m in [*cls.found['effects'], *cls.found['spares']] for e in scene.clean({'effects': [m]})[1]]
             cls.marks, cls.baked = [m for m, _ in pairs], scene.fit(b, [e for _, e in pairs], LAKE)
 
@@ -174,6 +187,16 @@ class Looking(unittest.TestCase):
     def test_an_orange_cat_is_not_a_candle(self):
         """Оба яркие и жёлтые, но светит только огонёк."""
         self.assertEqual([round(e['at'][0]) for e in self.night['effects'] if e['type'] == 'light'], [75])
+
+    def test_birds_fly_in_a_clear_sky(self):
+        """Небо без облаков стоит, но место для птиц и сияния в нём есть. Горы под маску не попали."""
+        self.assertEqual((self.clear['effects'], [e['name'] for e in self.clear['spares'] if e.get('still')]), ([], ['Небо']))
+        for text, new, more in (('пусть летят птицы', ['bird'], False), ('northern lights', ['aurora'], False), ('пусть плывут облака', [], True)):
+            plan = wishes.grant(text, [], self.clear['spares'])
+            self.assertEqual((plan.effects, [kind for kind, _ in plan.new], plan.more), ([], new, more), text)
+        effects, masks = self.free
+        sky = scene.rows(masks, len(effects))[[bool(e.get('still')) for e in effects].index(True)].convert('L')
+        self.assertEqual([sky.getpixel((round(x * sky.width), round(y * sky.height))) > 128 for x, y in ((0.1, 0.1), (0.5, 0.3), (0.42, 0.45), (0.5, 0.8))], [True, True, False, False])
 
     def test_nothing_to_move(self):
         self.assertEqual(self.grey['effects'], [])

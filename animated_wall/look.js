@@ -440,12 +440,12 @@
       if (from) { e.area = from.area; if (from.except.length) { e.except = from.except; } if (!from.ok) { e.off = true; } }
       (e.off ? unsure : sure).push(e); return e;
     }
-    var bolt = sky && bolts(image, sky), night = sky && starry(px, sky, bolt), orb = null, bit = sky || place(a, b, 'sky', 0.003), light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night);      // день или ночь, видно и по клочку неба
+    var bolt = sky && bolts(image, sky), night = sky && starry(px, sky, bolt), orb = null, bit = sky || place(a, b, 'sky', 0.003), up = null, light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night);      // день или ночь, видно и по клочку неба
     if (who) { light.lights = light.lights.filter(function (l) { return !who.people.some(function (h) { return Math.hypot(l.at[0] / 100 * W / H - h.at[0], l.at[1] / 100 - h.at[1]) < 1.2 * h.size; }); }); }      // лицо у камина тоже яркое и жёлтое, но оно не свеча
     if (sky) {
       orb = sky.ok && (disc(px, sky, night.night) || night.night && disc(px, sky, true, true));
       sky.thin = thin(px, sky, bolt); sky.relief = relief(px, sky, bolt ? sky.thin.mask.map(function (v, i) { return v || bolt[i]; }) : sky.thin.mask);      // мачты, провода и молния не в счёт: они не облака и стоят
-      var up = night.night && night.stars > 0.5 ? add({ type: 'stars', name: 'Звёзды', falling: true }, sky) : sky.relief > 1.75 ? add({ type: 'clouds', name: 'Небо', dir: [1, 0], speed: 0.8 }, sky) : null;
+      up = night.night && night.stars > 0.5 ? add({ type: 'stars', name: 'Звёзды', falling: true }, sky) : sky.relief > 1.75 ? add({ type: 'clouds', name: 'Небо', dir: [1, 0], speed: 0.8 }, sky) : null;
       if (up && sky.thin.length) { up.except = (up.except || []).concat(sky.thin); }
       if (orb) { add({ type: 'light', name: orb.kind === 'moon' ? 'Луна' : 'Солнце', kind: orb.kind, at: orb.at, size: orb.size }); }
       if (bolt) { add({ type: 'lightning', name: 'Молния' }, { area: pieces(bolt).map(outline), except: [], ok: sky.ok }); }
@@ -475,6 +475,7 @@
     if (!sure.length && !unsure.length && !more.list.length) {   // что это за место, непонятно: пусть решит человек
       more.list = [{ type: 'rain', name: 'Дождь' }, { type: 'snow', name: 'Снег' }, { type: 'glow', kind: 'dust', name: 'Пылинки', area: [[0, 0], [100, 0], [100, 100], [0, 100]] }];
     }
+    if (sky && sky.ok && !up && !more.list.some(function (e) { return e.type === 'stars'; })) { more.list.push({ type: 'clouds', name: 'Небо', still: true, area: sky.area, except: sky.except.concat(sky.thin) }); }      // чистое небо: плыть нечему, зато птицам есть где летать
     function about(p) { return p && { share: +p.share.toFixed(3), sure: +p.sure.toFixed(3), argue: +p.argue.toFixed(3) }; }
     lively(who).reverse().forEach(function (e) { (e.off ? unsure : sure).unshift(e); });      // человек на картинке главный: его ползунки первые
     return { effects: sure.concat(unsure), spares: more.list, who: who && who.people.length ? { people: who.people, maps: who.maps } : null,

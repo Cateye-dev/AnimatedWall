@@ -194,6 +194,22 @@ class Planting(unittest.TestCase):
         self.assertEqual(([m['type'] for m in marks], marks[2]['area'], marks[3]['color']), (['clouds', 'water', 'bird', 'petal'], marks[0]['area'], '#FFA9C6'))
         self.assertNotIn('Птицы', again.offers())
 
+    def test_a_clear_sky_is_only_a_place(self):
+        """В чистом небе плыть нечему, поэтому само оно не предлагается. А птицы в нём летают."""
+        title, (_, sea), masks = scene.read(self.saved.html())
+        sky, water = scene.rows(masks, 2)
+        spares = {'effects': [SKY | {'still': True}], 'marks': [SKY | {'still': True, 'area': [[[0, 0], [100, 0], [100, 50], [0, 50]]]}], 'masks': scene.glue([sky])}
+        html = scene.page(title, [sea], scene.glue([water]))
+        with Image.open(LAKE) as cover:
+            self.saved.add(html, check.check_text(wall.Answer(html, own=True))[1].items, cover, True, markup={'title': title, 'effects': [SEA]}, spares=spares)
+        self.assertNotIn('Небо', self.saved.offers())
+        self.assertEqual([(p.steps, p.more) for p in (wishes.change('пусть плывут облака', self.saved), wishes.change('пусть летят птицы', self.saved))],
+                         [([], True), ([('plant', 'bird', 'пусть летят птицы')], False)])
+        self.saved.grow('Птицы')
+        self.assertIn('Радуга', self.saved.offers())                                   # место никуда не делось
+        birds = scene.rows(scene.read(self.saved.html())[2], 2)[1]
+        self.assertEqual([birds.getpixel((32, y))[0] for y in (5, 30)], [255, 0])
+
 
 @unittest.skipUnless(EDGE, 'нужен Edge')
 class Hearing(unittest.TestCase):

@@ -185,7 +185,7 @@ def clean(data):
         for k, (lo, hi) in NUMBERS.items():
             if isinstance(e.get(k), (int, float)) and not isinstance(e[k], bool):
                 out[k] = round(min(max(e[k], lo), hi), 3)
-        for k in ('glass', 'falling', 'fresh', 'off'):
+        for k in ('glass', 'falling', 'fresh', 'off', 'still'):
             if isinstance(e.get(k), bool):
                 out[k] = e[k]
         d = e.get('dir')

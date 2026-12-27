@@ -187,7 +187,7 @@ def grant(text, effects, spares, room=12, ear=None):
     """Что из просьбы исполнить самим, пока картинку оживляем. effects: что на ней нашлось, spares: чего на ней нет, но программа
     добавит. Названное человеком место включаем, даже если модель в нём не уверена: ему виднее. От чего он отказался, выключаем."""
     plan, want, refuse, there = Plan([], []), set(), set(), [*effects, *spares]
-    types = {word for e in there for word in calls(e)}
+    types = {word for e in there if not e.get('still') for word in calls(e)}
 
     def asked(e):
         """Просят об этом движении (1), отказываются от него (-1) или о нём не сказали (0). Точное слово важнее общего."""
@@ -216,7 +216,7 @@ def grant(text, effects, spares, room=12, ear=None):
     effects = [e | {'off': True} if asked(e) < 0 else {k: v for k, v in e.items() if k != 'off' or not asked(e)} for e in effects]
     given = []
     for e in spares:
-        if e['type'] in want and len(effects) + len(given) < room and all(e['type'] != g['type'] for g in [*effects, *given]):
+        if e['type'] in want and not e.get('still') and len(effects) + len(given) < room and all(e['type'] != g['type'] for g in [*effects, *given]):
             given.append(e)
     plan.effects = [*(e for e in effects if not e.get('off')), *given, *(e for e in effects if e.get('off'))]
     plan.spares = [e for e in spares if e not in given]
@@ -256,7 +256,7 @@ def change(text, saved, ear=None):
         for word in calls(e):
             kinds.setdefault(word, []).append(f'fx{i}')
     found = saved.spares().get('effects', [])
-    spares, there = {e['type']: e['name'] for e in found}, [*effects, *found]
+    spares, there = {e['type']: e['name'] for e in found if not e.get('still')}, [*effects, *found]
 
     def able(kind):
         return any(t in kinds or t in spares for t in MEANS.get(kind, (kind,))) or possible(kind, '', there)

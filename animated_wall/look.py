@@ -57,7 +57,7 @@ i.onload = function () { awLook(i, { scene: '/model.onnx' }, true).then(function
 
 def see(browser, background):
     """Что нашлось на картинке. effects: разметка, как от чата, у места, в котором модель не уверена, стоит off. spares:
-    чего на картинке нет, но можно добавить. who: люди на ней, для scene.fit(). seen и ms: доли, уверенность и время, для
+    чего на картинке нет, но можно добавить. still среди них: чистое небо, само оно не движется, это место для птиц. who: люди на ней, для scene.fit(). seen и ms: доли, уверенность и время, для
     журнала."""
     found = ask(browser, background, 'awLook(i, urls)')
     names = []
@@ -99,4 +99,4 @@ if __name__ == '__main__':                             # python -m animated_wall
             found = see(b, path)
             print(Path(path).name, json.dumps({k: found[k] for k in ('seen', 'ms')}, ensure_ascii=False))
             print('  ', ', '.join(e['name'] + (' (не уверена)' if e.get('off') else '') for e in found['effects']) or 'двигать нечего',
-                  '| добавить:', ', '.join(e['name'] for e in found['spares']) or 'нечего')
+                  '| добавить:', ', '.join(e['name'] for e in found['spares'] if not e.get('still')) or 'нечего')

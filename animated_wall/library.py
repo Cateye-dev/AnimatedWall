@@ -200,7 +200,7 @@ class Saved:
         effects, spares = self.effects(), self.spares().get('effects', [])
         if not self.version().own or len(effects) >= scene.MAX_EFFECTS:
             return []
-        return [e['name'] for e in spares] + [tr(things.NAMES[kind]) for kind in things.offers([*effects, *spares])]
+        return [e['name'] for e in spares if not e.get('still')] + [tr(things.NAMES[kind]) for kind in things.offers([*effects, *spares])]
 
     def grow(self, name):
         """Добавить движение с этой подписью прямо в нынешнюю версию: отдельная ради одного нажатия не нужна."""
