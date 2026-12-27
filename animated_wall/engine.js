@@ -219,9 +219,9 @@
       var b = e.b, x = (b[0] + b[2]) / 2, y = b[1] * 0.4 + b[3] * 0.6, w = Math.max(b[2] - b[0], 0.02) * A, h = Math.max(b[3] - b[1], 0.02);
       var up = Math.min(h, 0.2);                             // большой костёр это много языков, а не один огромный: у длинного видно, из чего он сложен
       return 'float fl = flick(3.) + beat * .8; ' + away([x, y]) + 'float far = dot(r, r), src = 0., hot = 0.;' +
-        'if (abs(r.x) < ' + f(w * 0.5 + 0.25 * Math.min(w, 0.6)) + ' && uv.y > ' + f(b[1] - up * 0.9) + ' && uv.y < ' + f(b[3] + 0.02) + ') {' +
-        'vec2 q = p / ' + f(up) + '; float bend = fbm(vec2(q.x * 1.1, q.y * .8 + T * 1.05)) - .5, bend2 = fbm(vec2(q.x * 3.4 + 9., q.y * 1.9 + T * 2.1)) - .5, sum = 0., jit = h4(gl_FragCoord.xy).g;' +      // jit: каждая точка смотрит вниз со своим шагом, иначе у края пламени видна лесенка
-        'for (int i = 0; i < 16; i++) { float s = (float(i) + jit) / 16.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); vec3 w = lod(u, 3. + 2. * s); sum += smoothstep(.36, .78, w.r * .6 + w.g * .7) * textureLod(' + e.mask + 'u, 0.).' + e.part + ' * pow(1. - s, 1.35); }' +
+        'if (abs(r.x) < ' + f(w * 0.5 + up * 0.5 + 0.02) + ' && uv.y > ' + f(b[1] - up * 1.2) + ' && uv.y < ' + f(b[3] + 0.02) + ') {' +      // дальше языки не достают
+        'vec2 q = p / ' + f(up) + '; float bend = fbm(vec2(q.x * 1.1, q.y * .8 + T * 1.05)) - .5, bend2 = fbm(vec2(q.x * 3.4 + 9., q.y * 1.9 + T * 2.1)) - .5, sum = 0.;' +
+        'for (int i = 0; i < 16; i++) { float s = (float(i) + .5) / 16.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); vec3 w = lod(u, 3.5 + 2. * s); sum += smoothstep(.36, .78, w.r * .6 + w.g * .7) * textureLod(' + e.mask + 'u, 2.5).' + e.part + ' * pow(1. - s, 1.35); }' +      // размытые копии: с резкими у края пламени видна лесенка
         '{ vec3 w = lod(uv, 1.); hot = smoothstep(.35, .8, w.r * .6 + w.g * .7) * m; } src = 1.12 - 1.12 * exp(-sum * .8);' +
         'float n = smoothstep(.22, .74, fbm(vec2(q.x * 3.6 + bend * 1.8, q.y * 1.2 + T * 1.55)) * .66 + fbm(vec2(q.x * 8. + bend2 * 2.4, q.y * 2.5 + T * 2.9)) * .34);' +
         'float v = clamp((src * (.2 + 1.15 * n) - .13) * (1. + fl * .22), 0., 1.), z = hot * k * ((fbm(q * 5. + T * .5) - .5) * .9 + fl * .25);' +
@@ -537,7 +537,7 @@
     for (i = 0; i < noise.length; i++) { seed = seed * 16807 % 2147483647; noise[i] = seed >> 8 & 255; }
     texture(0, gl.TEXTURE_2D, true, gl.MIRRORED_REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image); gl.generateMipmap(gl.TEXTURE_2D);
     texture(1, gl.TEXTURE_2D, false, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, noise);
-    m.forEach(function (x, n) { texture(2 + n, gl.TEXTURE_2D, false, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MW, MH, 0, gl.RGBA, gl.UNSIGNED_BYTE, x); });
+    m.forEach(function (x, n) { texture(2 + n, gl.TEXTURE_2D, true, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MW, MH, 0, gl.RGBA, gl.UNSIGNED_BYTE, x); gl.generateMipmap(gl.TEXTURE_2D); });
     texture(5, gl.TEXTURE_2D_ARRAY, false, gl.CLAMP_TO_EDGE); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, MW, MH, layers.length);
     layers.forEach(function (x, n) { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, n, MW, MH, 1, gl.RGBA, gl.UNSIGNED_BYTE, x); });
     FX.forEach(function (e) { if (e.layer) { texture(e.unit, gl.TEXTURE_2D, false, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, e.layer.w, e.layer.h, 0, gl.RGBA, gl.FLOAT, e.layer.data); e.layer = null; } });

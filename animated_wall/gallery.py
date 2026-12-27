@@ -197,8 +197,8 @@ SHELVES = {
 # Полка огня у Викимедиа почти пустая, а поиск словами приносит палатки, пожарные машины и церкви. Эти снимки отобраны глазами. Названы
 # полками, чтобы костры, свечи и лава шли на листе по очереди
 OURS = {
-    'fire': ('2012 08 25 Schwedenfeuer.jpg', '2013-06-12 23-01-22-braises.jpg', 'Campfire and sparks in Anttoora 1.jpg', 'Campfire and sparks in Anttoora 3.jpg', 'Campfire and sparks in Anttoora 4.jpg',
-             'Campsite 38 in Bowron Lake Provincial Park at night (DSCF3026).jpg', 'Easter Fire.JPG', 'FIRE 01.JPG', 'Feuerteufel bei einem Perchtenlauf in Bayern (Nachtaufnahme).jpg',
+    'fire': ('2012 08 25 Schwedenfeuer.jpg', '2013-06-12 23-01-22-braises.jpg', 'Campfire and sparks in Anttoora 1.jpg', 'Campfire and sparks in Anttoora 4.jpg', 'Easter Fire.JPG',
+             'FIRE 01.JPG', 'Feuerteufel bei einem Perchtenlauf in Bayern (Nachtaufnahme).jpg',
              'Fire, Fireplace, Rostov-on-Don, Russia.jpg', 'Flaming wood.JPG', 'Hiillos Aitokiuas.jpg', 'Kaberneeme campfire site.jpg', 'Midsummer bonfire closeup.jpg',
              'Streichholz -- 2021 -- 6007.jpg', 'Streichholz -- 2021 -- 6257.jpg', 'Visitors at the 2024 Easter fire in Rottorf, 2024 03 30.jpg',
              'Wraxall 2013 MMB 33 Bonfire.jpg', 'Wraxall 2013 MMB 44 Bonfire.jpg', 'Wraxall 2013 MMB 67 Bonfire.jpg', 'Wraxall 2013 MMB 77 Bonfire.jpg', 'Wraxall 2013 MMB 86 Bonfire.jpg'),
@@ -755,10 +755,11 @@ class Eyes:
                 glance, last = look.Glance(browser), time.monotonic()
                 while self.awake and time.monotonic() - last < REST:       # человек листает, и скоро появятся другие
                     key = self.next()
-                    if not key:
+                    shot = self.gallery.shots.get(key)
+                    if not shot:                       # очередь пуста, или карточка уже ушла из памяти
                         time.sleep(0.2)
                         continue
-                    seen = glance(self.gallery.shots[key])
+                    seen = glance(shot)
                     self.known[key] = sorted({self.SEES[kind] for kind in seen if kind in self.SEES} | ({'fire'} if self.gallery.found[key].fire else set()))
                     self.gallery.tell('alive', {'key': key, 'kinds': self.known[key]})
                     last = time.monotonic()
