@@ -5,6 +5,7 @@
 import json
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -12,11 +13,12 @@ import threading
 import time
 import unittest
 import unittest.mock
+import zlib
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from animated_wall import browser, desktop, gallery, making, scene, wall
+from animated_wall import browser, desktop, gallery, making, receive, scene, wall
 from animated_wall.job import Job, Stopped, Trouble
 from animated_wall.library import CHOICES, Library, Version, fit
 from animated_wall.pages import UI, WALL, Pages
@@ -423,6 +425,16 @@ class Asked(Home):
         self.assertEqual((draft.source, draft.name, self.news[-1]['value']['tab'], [p.name for p in draft.folder.iterdir()]), (about, 'Lake', 'web', ['1.jpg']))
         self.ask('take', '2')                                                          # такой карточки нет
         self.assertIsNone(self.program.job)
+
+    def test_too_big_picture_is_said_plainly(self):
+        """200 миллионов точек Pillow открывать отказывается: говорим простыми словами, а не её ошибкой."""
+        def part(name, data):
+            return struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data))
+        huge = self.home / 'huge.png'
+        huge.write_bytes(b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', 20000, 10000, 8, 0, 0, 0, 0)) + part(b'IDAT', zlib.compress(b'\0' * 100)) + part(b'IEND', b''))
+        with self.assertRaisesRegex(Trouble, 'слишком большая'):
+            self.program.maker.attach(huge)
+        self.assertFalse(receive.readable_image(huge))
 
     def test_refused_is_off_and_not_unsure(self):
         """«Без воды» выключает воду, как галочка. «Не уверена» стоит только там, где сомневается модель."""

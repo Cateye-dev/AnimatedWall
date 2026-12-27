@@ -1,9 +1,11 @@
 """«Взять готовую»: ответы служб здесь записаны заранее, сами службы не спрашиваем. Живую проверку делает tests/gallery_run.py."""
 import io
 import json
+import socket
 import threading
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -268,6 +270,13 @@ class Search(Case):
         self.assertEqual(self.net.query('wallhaven.cc')[0]['categories'], '010')
         self.assertEqual({urlsplit(u).hostname for u in self.net.asked}, {'wallhaven.cc', 'th.wallhaven.cc'})
 
+    def test_strange_wikipedia_does_not_stop_the_search(self):
+        """Она ответила не тем, чего ждали: ищем так, как написал человек."""
+        with self.assertLogs('animated_wall.gallery', 'WARNING'):
+            _, cards, last = self.search(Net(**{'ru.wikipedia.org': ['что-то новое']}), what='бармаглот')
+        self.assertTrue(last['done'])
+        self.assertIn('бармаглот', self.net.query('commons.wikimedia.org')[-1].get('gsrsearch', ''))
+
     def test_one_silent_service_does_not_spoil_the_rest(self):
         for answer in (Silence('429', busy=True), {'code': 'совсем другое'}, [{'id': 1}]):
             _, cards, end = self.search(Net(**{'wordpress.org': answer}), what='lake')
@@ -284,6 +293,119 @@ class Search(Case):
             _, cards, _ = self.search(net, topic='art')
         met = next(c['key'] for c in cards if c['source'] == 'The Met')
         self.assertEqual([k for k, good in self.previews.items() if not good], [met])
+
+
+def broken(how):
+    """Сайт на этом же компьютере, который обрывает ответ на середине. Возвращает его адрес."""
+    head = b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n'
+    said = {'length': head + b'Content-Length: 4096\r\n\r\n{"data": ', 'chunks': head + b'Transfer-Encoding: chunked\r\n\r\n1000\r\n{"data": ',
+            'junk': b'\x00\x01 nonsense\r\n\r\n', 'nothing': b''}[how]
+    place = socket.create_server(('127.0.0.1', 0))
+
+    def run():
+        while True:
+            try:
+                line, _ = place.accept()
+            except OSError:                            # проверка кончилась
+                return
+            with line:
+                line.recv(4000)
+                line.sendall(said)
+                line.shutdown(socket.SHUT_WR)
+    threading.Thread(target=run, daemon=True).start()
+    return place, f'http://127.0.0.1:{place.getsockname()[1]}/api'
+
+
+class Line(unittest.TestCase):
+    """Связь оборвалась на середине ответа."""
+
+    def setUp(self):
+        self.enterContext(mock.patch.object(gallery, 'proper', lambda url: None))
+        self.enterContext(mock.patch.object(gallery, 'opener', lambda: urllib.request.build_opener()))
+
+    def test_half_an_answer_is_no_answer(self):
+        for how in ('length', 'chunks', 'junk', 'nothing'):
+            place, url = broken(how)
+            with self.subTest(how), place, self.assertRaises(Silence):
+                gallery.fetch(url)
+
+    def test_the_rest_of_the_sheet_is_alive(self):
+        """Одно собрание оборвалось, другое ответило так, как никто не ждал: карточки остальных на месте, и листать можно дальше."""
+        class Half(gallery.Source):
+            id = 'half'
+
+            def page(self, ask, n):
+                return self.all(self.json(url)), False
+
+        class Strange(gallery.Source):
+            id = 'strange'
+
+            def page(self, ask, n):
+                raise RuntimeError('такого никто не ждал')
+
+        class Good(gallery.Source):
+            id = name = 'good'
+
+            def page(self, ask, n):
+                return [Found('good', '1', f'Lake {n}', 'Ann', 'CC0', 'https://cc0', 'https://x.org/1', f'https://x.org/{n}s.jpg', f'https://x.org/{n}.jpg', 4000, 2000)], True
+        place, url = broken('chunks')
+        news, over = [], threading.Event()
+        shop = Gallery(lambda name, value: (news.append((name, value)), value.get('done') and over.set()))
+        shop.sources = [Half(), Strange(), Good()]
+        with place, mock.patch.object(shop, 'shoot', lambda *a: None):
+            for n in (1, 2):
+                over.clear()
+                shop.more() if n > 1 else shop.find('lake', turn=1)
+                self.assertTrue(over.wait(10), 'лист ждёт вечно')
+                self.assertEqual((sum(len(v['cards']) for name, v in news if name == 'finds'), shop.busy), (n, False))
+        shop.pool.shutdown()
+
+    def test_card_with_half_a_picture_leaves(self):
+        place, url = broken('length')
+        news = []
+        shop = Gallery(lambda name, value: news.append((name, value)))
+        shop.found['1'] = Found('x', '1', 'Lake', '', 'CC0', '', '', url, url)
+        with place:
+            shop.shoot('1', shop.turn)
+        self.assertEqual(news, [('preview', {'key': '1', 'good': False})])
+        shop.pool.shutdown()
+
+
+class Closed(unittest.TestCase):
+    def test_closed_sheet_loads_nothing(self):
+        """Лист закрыли: маленькие картинки больше не качаем. Вернулись: докачиваем остальные, и ни одна карточка не пропала."""
+        came, halfway = [], threading.Event()
+
+        def slow(url, most=0, patience=0, going=lambda: True):
+            for _ in range(20):                        # картинка приходит по кусочкам
+                time.sleep(0.01)
+                if not going():
+                    raise gallery.Dropped('уже не нужно')
+            came.append(url)
+            if len(came) == 8:
+                halfway.set()
+            return picture()
+        news = []
+        shop = Gallery(lambda name, value: news.append((name, value)))
+        with mock.patch.object(gallery, 'fetch', slow):
+            for n in range(1, 41):
+                shop.found[str(n)] = Found('x', str(n), 'Lake', '', 'CC0', '', '', f'https://x.org/{n}.jpg', '')
+                shop.pool.submit(shop.shoot, str(n), shop.turn)
+            self.assertTrue(halfway.wait(10))
+            shop.watch([])
+            time.sleep(0.3)
+            before = len(came)
+            time.sleep(0.5)
+            self.assertEqual(len(came), before)
+            self.assertLess(before, 20)
+            shop.watch(['1'])
+            end = time.monotonic() + 10
+            while len(news) < 40 and time.monotonic() < end:
+                time.sleep(0.05)
+            shop.watch([])
+            shop.pool.shutdown()
+        self.assertEqual((len(came), len(set(came))), (40, 40))
+        self.assertEqual(sum(value['good'] for name, value in news if name == 'preview'), 40)
 
 
 class Rules(unittest.TestCase):
@@ -327,8 +449,10 @@ class Rules(unittest.TestCase):
             with mock.patch.object(gallery, 'fetch', lambda *a, **k: picture()):
                 self.assertEqual(shop.take('1', home / 'new' / '1').title, 'Lake')
             self.assertTrue((home / 'new' / '1').exists())
-            with mock.patch.object(gallery, 'fetch', lambda *a, **k: b'<html>not found</html>'), self.assertRaises(Silence):
-                shop.take('1', home / '2')
+            whole = picture((2400, 1350))
+            for wrong in (b'<html>not found</html>', whole[:len(whole) // 2]):         # половина картинки тоже не картинка
+                with mock.patch.object(gallery, 'fetch', lambda *a, **k: wrong), self.assertRaises(Silence):
+                    shop.take('1', home / '2')
             shop.pool.shutdown()
 
     def test_credit(self):

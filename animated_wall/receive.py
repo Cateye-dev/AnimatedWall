@@ -80,5 +80,5 @@ def readable_image(path):
         with Image.open(path) as img:
             img.load()
         return True
-    except (OSError, SyntaxError, ValueError):
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         return False

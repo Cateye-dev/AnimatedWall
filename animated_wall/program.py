@@ -466,8 +466,8 @@ class Program:
 
     @for_page
     def visible(self, keys):
-        """Эти карточки сейчас на экране: смотрим, что на них оживёт. Лист закрыли: пустой список."""
-        self.gallery.eyes.watch([str(key) for key in keys])
+        """Эти карточки сейчас на экране: смотрим, что на них оживёт. Лист закрыли: пустой список, и качать для него больше нечего."""
+        self.gallery.watch([str(key) for key in keys])
 
     @for_page
     def take(self, key):

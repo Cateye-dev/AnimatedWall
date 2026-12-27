@@ -6,6 +6,7 @@
 """
 import functools
 import html
+import http.client
 import io
 import json
 import logging
@@ -53,6 +54,10 @@ class Silence(Exception):
         self.busy = busy
 
 
+class Dropped(Silence):
+    """Ответ больше не нужен: человек закрыл лист или ищет уже другое."""
+
+
 class Safe(urllib.request.HTTPRedirectHandler):
     """Уводить программу можно только на такой же обычный защищённый адрес."""
 
@@ -77,7 +82,7 @@ def proper(url):
 
 
 def fetch(url, most=SMALL, patience=15, going=lambda: True):
-    """Байты по этому адресу. going(): нужны ли они ещё."""
+    """Байты по этому адресу, все до последнего. going(): нужны ли они ещё."""
     proper(url)
     request = urllib.request.Request(url, headers={'User-Agent': WHO, 'AIC-User-Agent': WHO} if urlsplit(url).hostname.endswith('artic.edu') else {'User-Agent': WHO})      # музей в Чикаго просит представиться ещё раз
     parts, size = [], 0
@@ -86,11 +91,15 @@ def fetch(url, most=SMALL, patience=15, going=lambda: True):
             while part := answer.read(256 * 1024):
                 parts.append(part)
                 size += len(part)
-                if size > most or not going():
-                    raise Silence('слишком большой файл' if size > most else 'уже не нужно')
+                if not going():
+                    raise Dropped('уже не нужно')
+                if size > most:
+                    raise Silence('слишком большой файл')
+            if answer.length:                          # обещали больше: Питон сам об этом молчит
+                raise Silence('ответ оборвался на середине')
     except urllib.error.HTTPError as e:
         raise Silence(f'{urlsplit(url).hostname}: {e.code}', e.code == 429) from e
-    except (OSError, ValueError) as e:                 # нет сети, оборвалось, не тот сертификат
+    except (OSError, ValueError, http.client.HTTPException) as e:       # нет сети, оборвалось, не тот сертификат
         raise Silence(f'{urlsplit(url).hostname}: {e}') from e
     return b''.join(parts)
 
@@ -587,6 +596,7 @@ class Gallery:
         self.sources = [Best(), Commons(), WordPress(), Cleveland(), Met(), Chicago(), Wallhaven()]
         self.found, self.shots, self.seen = {}, {}, set()      # по ключу карточки: Found и байты маленькой картинки. seen: что уже показали
         self.ask, self.turn, self.pages, self.busy = Ask(), 0, {}, False
+        self.shut, self.late = False, []               # лист закрыт. late: какие картинки докачать, когда его откроют снова
         self.lock = threading.RLock()
         self.pool = ThreadPoolExecutor(6, thread_name_prefix='gallery')
         self.eyes = Eyes(self, checker)
@@ -595,10 +605,14 @@ class Gallery:
         """Начать новый поиск. Находки прежнего больше не нужны. turn: его номер, с ним придут находки."""
         with self.lock:
             turn = self.turn = turn or self.turn + 1
-            self.seen, self.busy = set(), False
+            self.seen, self.busy, self.shut, self.late = set(), False, False, []
 
         def run():
-            words = foreign.english(what, wikipedia)
+            try:
+                words = foreign.english(what, wikipedia)
+            except Exception as e:                     # Википедия ответила чем-то новым: ищем так, как написал человек
+                log.warning('не перевела просьбу: %r', e)
+                words = what
             with self.lock:
                 if turn != self.turn:
                     return
@@ -653,7 +667,7 @@ class Gallery:
         except Silence as e:
             log.warning('%s молчит: %s', source.id, e)
             return [], False, e
-        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as e:      # служба поменяла вид ответа: остальные работают
+        except Exception as e:                         # служба поменяла вид ответа, остальные работают. Ошибка дальше оставила бы лист ждать вечно
             log.warning('%s ответила непонятно: %r', source.id, e)
             return [], False, Silence(str(e))
 
@@ -675,13 +689,27 @@ class Gallery:
         f = self.found[key]
         return {'key': key, 'title': f.title, 'author': f.author, 'licence': f.licence, 'source': f.source, 'free': f.free, 'size': f'{f.width}×{f.height}' if f.width else '', 'small': 0 < f.width < WIDE and not f.canvas}
 
+    def watch(self, keys):
+        """На экране сейчас эти карточки. Пусто: лист закрыли, качать для него больше нечего. Вернулись: докачиваем остальное."""
+        with self.lock:
+            self.shut, late = not keys, self.late if keys else []
+            if keys:
+                self.late = []
+        for key, turn in late:
+            self.pool.submit(self.shoot, key, turn)
+        self.eyes.watch(keys)
+
     def shoot(self, key, turn):
         """Маленькая картинка для карточки. Пересохраняем её сами: чужие байты в окно не попадают."""
-        if turn != self.turn or key in self.shots:
-            return
+        with self.lock:
+            if turn != self.turn or key in self.shots:
+                return
+            if self.shut:
+                self.late.append((key, turn))
+                return
         f = self.found[key]
         try:
-            data = fetch(f.preview, going=lambda: turn == self.turn)
+            data = fetch(f.preview, going=lambda: turn == self.turn and not self.shut)
             from PIL import Image
             with Image.open(io.BytesIO(data), formats=['JPEG', 'PNG', 'WEBP']) as image:
                 wide = image.width / image.height
@@ -690,8 +718,11 @@ class Gallery:
             out = io.BytesIO()
             image.save(out, 'JPEG', quality=84)
             good = f.width or (CANVAS if f.canvas else SHAPE[0]) <= wide <= SHAPE[1]      # размера не знали: теперь видно, что картинка узкая
-        except (Silence, OSError, ValueError, SyntaxError) as e:
-            log.info('нет картинки для карточки: %s', e)
+        except Dropped:                                # закрыли лист: вернутся, начнём её заново
+            self.shoot(key, turn)
+            return
+        except Exception as e:                         # байты чужие, и сломаться на них разбор может как угодно
+            log.info('нет картинки для карточки: %r', e)
             good = False
         if turn != self.turn:
             return
@@ -717,9 +748,10 @@ class Gallery:
         try:
             from PIL import Image
             with Image.open(io.BytesIO(data), formats=['JPEG', 'PNG', 'WEBP']) as image:
-                image.verify()
-        except (OSError, ValueError, SyntaxError) as e:
-            raise Silence(f'это не картинка: {e}') from e
+                image.draft('RGB', PREVIEW)            # JPEG так читается в несколько раз быстрее, но всё равно до конца: половина картинки не подойдёт
+                image.load()
+        except Exception as e:
+            raise Silence(f'это не картинка: {e!r}') from e
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         return f

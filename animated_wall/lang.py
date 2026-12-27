@@ -62,6 +62,7 @@ EN = {
     # файлы
     'файл больше 1 МБ': 'the file is larger than 1 MB',
     'эта картинка не открывается. Подойдут PNG, JPG и WebP': 'this picture does not open. PNG, JPG and WebP will work',
+    'эта картинка слишком большая. Уменьши её до 12000 точек в ширину': 'this picture is too large. Make it 12000 pixels wide or smaller',
     'не могу записать обои в папку {}: {}': 'could not write the wallpaper to the {} folder: {}',
 
     # проверка. Эти же слова уходят в чат, когда он чинит обои

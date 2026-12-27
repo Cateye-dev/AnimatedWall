@@ -45,9 +45,12 @@ class Draft:
 
     def add(self, path):
         """Ещё один вариант картинки. Сразу кладём к себе: файл в «Загрузках» человек может стереть."""
+        from PIL import Image
         self.folder.mkdir(parents=True, exist_ok=True)
         try:
             wall.save_background(path, self.place(self.count + 1))
+        except Image.DecompressionBombError as e:
+            raise Trouble(tr('эта картинка слишком большая. Уменьши её до 12000 точек в ширину')) from e
         except (OSError, ValueError, SyntaxError) as e:
             raise Trouble(tr('эта картинка не открывается. Подойдут PNG, JPG и WebP')) from e
         self.count += 1
