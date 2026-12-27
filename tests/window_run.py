@@ -542,7 +542,7 @@ def speaks(h):
     h.js('$("next").click()')
     h.wait('on("export") && share.found')
     speak('Русский')
-    h.wait('on("export") && share.found')
+    h.wait('on("export") && $("next").textContent.startsWith("Экспортировать в ")')      # share.found какое-то время ещё прежний, английский
     out['export'] = look()
     out['told'] = [lang.now, h.program.library.choices['language']]
     return out
