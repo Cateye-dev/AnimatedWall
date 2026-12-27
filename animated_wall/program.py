@@ -497,14 +497,14 @@ class Program:
     @for_page
     def tweak(self, what):
         """«Что изменить?» без интернета: понимаем только простые слова. Сделанное ложится новой версией. rest: в просьбе
-        осталось то, что умеет только чат."""
+        осталось то, что умеет только чат. nowhere: кусок просьбы, которому на этой картинке нет места."""
         saved, what = self.saved, str(what).strip()
         if not saved or self.job or not saved.version().own:
             return self.sheet()
         with hear.Ear() as ear:
             plan = wishes.change(what, saved, ear)
         self.make(what, plan)
-        return self.sheet() | {'tweaked': bool(plan.steps), 'rest': plan.more} | self.unsure(plan.doubt)
+        return self.sheet() | {'tweaked': bool(plan.steps), 'rest': plan.more, 'nowhere': plan.nowhere[:1]} | self.unsure(plan.doubt)
 
     def make(self, what, plan):
         if plan.steps:

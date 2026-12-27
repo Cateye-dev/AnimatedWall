@@ -138,6 +138,8 @@ class Plan:
     doubt: list = field(default_factory=list)          # [(слова, [похожие вещи])]: выберет человек
     steps: list = field(default_factory=list)          # что поменять в готовых обоях
     refused: list = field(default_factory=list)        # подписи того, от чего человек отказался сам
+    later: list = field(default_factory=list)          # «помедленнее», «без музыки»: это уже о готовых обоях
+    nowhere: list = field(default_factory=list)        # куски просьбы, которым на этой картинке нет места: дождь в комнате, звёзды днём
 
 
 def possible(kind, text, effects):
@@ -198,6 +200,9 @@ def grant(text, effects, spares, room=12, ear=None):
     for part in split(text):
         if JUST.fullmatch(part):
             continue
+        if simple(part) and not any(named(part, places=True)) and not others(part, set()):
+            plan.later.append(part)
+            continue
         yes, no, close, more = understand(part, ear, able, types)
         recolor = RECOLOR.search(part) and things.color(part) and yes & types - things.NAMES.keys()      # чужую краску меняет чат
         plan.more = plan.more or more or bool(recolor)
@@ -242,6 +247,12 @@ LESS = re.compile(r'\b(?:по)?(?:меньше|слаб|реже|тусклее|
 JUICE = re.compile(r'\bсоч|\bкрасоч|\bцвет(?!оч|ок|ы|ков)|\bнасыщ|\bярч|\bярк|\bтускл|\bбледн|\bcolou?r|\bvivid|\bjuic|\bbright|\bdim', re.I)
 MUSIC = re.compile(r'\bмузык|\bmusic', re.I)
 STEP = 1.4                                             # во сколько раз меняет одно «больше» или «быстрее»
+PLACED = ('rain', 'snow', 'stars', 'fog', 'glow', *things.SKY)      # это бывает не везде
+
+
+def simple(text):
+    """Просят о скорости, музыке или сочности: о самих обоях, а не о том, что на них."""
+    return any(words.search(text) for words in (SLOW, FAST, MUSIC, JUICE))
 
 
 def change(text, saved, ear=None):
@@ -268,9 +279,9 @@ def change(text, saved, ear=None):
 
     def part(text):
         way = -1 if LESS.search(text) else 1 if MORE.search(text) else 0
-        plain = SLOW.search(text) or FAST.search(text) or MUSIC.search(text) or JUICE.search(text)
+        plain = simple(text)
         known = named(text)
-        want, refuse, close, more = understand(text, ear, able, {*kinds, *spares}, bool(plain))
+        want, refuse, close, more = understand(text, ear, able, {*kinds, *spares}, plain)
         if close:
             plan.doubt.append((text, close))
         if not want and not refuse and (close or more):
@@ -303,6 +314,8 @@ def change(text, saved, ear=None):
                 steps.append(('plant', instead(kind, text), text))
                 done = True
             elif not pace:
+                if way >= 0 and instead(kind, text) in PLACED:
+                    plan.nowhere.append(text)
                 return False
         if not want and not refuse and MUSIC.search(text) and 'music' in now:
             put('music', not NOT.search(text[:MUSIC.search(text).start()]))

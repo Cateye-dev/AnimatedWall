@@ -404,8 +404,11 @@ function found(wall, left) {
 }
 
 // Просьбу программа поняла неуверенно и предлагает похожее. Нажал, и оно уже на обоях. Не то: можно нажать на другое
+function about(text, said) {                           // подсказка с кусочком просьбы
+  hint(text.replace('{what}', () => said.length > 40 ? said.slice(0, 40).trim() + '…' : said));
+}
 function unclear({ words: said, kinds }) {
-  hint(kinds.some(k => k.on) ? words.meant : words.unclear.replace('{what}', said.length > 40 ? said.slice(0, 40).trim() + '…' : said));
+  if (kinds.some(k => k.on)) { hint(words.meant); } else { about(words.unclear, said); }
   $('choice').replaceChildren(...kinds.map(k => {
     const button = make('button', { className: 'plain', textContent: k.name });
     button.setAttribute('aria-pressed', k.on);
@@ -617,7 +620,7 @@ $('send').onclick = () => {
         show({ ...state, soft: true, at: '' });
         $('wish').value = '';
       }
-      if (state.doubt) { unclear(state.doubt); } else { hint(!state.tweaked ? words.plain : state.rest ? words.partly : words.tweaked); }
+      if (state.doubt) { unclear(state.doubt); } else if (!state.tweaked && state.nowhere.length) { about(words.nowhere, state.nowhere[0]); } else { hint(!state.tweaked ? words.plain : state.rest ? words.partly : words.tweaked); }
     });
   }
 };

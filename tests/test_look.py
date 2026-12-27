@@ -43,6 +43,13 @@ class Wishes(unittest.TestCase):
             on, _, more = self.granted(text)
             self.assertEqual((on, more), (['Небо', 'Лампа', *extra], True), text)
 
+    def test_simple_words_wait_for_the_wallpaper(self):
+        """Скорость, музыка и сочность есть только у готовых обоев. А «быстрый кот» это о коте."""
+        for text, later, more in (('Падают осенние листья, всё чуть медленнее', ['всё чуть медленнее'], False), ('without music', ['without music'], False),
+                                  ('быстрый кот', [], True), ('спокойное море', [], False)):
+            plan = wishes.grant(text, [SKY, SEA, LAMP], SPARES)
+            self.assertEqual((plan.later, plan.more), (later, more), text)
+
     def test_no_more_places_than_the_engine_has(self):
         plan = wishes.grant('снег и дождь', [LAMP] * scene.MAX_EFFECTS, SPARES, scene.MAX_EFFECTS)
         self.assertEqual((len(plan.effects), len(plan.spares), plan.more), (scene.MAX_EFFECTS, len(SPARES), True))
@@ -70,6 +77,12 @@ class Change(unittest.TestCase):
 
     def test_switched_off_comes_back(self):
         self.assertEqual(self.change('верни снег', snow=0), ([('fx1', 1)], False))
+
+    def test_no_place_for_it_here(self):
+        """Звёзд днём и птиц без неба не будет, и дело не в том, что программа их не умеет."""
+        saved = SimpleNamespace(version=lambda: Version(1, own=True), effects=lambda: [], spares=lambda: {'effects': [{'type': 'fog', 'name': 'Туман'}]})
+        for text, nowhere in (('добавь звёзды', ['добавь звёзды']), ('стая птиц вдали', ['стая птиц вдали']), ('деревья качаются', []), ('дождя поменьше', []), ('добавь туман', [])):
+            self.assertEqual(wishes.change(text, saved).nowhere, nowhere, text)
 
     def test_the_rest_is_for_the_chat(self):
         for text, steps in (('пусть кот бежит', []), ('снег крупнее', []), ('добавь дождь и грозу', [('Дождь',)]), ('цветочки качаются', []), ('дождя меньше', [])):

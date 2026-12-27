@@ -217,6 +217,9 @@ class Maker:
             saved.add(answer.html, settings.items, cover, True, markup={'title': title, 'effects': own}, spares=left, looked=True, raw=True)
         for name in mute:
             saved.put(name, 0)
+        if plan.later and draft.own:                   # у картинки, которую нарисовал чат, это слова о самом рисунке
+            for do, *about in wishes.change(', '.join(plan.later), saved).steps:
+                getattr(saved, do)(*about)
         shutil.rmtree(draft.folder, ignore_errors=True)
         return saved, {'left': what if plan.more and draft.own else '', 'doubt': plan.doubt[:1]}
 

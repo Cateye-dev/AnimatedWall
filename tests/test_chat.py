@@ -337,11 +337,13 @@ class Together(Play):
         self.assertEqual((gone['body'], gone['hint'], gone['undo']), ('start', 'Убрала картинку.', True))
         self.assertEqual((back['body'], back['undo']), ('start draft', False))
         made = out['made']
-        self.assertEqual((made['chat'], made['versions'], made['wipe']), ('Без интернета', [[1, '', True]], False))
+        self.assertEqual((made['chat'], made['versions'], made['wipe'], made['rows']['Скорость']), ('Без интернета', [[1, '', True]], False, 0.7))
         self.assertEqual((out['unknown']['versions'], out['unknown']['wish']), (made['versions'], 'пусть кот бежит'))             # не поняла: ничего не трогаем
         self.assertIn('Такого сама не умею', out['unknown']['hint'])
+        self.assertIn('Для «добавь звёзды» на этой картинке нет места', out['nowhere']['hint'])
+        self.assertEqual(out['nowhere']['versions'], made['versions'])
         slow, fog = out['slower'], out['fog']
-        self.assertEqual((slow['rows']['Скорость'], slow['rows']['Снег'], slow['wish'], slow['hint']), (0.7, 0.7, '', 'Готово. Прежняя версия осталась рядом.'))
+        self.assertEqual((slow['rows']['Скорость'], slow['rows']['Снег'], slow['wish'], slow['hint']), (0.5, 0.7, '', 'Готово. Прежняя версия осталась рядом.'))
         self.assertEqual((fog['rows']['Туман'], fog['rows']['Снег'], fog['hint']), (1, 0.7, 'Сделала, что поняла. Остальное умеет только чат: выбери его вверху.'))
         all_three = [[1, '', False], [2, 'медленнее, снега поменьше', False], [3, 'добавь туман, пусть кот бежит', True]]
         self.assertEqual(fog['versions'], all_three)

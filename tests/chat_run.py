@@ -641,7 +641,7 @@ def offline(h):
     out['cleared'] = press('#clear')
     out['picture_back'] = press('#undo')
     h.click('#local')                                  # та же картинка, но без чата
-    h.js('$("next").click()')
+    write(h, 'what', 'всё чуть медленнее', 'next')
     h.wait('now.wall && preview.ready', 30)
     out['made'] = look()
 
@@ -650,6 +650,7 @@ def offline(h):
         time.sleep(0.8)
         return look()
     out['unknown'] = ask('пусть кот бежит')
+    out['nowhere'] = ask('добавь звёзды')
     out['slower'] = ask('медленнее, снега поменьше')
     out['fog'] = ask('добавь туман, пусть кот бежит')
     h.wait('preview.ready')
