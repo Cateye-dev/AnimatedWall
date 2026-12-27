@@ -19,7 +19,7 @@ lights”, “slower”. No chat, no account, and the picture never leaves your 
 and paintings from three museums. Such pictures may be changed and shared. Animated Wall writes down the author and the license,
 and they go to the Steam Workshop together with the wallpaper.
 
-![Find a picture: paintings from museums, and what will move in each of them](docs/pictures/find-en.jpg)
+![Find a picture: paintings from museums, and what will move in most of them](docs/pictures/find-en.jpg)
 
 **A drawn character comes alive too.** They breathe, blink and look after your mouse, and the wind moves their hair and clothes.
 The program finds the eyes and the hair by itself, and every movement has its own slider. A large face that looks at you works

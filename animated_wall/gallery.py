@@ -178,7 +178,7 @@ TOPICS = {
     'space': ('nebula', 'galaxy', 'milky way', 'planet'), 'winter': ('winter', 'snow forest', 'winter night'),
     'art': ('landscape painting', 'seascape painting', 'river painting'), 'anime': ('anime landscape', 'anime', 'anime sky')}
 ALIVE = {'water': ('lake', 'river', 'sea', 'waterfall'), 'sky': ('clouds', 'sunset', 'sky'), 'stars': ('starry sky', 'milky way', 'night sky'),
-         'fire': ('campfire', 'fireplace', 'candle')}
+         'fire': ('fire burning', 'campfire', 'lit candle')}
 
 # То же самое полками лучших снимков Викимедиа. START: с чего лист начинается
 START = 'lakes', 'sunsets', 'waterfalls', 'fog', 'mountains', 'forests', 'coasts', 'sunrises', 'snow'
@@ -187,15 +187,31 @@ SHELVES = {
     'sea': ('coasts', 'lighthouses', 'the Atlantic Ocean', 'islands', 'beaches', 'water waves'),
     'mountains': ('mountains', 'the Alps', 'the Alps in Switzerland', 'the Himalayas', 'volcanoes'),
     'city': ('cityscapes', 'skylines', 'light trails'),
-    'space': ('nebulae in the Milky Way', 'galaxies', 'the Milky Way', 'the Moon'),
+    'space': ('nebulae in the Milky Way', 'galaxies', 'Carina Nebula', 'Tarantula Nebula', 'Horsehead Nebula', 'California Nebula', 'Lagoon Nebula', 'Saturn'),
     'winter': ('snow', 'ice', 'Greenland'),
     'water': ('lakes', 'waterfalls', 'coasts', 'bodies of water', 'watercourses'),
     'sky': ('sunsets', 'clouds', 'sunrises', 'crepuscular rays', 'Cirrus'),
     'stars': ('the Milky Way', 'nebulae in the Milky Way', 'galaxies', 'aurora borealis'),
-    'fire': ('fire',)}
+    'fire': ('fire', 'candles', 'lava')}
+# Полка огня у Викимедиа почти пустая, а поиск словами приносит палатки, пожарные машины и церкви. Эти снимки отобраны глазами. Названы
+# полками, чтобы костры, свечи и лава шли на листе по очереди
+OURS = {
+    'fire': ('2012 08 25 Schwedenfeuer.jpg', '2013-06-12 23-01-22-braises.jpg', 'Campfire and sparks in Anttoora 1.jpg', 'Campfire and sparks in Anttoora 3.jpg', 'Campfire and sparks in Anttoora 4.jpg',
+             'Campsite 38 in Bowron Lake Provincial Park at night (DSCF3026).jpg', 'Easter Fire.JPG', 'FIRE 01.JPG', 'Feuerteufel bei einem Perchtenlauf in Bayern (Nachtaufnahme).jpg',
+             'Fire, Fireplace, Rostov-on-Don, Russia.jpg', 'Flaming wood.JPG', 'Hiillos Aitokiuas.jpg', 'Kaberneeme campfire site.jpg', 'Midsummer bonfire closeup.jpg',
+             'Streichholz -- 2021 -- 6007.jpg', 'Streichholz -- 2021 -- 6257.jpg', 'Visitors at the 2024 Easter fire in Rottorf, 2024 03 30.jpg',
+             'Wraxall 2013 MMB 33 Bonfire.jpg', 'Wraxall 2013 MMB 44 Bonfire.jpg', 'Wraxall 2013 MMB 67 Bonfire.jpg', 'Wraxall 2013 MMB 77 Bonfire.jpg', 'Wraxall 2013 MMB 86 Bonfire.jpg'),
+    'candles': ('001 2011 12 03 Bild mit hohem Dynamikbereich.jpg', 'Brügge (B), St.-Salvator-Kathedrale -- 2018 -- 8562.jpg', 'Candleroom in Serbian orthodox church in Ljubljana, Slovenia.jpg',
+                'Dülmen, Heilig-Kreuz-Kirche -- 2018 -- 1429.jpg', 'Dülmen, Kirchspiel, Kerzen in der Marienkapelle -- 2015 -- 8724.jpg', 'Dülmen, Kirchspiel, St.-Jakobus-Kirche -- 2015 -- 5583.jpg',
+                'Dülmen, St.-Viktor-Kirche, Innenansicht, Opferkerzen -- 2018 -- 0616.jpg', 'Dülmen, St.-Viktor-Kirche, Innenansicht, Opferkerzen -- 2018 -- 0619.jpg',
+                'Dülmen, St.-Viktor-Kirche, Innenansicht, Opferkerzen -- 2018 -- 0626.jpg', 'Dülmen, St.-Viktor-Kirche, Innenansicht, Opferkerzen -- 2018 -- 0684.jpg',
+                'Freiburg im Breisgau, Münster, Opferkerzen -- 2025 -- 7909.jpg', 'Freiburg im Breisgau, Münster, Opferkerzen -- 2025 -- 7915.jpg', 'Kerze -- 2021 -- 5334-8.jpg', 'Kerzen -- 2021 -- 5553.jpg',
+                'Kevelaer, Kerzenkapelle -- 2014 -- 00721.jpg', 'Münster, St.-Paulus-Dom -- 2018 -- 0496.jpg', 'Wien, Stephansdom -- 2018 -- 3147.jpg', 'Würzburg, St.-Kilians-Dom -- 2018 -- 0250.jpg'),
+    'lava': ('001 Volcano eruption of Litli-Hrútur in Iceland in 2023 Photo by Giles Laurent.jpg', 'ET Afar asv2018-01 img100 Ertale.jpg', 'Fimmvorduhals 2010 03 27 dawn.jpg', 'Fimmvorduhals second fissure 2010 04 02.JPG',
+             'Litli-Hrútur - Volcanic Eruption in Iceland July 2023 (53063284354).jpg', 'Pahoeoe fountain edit2.jpg', 'Pāhoehoe Lava flow.JPG', 'Pāhoehoe and Aa flows at Hawaii.jpg')}
 # Снимок стоит на одной полке, а о другой теме говорит его название: «Frozen lake» с полки озёр это тоже зима
 SAYS = {'winter': 'winter snow snowy ice icy frozen glacier iceberg', 'water': 'lake river sea ocean waterfall waterfalls bay fjord pond creek coast beach', 'mountains': 'mountain mountains mount peak alps',
-        'sea': 'sea ocean coast beach bay', 'city': 'city skyline downtown', 'space': 'nebula galaxy', 'sky': 'sky clouds sunset sunrise dusk dawn', 'stars': 'stars starry milky', 'fire': 'fire lava eruption campfire bonfire candle candles'}
+        'sea': 'sea ocean coast beach bay', 'city': 'city skyline downtown', 'space': 'nebula galaxy', 'sky': 'sky clouds sunset sunrise dusk dawn', 'stars': 'stars starry milky', 'fire': 'lava eruption campfire bonfire candle candles fireplace flames'}
 # Слова, которые полки называют по-своему
 ALSO = {word: names for words, names in (
     ('sea ocean seascape', SHELVES['sea']), ('coast shore', ('coasts', 'beaches')), ('city town cityscape skyscrapers', SHELVES['city']), ('street', ('cityscapes', 'light trails')),
@@ -204,10 +220,10 @@ ALSO = {word: names for words, names in (
     ('river stream', ('watercourses',)), ('water', SHELVES['water']), ('winter frozen', SHELVES['winter']), ('storm', ('Cumulonimbus', 'lightning', 'water waves')),
     ('nature', SHELVES['nature']), ('landscape valley hills', ('landscapes', 'lakes', 'mountains')), ('cliffs cliff', ('coasts',)), ('waves wave surf', ('water waves',)), ('meadow field', ('landscapes', 'flowers')), ('jungle woods', ('forests',)),
     ('nebula', ('nebulae in the Milky Way', 'Orion Nebula')), ('ship sailing', ('ships', 'sailing ships', 'sailboats')), ('car', ('automobiles',)), ('train', ('rail transport',)),
-    ('fire campfire', SHELVES['fire']), ('roses', ('Rosa',)), ('fox', ('Vulpes vulpes',)), ('deer', ('Cervidae',)), ('bear', ('Ursus arctos',)), ('wolf', ('Canidae',)), ('tiger', ('Panthera tigris',)),
+    ('fire campfire bonfire fireplace flame flames', ('fire',)), ('candle candles', ('candles',)), ('lava eruption', ('lava',)), ('roses', ('Rosa',)), ('fox', ('Vulpes vulpes',)), ('deer', ('Cervidae',)), ('bear', ('Ursus arctos',)), ('wolf', ('Canidae',)), ('tiger', ('Panthera tigris',)),
     ('lion', ('Panthera leo',)), ('whale dolphin', ('Cetacea',)), ('turtle', ('Testudines',)), ('butterfly', ('Lepidoptera', 'Papilio machaon'))) for word in words.split()}
 # Среди отборных снимков есть и такое. Человек выбрал тему, а не попросил карту: на лист её не кладём
-PAPER = re.compile(r'\b(?:maps?|diagram|chart|infographic|poster|collage|montage|comparison)\b', re.I)
+PAPER = re.compile(r'\b(?:maps?|diagram|chart|infographic|poster|collage|montage|comparison|sizes|timeline\w*|gamma-ray burst|gone wild)\b', re.I)
 # Одно такое слово предмета не называет
 VAGUE = set('a an and at big black blue bright by calm cozy dark empty from golden green in near new of old on orange pink purple red small the to under white with yellow'.split())
 
@@ -366,8 +382,11 @@ class Best(Wikimedia):
 
     def shelf(self, name):
         """Что стоит на этой полке, каждый день в новом порядке: {название: каким по счёту}."""
-        answer = self.ask(list='categorymembers', cmtitle=self.NAME + name, cmtype='file', cmlimit=500)
-        titles = sorted(m['title'] for m in answer.get('query', {}).get('categorymembers', []))
+        if name in OURS:
+            titles = [f'File:{title}' for title in OURS[name]]
+        else:
+            answer = self.ask(list='categorymembers', cmtitle=self.NAME + name, cmtype='file', cmlimit=500)
+            titles = sorted(m['title'] for m in answer.get('query', {}).get('categorymembers', []))
         random.Random(f'{date.today()} {name}').shuffle(titles)
         return {title: i for i, title in enumerate(titles)}
 
@@ -390,7 +409,7 @@ class Commons(Wikimedia):
     CHOSEN = 'incategory:"Featured pictures on Wikimedia Commons|Quality images"'
 
     def suits(self, ask):
-        return bool(ask.words) or 'fire' in ask.alive      # полка огня почти пустая
+        return bool(ask.words)
 
     def page(self, ask, n):
         words, deep = ask.turn(n)
@@ -627,7 +646,7 @@ class Gallery:
     def page(source, ask, n):
         try:
             found, more = source.page(ask, n)
-            return [f for f in found if f.fits() and (f.free or not ask.free)], more, None
+            return [f for f in found if f.fits() and (f.free or not ask.free) and (PAPER.search(ask.words) or not PAPER.search(f.title))], more, None
         except Silence as e:
             log.warning('%s молчит: %s', source.id, e)
             return [], False, e

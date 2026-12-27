@@ -205,6 +205,15 @@ class Search(Case):
             self.assertEqual([titles('', 'space'), set(titles('galaxy'))], [['NGC 1300'], {'NGC 1300', 'Map of the sky'}])      # карту даём, только когда искали словами
             self.assertEqual([{f.shape for f in gallery.Best().page(ask, 0)[0]} for ask in (Ask(topic='space'), Ask('galaxy'))], [{1}, {1.3}])      # туманности бывают и квадратные
 
+    def test_fire_is_picked_by_hand(self):
+        """Костры, свечи и лаву отбирал человек: сами полки свои, Викимедиа отвечает только за снимки. На листе они идут по очереди."""
+        net, ours = Net(), gallery.OURS
+        with mock.patch.object(gallery, 'fetch', net):
+            fire = [title.removeprefix('File:') for title in gallery.Best().titles(Ask(alive=('fire',)))]
+            self.assertEqual((sorted(fire), net.asked), (sorted(title for some in ours.values() for title in some), []))
+            self.assertEqual({name for title in fire[:3] for name, some in ours.items() if title in some}, set(ours))
+            self.assertEqual(len(gallery.Best().titles(Ask('candles'))), len(ours['candles']))
+
     def test_busy_search_is_asked_again(self):
         """Поиск Викимедиа занят через раз и говорит об этом внутри обычного ответа."""
         busy, tries = {'error': {'code': 'cirrussearch-too-busy-error', 'info': 'Search is currently too busy.'}}, []
