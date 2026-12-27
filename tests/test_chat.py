@@ -10,7 +10,7 @@ from unittest import mock
 
 from PIL import Image
 
-from animated_wall import making, prompts, scene, server, wall
+from animated_wall import making, prompts, scene, server, talk, wall
 from animated_wall.chats import CHATS, address, chosen, other
 from animated_wall.job import Stopped, Trouble
 from animated_wall.library import CHOICES, Library
@@ -70,6 +70,11 @@ class Address(unittest.TestCase):
 
 
 class Windows(unittest.TestCase):
+    def talk(self):
+        """Разговор без настоящего окна: что в нём видно, решает проверка."""
+        with mock.patch.object(talk, 'UiaWorker'):
+            return talk.Talk(CHATS['claude'], mock.Mock())
+
     def test_previous_window_closes_even_when_the_new_one_failed(self):
         """Новое окно чата не открылось, или человек остановил работу: прежнее не остаётся висеть, о нём программа уже не помнит."""
         maker = making.Maker(mock.Mock(choices=dict(CHOICES), **{'recent.return_value': []}), lambda: None)
@@ -78,6 +83,26 @@ class Windows(unittest.TestCase):
             with mock.patch.object(making, 'Talk', return_value=mock.Mock(**{'open.side_effect': why})), self.assertRaises(type(why)):
                 maker.begin(None)
             old.close.assert_called_once_with()
+
+    def test_address_that_is_not_there_yet(self):
+        """Прежний разговор открыли снова, а компьютер слабый, и адрес прочитался не сразу. Это не значит, что разговор удалили."""
+        url = 'https://claude.ai/chat/0a1b2c3d-1111'
+        for seen, new in (([url], False), (['', None, '', url + '?model=x'], False), (['', 'https://claude.ai/new'], True), ([''], True)):
+            chat, answers = self.talk(), iter(seen)
+            with (mock.patch.object(talk.browser, 'choose', return_value='edge'), mock.patch.object(talk.browser, 'open_chat', return_value=1),
+                  mock.patch.object(chat, 'ready', return_value=True), mock.patch.object(chat, 'look', lambda name: next(answers, seen[-1]))):
+                chat.open(mock.Mock(), url)
+            self.assertEqual((chat.new, chat.url), (new, '' if new else url), seen)
+
+    def test_sign_in_page_whose_address_is_late(self):
+        """Поле для почты уже видно, а адрес страницы ещё не прочитался. Просьбу в такое поле не вставляем."""
+        for seen, blind in ((['', '', '', 'https://claude.ai/login', 'https://claude.ai/new', 'https://claude.ai/new'], 9), (['', ''], -1)):      # второй: адреса так и нет
+            chat, urls = self.talk(), iter(seen)
+            chat.hwnd = 1
+            with (mock.patch.object(talk.desktop, 'window_alive', return_value=True), mock.patch.object(talk, 'BLIND', blind),
+                  mock.patch.object(chat, 'look', lambda name: ('ok', '') if name == 'has_input' else next(urls))):
+                self.assertTrue(chat.ready(mock.Mock()))
+            self.assertEqual(list(urls), [], seen)
 
 
 class Requests(unittest.TestCase):

@@ -22,6 +22,7 @@ AGAIN = ('covered', 'front', 'clip_changed', 'clip_busy', 'nofield', 'slow')    
 TRIES, PAUSE = 3, 2.5
 LOADING = 9                                            # секунд страница ещё может грузиться, дольше: человек не вошёл
 BUSY = 15                                              # сколько секунд ждём такой паузы
+BLIND = 5                                              # секунд ждём адрес страницы: поле бывает видно раньше, а это может быть вход
 HIDDEN = 1.5                                           # секунд ждём, не вернётся ли поле само
 LATE = 150                                             # секунд ждём картинку молча, потом говорим, что её можно перетащить
 SMALL = 40                                             # знаков в поле остаётся после отправки: подсказка сайта
@@ -108,8 +109,16 @@ class Talk:
             job.ask(tr('Окно чата не появилось. Попробовать ещё раз?'))
         self.new, self.url = True, ''
         if url and self.ready(job):
-            self.new = conversation(self.chat, self.look('page_url')) != url       # разговор могли удалить: тогда начинаем новый
+            self.new = conversation(self.chat, self.page(job)) != url              # разговор могли удалить: тогда начинаем новый
             self.url = '' if self.new else url
+
+    def page(self, job):
+        """Адрес страницы в окне. На слабом компьютере он читается не с первого раза: ждём, но не дольше пяти секунд."""
+        for _ in range(12):
+            if url := self.look('page_url'):
+                return url
+            job.sleep(0.4)
+        return ''
 
     def ready(self, job):
         """Дождаться страницы чата с полем ввода: она грузится или человек входит. False: окно закрыли."""
@@ -117,8 +126,9 @@ class Talk:
         while seen < 2:                                # два раза подряд: сайт при загрузке перерисовывает поле
             if not self.alive():
                 return False
-            found, ours = self.look('has_input'), is_page_of(self.chat, self.look('page_url'))
-            good, waited = bool(found) and found[0] == 'ok' and ours, time.monotonic() - since
+            found, url = self.look('has_input'), self.look('page_url')
+            ours, waited = is_page_of(self.chat, url), time.monotonic() - since
+            good = bool(found) and found[0] == 'ok' and ours and (bool(url) or waited > BLIND)
             seen = seen + 1 if good else 0
             if not good and self.inside and ours and waited > HIDDEN:
                 return True                            # поле было и пропало: его закрыло окошко сайта, вставка уберёт его сама
