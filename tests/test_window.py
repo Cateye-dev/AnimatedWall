@@ -2,6 +2,7 @@
 
 Настоящее окно открывается на невидимом рабочем столе (tests/hidden.py), на экране ничего не появляется.
 """
+import ctypes
 import json
 import random
 import shutil
@@ -218,6 +219,13 @@ class Shelf(Home):
         self.assertTrue(held and not shown)
         self.assertLess(time.monotonic() - start, 3)
         single.release(held)
+
+    def test_uninstaller_knows_that_the_program_is_open(self):
+        name = f"CheckForMutexes('{single.OPEN}')"
+        self.assertIn(name, (ROOT / 'tools' / 'installer.iss').read_text(encoding='utf-8'))
+        single.mark(None, self.home)
+        single.kernel32.CloseHandle(single.kernel32.CreateMutexW(None, False, single.OPEN))
+        self.assertEqual(ctypes.get_last_error(), 183)                                 # такой уже есть: окно открыто
 
     def test_second_window_does_not_empty_the_bin(self):
         """Прежнее окно так и не показалось, и открылось второе. «Вернуть» в первом после этого всё ещё работает."""

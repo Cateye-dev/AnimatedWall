@@ -10,6 +10,7 @@ from .winapi import kernel32, user32
 
 SIGN = 0x4157                                          # «AW»: по нему узнаём своё сообщение среди чужих
 MOST = 40000                                           # длиннее пути к файлу не бывает
+OPEN = 'AnimatedWall'                                  # по нему удаление видит, что программа ещё открыта (tools/installer.iss)
 
 
 class COPYDATASTRUCT(ctypes.Structure):
@@ -37,6 +38,7 @@ def release(handle):
 def mark(hwnd, home):
     """Пометить окно, чтобы второй запуск его нашёл: заголовок «Animated Wall» бывает и у папки в проводнике."""
     user32.SetPropW(hwnd, name(home), 1)
+    kernel32.CreateMutexW(None, False, 'Local\\' + OPEN)       # не закрываем: Windows сделает это сама вместе с программой
 
 
 def enter(home, file=None, seconds=10):

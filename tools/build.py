@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from animated_wall import __version__                                                  # noqa: E402
+from animated_wall import __version__, single                                                  # noqa: E402
 
 NAME = 'Animated Wall'
 BUILD, DIST = ROOT / 'build', ROOT / 'dist'
@@ -130,6 +130,10 @@ def installed(setup):
     if not all(p.exists() for p in left):
         raise SystemExit('После установки нет папки или ярлыка в меню «Пуск»')
     check(app / f'{NAME}.exe')
+    held = single.kernel32.CreateMutexW(None, False, single.OPEN)                      # как будто программа ещё открыта: удалять рано
+    if not subprocess.run([str(app / 'unins000.exe'), *quiet], timeout=300).returncode or not (app / f'{NAME}.exe').exists():
+        raise SystemExit('Программа открыта, а удаление этого не заметило')
+    single.kernel32.CloseHandle(held)
     subprocess.run([str(app / 'unins000.exe'), *quiet], check=True, timeout=300)
     end = time.monotonic() + 60                        # файлы стирает его копия, она заканчивает позже него самого
     while any(p.exists() for p in left) and time.monotonic() < end:

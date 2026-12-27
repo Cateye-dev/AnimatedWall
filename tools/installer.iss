@@ -40,6 +40,8 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 [CustomMessages]
 en.DeleteWalls=Delete the wallpapers you made in Animated Wall, too?%n%nThe ones already added to Lively and Wallpaper Engine will stay there.
 ru.DeleteWalls=Удалить и обои, которые ты сделал в Animated Wall?%n%nТе, что уже добавлены в Lively и Wallpaper Engine, там и останутся.
+en.StillOpen=Animated Wall is still open. Close it and press OK.
+ru.StillOpen=Animated Wall ещё открыта. Закрой её и нажми «ОК».
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -60,11 +62,20 @@ Name: "{autodesktop}\Animated Wall"; Filename: "{app}\Animated Wall.exe"; AppUse
 Filename: "{app}\Animated Wall.exe"; Description: "{cm:LaunchProgram,Animated Wall}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; то, что WebView2 хранил для окна, и журнал: без программы они не нужны
+; то, что WebView2 хранил для окна, вчерашние ответы собраний и журнал: без программы они не нужны
 Type: filesandordirs; Name: "{localappdata}\Animated Wall\window"
+Type: filesandordirs; Name: "{localappdata}\Animated Wall\find"
 Type: files; Name: "{localappdata}\Animated Wall\log.txt*"
 
 [Code]
+function InitializeUninstall(): Boolean;
+begin
+  // пока программа открыта, её файлы заняты, и половина осталась бы на диске. Имя то же, что в animated_wall/single.py
+  Result := True;
+  while Result and CheckForMutexes('AnimatedWall') do
+    Result := SuppressibleMsgBox(CustomMessage('StillOpen'), mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Home: String;
@@ -76,6 +87,7 @@ begin
       // только своё: если человек положил рядом что-то ещё, оно останется
       DelTree(Home + '\walls', True, True, True);
       DelTree(Home + '\draft', True, True, True);
+      DelTree(Home + '\trash', True, True, True);
       DeleteFile(Home + '\settings.json');
       RemoveDir(Home);
     end;
