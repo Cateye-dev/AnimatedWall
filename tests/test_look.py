@@ -46,7 +46,7 @@ class Wishes(unittest.TestCase):
     def test_simple_words_wait_for_the_wallpaper(self):
         """Скорость, музыка и сочность есть только у готовых обоев. А «быстрый кот» это о коте."""
         for text, later, more in (('Падают осенние листья, всё чуть медленнее', ['всё чуть медленнее'], False), ('without music', ['without music'], False),
-                                  ('быстрый кот', [], True), ('спокойное море', [], False)):
+                                  ('быстрый кот', [], True), ('спокойное море', [], False), ('больше цвета', ['больше цвета'], False), ('сад цветёт', [], True)):
             plan = wishes.grant(text, [SKY, SEA, LAMP], SPARES)
             self.assertEqual((plan.later, plan.more), (later, more), text)
 
