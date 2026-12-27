@@ -33,10 +33,17 @@ class Server:
 
     def __init__(self):
         self.seen = []
-        self.tcp = socket.create_server(('127.0.0.1', 0))
-        self.port = self.tcp.getsockname()[1]
-        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.udp.bind(('127.0.0.1', self.port))
+        for left in reversed(range(100)):              # номер нужен один и для TCP, и для UDP, а часть номеров Windows иногда держит для себя
+            self.tcp, self.udp = socket.create_server(('127.0.0.1', 0)), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.port = self.tcp.getsockname()[1]
+            try:
+                self.udp.bind(('127.0.0.1', self.port))
+                break
+            except OSError:
+                self.tcp.close()
+                self.udp.close()
+                if not left:
+                    raise
         threading.Thread(target=self.listen, daemon=True).start()
         threading.Thread(target=self.listen_udp, daemon=True).start()
 
