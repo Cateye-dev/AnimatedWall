@@ -16,12 +16,12 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.12', cache: pip }
-      - run: pip install -r requirements.txt
+      - run: pip install --require-hashes -r requirements.txt
       - name: Быстрые проверки
-        run: python -W ignore -m unittest tests.test_lang tests.test_wall tests.test_workshop tests.test_gallery tests.test_wishes.Words tests.test_wishes.Places tests.test_wishes.Picture tests.test_wishes.Ready tests.test_wishes.Planting tests.test_wishes.Deaf tests.test_window.Shelf tests.test_window.Served tests.test_window.Asked tests.test_chat.Address tests.test_chat.Windows tests.test_chat.OwnModel tests.test_chat.Requests tests.test_chat.Downloads -v
+        run: python -W ignore -m unittest tests.test_lang tests.test_wall tests.test_workshop tests.test_gallery tests.test_security tests.test_wishes.Words tests.test_wishes.Places tests.test_wishes.Picture tests.test_wishes.Ready tests.test_wishes.Planting tests.test_wishes.Deaf tests.test_window.Shelf tests.test_window.Served tests.test_window.Asked tests.test_chat.Address tests.test_chat.Windows tests.test_chat.OwnModel tests.test_chat.Requests tests.test_chat.Downloads -v
       - name: Обои в браузере
         run: python -W ignore -m unittest tests.test_export tests.test_live.Adapter tests.test_live.Cage tests.test_live.Profile tests.test_scene.Answer tests.test_scene.Page tests.test_scene.Masks tests.test_scene.Engine.test_stars_blink_whole_and_clouds_do_not tests.test_scene.Engine.test_clouds_float_the_same_after_a_month tests.test_look tests.test_people tests.test_wishes.Hearing -v
       - name: Экран как у людей, а не 1024×768
@@ -35,12 +35,12 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: '3.12', cache: pip }
-      - run: pip install -r requirements.txt pyinstaller==6.22.3
+      - run: pip install --require-hashes -r requirements.txt -r requirements-build.txt
       - run: python tools/build.py --check --install
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: AnimatedWall
           path: dist/*.exe
@@ -53,7 +53,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: AnimatedWall }
       - name: Черновик выпуска
         env:

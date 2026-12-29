@@ -47,6 +47,10 @@ class Pages:
                 m = WALL_FILE.fullmatch(path)
                 if m and m[3] in ('cover.jpg', 'aura.jpg'):            # снимки обоев показывает само окно
                     return KINDS['.jpg'], (self.library.open(m[1]).place(m[2]) / m[3]).read_bytes(), ''
+                if m and m[3] == 'background.jpg':                     # исходная картинка для сравнения «Оригинал»
+                    bg = self.library.open(m[1]).background
+                    if bg and bg.is_file():
+                        return KINDS['.jpg'], bg.read_bytes(), ''
             elif inside:
                 m = WALL_FILE.fullmatch(inside[1])
                 if m and m[3] == 'index.html':

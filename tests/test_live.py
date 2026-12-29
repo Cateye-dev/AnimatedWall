@@ -3,9 +3,11 @@ import ctypes
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -93,6 +95,25 @@ class Profile(unittest.TestCase):
                 self.assertFalse(again and key in args, 'ключ больше не помогает')
                 if not again and key not in args:
                     self.skipTest('этот браузер себя заново не открывает')
+
+    def test_busy_one_reads_later(self):
+        """Браузер занят и дочитывает большую модель не сразу, как на слабом компьютере. Следующая команда его ждёт."""
+        def busy():
+            sock = server.accept()[0]
+            with sock:
+                sock.recv(4096)
+                sock.sendall(b'HTTP/1.1 101 \r\n\r\n')
+                time.sleep(0.6)
+                while sock.recv(1 << 20):
+                    pass
+        server = socket.create_server(('127.0.0.1', 0))
+        self.addCleanup(server.close)
+        threading.Thread(target=busy, daemon=True).start()
+        ws = cdp.WebSocket(server.getsockname()[1], '/')
+        self.addCleanup(ws.close)
+        for _ in range(60):                            # столько в дороге не поместится
+            self.assertIsNone(ws.recv(0.001))
+            ws.send('x' * 200_000)
 
     def test_quiet_one_gives_way(self):
         """Пока человек листает готовые картинки, модель смотрит на них, только когда процессор никому не нужен."""

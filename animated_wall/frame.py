@@ -59,7 +59,7 @@ class Frame:
                 self.pair.moved()
             return out
         if msg == 0x004A:                              # WM_COPYDATA
-            path = single.given(lp)
+            path = single.given(lp, hwnd)
             if path:
                 self.given(path)
                 return 1

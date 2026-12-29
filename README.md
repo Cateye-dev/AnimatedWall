@@ -34,7 +34,7 @@ No API keys. No coding. No GPU required.
 
 <br>
 
-<img src="docs/pictures/demo-ui.gif" width="880" alt="Animated Wall live UI preview: tuning snow, water and stars in real time">
+<img src="docs/pictures/demo-ui.gif" width="880" alt="Animated Wall window live: more snow with one slider, then Lively and Calm in one click">
 
 <sub><i>Real-time tuning inside Animated Wall — live sliders, per-effect checkboxes, versions, and 1-click export.</i></sub>
 
@@ -48,6 +48,16 @@ No API keys. No coding. No GPU required.
 | 1. Create | 2. Tune live | 3. Export in one click |
 |---|---|---|
 | Drop your own image **offline**, browse **open galleries**, animate a **drawn character**, or describe any scene in **ChatGPT / Gemini / Claude / Ollama**. | Toggle every layer with a checkbox, move sliders, preview music reactivity & pause, or ask in plain words (*“falling petals”*, *“slower”*). | Send straight to **Wallpaper Engine**, **Lively Wallpaper**, or both — with **Steam Workshop** title, genre, cover & CC credits ready to go. |
+
+---
+
+## What's new in 1.2.2
+
+- **Livelier characters.** Eyes follow the cursor and blink cleanly, bangs stay put over them, and eyes drawn closed stay closed. Every visible part of the body has its own slider.
+- **Animals breathe too**, on a slider separate from the person next to them.
+- **Calm from the start.** Speed and strength are picked to suit the scene. **Calm / Natural / Lively** change the pace in one click, and **Original** shows the untouched picture while you hold it.
+- **The chat gets out of the way.** Its window closes once the answer is checked, and **Reopen chat** brings back the same conversation.
+- **Tighter security.** Code from a chat has fewer ways out, your requests no longer land in the Windows clipboard history or the cloud clipboard, and a saved Pixabay key is encrypted.
 
 ---
 
@@ -70,8 +80,8 @@ A picture does not become a heavy video loop. Animated Wall moves only what woul
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/pictures/demo-wishes.gif" width="100%" alt="v1.2 Offline Wishes demo: mountain river with morning fog, falling sakura petals and flock of birds"><br>
-      <b>New in 1.2 — Offline Wishes in Plain Words</b><br>
+      <img src="docs/pictures/demo-wishes.gif" width="100%" alt="Offline Wishes demo: mountain river with morning fog, falling sakura petals and flock of birds"><br>
+      <b>Offline Wishes in Plain Words</b><br>
       <sub>Type <i>“falling pink petals, a flock of birds, fog”</i> — understood offline on your device and occluded behind mountain peaks.</sub>
     </td>
     <td width="50%" valign="top">
@@ -104,6 +114,7 @@ Drop an illustration with a character and Animated Wall detects the face, eyes, 
 
 - **Breathing, blinking, and eye tracking** that follows your mouse cursor (even while adjusting sliders).
 - **Hair and clothes swaying** in the wind, with individual sliders for every movement.
+- **Animals** in the picture breathe as well, on their own slider.
 - Works best on a large front-facing portrait; in profile, the character breathes and hair/clothes sway; from behind or far away, they breathe gently.
 
 ### From words or a picture via your AI chat

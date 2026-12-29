@@ -120,6 +120,7 @@ SIGNATURES = {
         'GlobalLock': (W.LPVOID, [W.HANDLE]),
         'GlobalSize': (SIZE_T, [W.HANDLE]),
         'GlobalUnlock': (W.BOOL, [W.HANDLE]),
+        'LocalFree': (P, [P]),
         'OpenProcess': (W.HANDLE, [W.DWORD, W.BOOL, W.DWORD]),
         'QueryFullProcessImageNameW': (W.BOOL, [W.HANDLE, W.DWORD, W.LPWSTR, P]),
     },
@@ -140,9 +141,13 @@ SIGNATURES = {
         'SysFreeString': (None, [P]),
         'SysStringLen': (W.UINT, [P]),
     },
+    'crypt32': {
+        'CryptProtectData': (W.BOOL, [P, W.LPCWSTR, P, P, P, W.DWORD, P]),
+        'CryptUnprotectData': (W.BOOL, [P, P, P, P, P, W.DWORD, P]),
+    },
 }
 
-user32 = gdi32 = kernel32 = ntdll = shell32 = ole32 = oleaut32 = dwmapi = None
+user32 = gdi32 = kernel32 = ntdll = shell32 = ole32 = oleaut32 = dwmapi = crypt32 = None
 
 
 def _load(name):
@@ -159,8 +164,8 @@ def _load(name):
 
 
 if IS_WINDOWS:
-    user32, gdi32, kernel32, ntdll, shell32, ole32, oleaut32, dwmapi = (
-        _load(name) for name in ('user32', 'gdi32', 'kernel32', 'ntdll', 'shell32', 'ole32', 'oleaut32', 'dwmapi'))
+    user32, gdi32, kernel32, ntdll, shell32, ole32, oleaut32, dwmapi, crypt32 = (
+        _load(name) for name in ('user32', 'gdi32', 'kernel32', 'ntdll', 'shell32', 'ole32', 'oleaut32', 'dwmapi', 'crypt32'))
 
 
 class GUID(ctypes.Structure):

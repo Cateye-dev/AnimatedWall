@@ -21,7 +21,7 @@ COLOR = re.compile(r'#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})', re.I)
 # Запрет на сеть. Скрипты и стили только из самого файла, картинки только из папки обоев. file: нужен Wallpaper
 # Engine: она открывает страницу как файл с диска.
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-       "img-src 'self' file: data: blob:; media-src data: blob:; font-src data:; worker-src blob:; "
+       "img-src 'self' file: data: blob:; media-src data: blob:; font-src data:; worker-src 'none'; "
        "connect-src 'none'; base-uri 'none'; form-action 'none'")
 HEAD_LINES = f'<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
 

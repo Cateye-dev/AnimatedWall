@@ -75,6 +75,7 @@ def begin(h, brain, chat='chatgpt', **choices):
     (home / 'Загрузки').mkdir(exist_ok=True)
     site, person = Site(brain), Person(home / 'chat', home / 'Загрузки')
     chats.CHATS.update({name: site.chat(name) for name in list(chats.CHATS)})
+    choices.setdefault('auto_close_chat', False)
     h.program.library.choose(chat=chat, **choices)
     person.front = h.window.frame.hwnd
     h.told = []
@@ -207,6 +208,39 @@ def repair(h):
         person.copy(i)
     out['gave_up'] = done(h)
     return out | {'windows': len(browser.app_windows(browser.BROWSERS['edge'])), 'walls': len(h.program.library.recent())}
+
+
+@told
+def back_to_chat(h):
+    """Чат закрывается сам после ответа, как у нового человека. Его возвращают кнопкой и просят правку. Тем временем вверху выбрали другой чат."""
+    job.LiveCheck = Quick
+    site, person = begin(h, lambda text, picture: [code(text)], auto_close_chat=True)
+
+    def now():
+        return [len(browser.app_windows(browser.BROWSERS['edge'])), *h.js('return [$("reopen-chat").checkVisibility(), $("chat-dock").checkVisibility(), menu.name()]')]
+    write(h, 'what', WISH, 'next')
+    person.copy()
+    done(h)
+    h.wait('$("reopen-chat").checkVisibility()', 10)
+    out = {'closed': now()}
+    h.js('$("wish").value = "Крупнее"')
+    h.js('ask("choose", "chat", "gemini").then(chats => { menu.take(chats); window.other = true; })')
+    h.wait('window.other', 5)
+    h.js('$("reopen-chat").click()')
+    h.wait('document.body.classList.contains("work")', 5)
+    sheet = seen(h)
+    out['opening'] = [[text for _, text in sheet['steps']], sheet['next'], sheet['hint']]
+    person.new_window()
+    sheet = done(h)
+    out |= {'back': now(), 'hint': sheet['hint'], 'wish': sheet['wish']}
+    window = h.program.maker.talk.hwnd
+    h.js('$("send").click()')
+    h.wait('$("hint").textContent.includes("Копировать")', 25)
+    out['same_window'] = h.program.maker.talk.hwnd == window
+    person.copy()                                      # окно новое: ответы в нём считаются заново
+    done(h)
+    h.wait('$("reopen-chat").checkVisibility()', 10)
+    return out | {'asked': len(site.asked), 'talks': len(site.talks), 'versions': len(h.program.saved.versions), 'end': now()}
 
 
 @told
@@ -715,6 +749,7 @@ def offline(h):
     def ask(text):
         h.js(f'$("wish").value = {json.dumps(text)}; now.old = true; $("send").click()')
         time.sleep(0.8)
+        h.wait('!$("hint").textContent.startsWith("Думаю") && !on("work")', 20)          # компьютер занят: слова разбираются дольше
         return look()
     out['unknown'] = ask('пусть кот бежит')
     out['nowhere'] = ask('добавь звёзды')

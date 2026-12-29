@@ -58,7 +58,7 @@ def address(text):
     except ValueError:
         return ''
     local = host in LOCAL
-    if not good or len(text) > 500 or any(c.isspace() or c in '"<>' for c in text) or parts.username is not None:
+    if not good or len(text) > 500 or any(ord(c) < 32 or ord(c) == 127 or c.isspace() or c in '"<>' for c in text) or parts.username is not None:
         return ''
     if not (local and parts.scheme in ('http', 'https') or parts.scheme == 'https' and '.' in host.strip('.')):
         return ''
@@ -68,21 +68,25 @@ def address(text):
 def other(url):
     """Чат по адресу, который вписал человек. Правил этого сайта мы не знаем, поэтому Enter нажимает он сам, а картинок
     от чата не ждём. Адрес знакомого чата: берём сам этот чат."""
-    parts = urlsplit(url)
+    clean = address(str(url or ''))
+    if not clean:
+        return CHATS['chatgpt']
+    parts = urlsplit(clean)
     host = parts.hostname
     if host in LOCAL and parts.path == MODEL and parts.fragment:         # такой адрес составляет server.recognize
-        return Chat(OTHER, tr('Своя модель'), url, '', host, send=True, draws=False, model=True)
+        return Chat(OTHER, tr('Своя модель'), clean, '', host, send=True, draws=False, model=True)
     name = host.removeprefix('www.')
     known = CHATS.get(OLD.get(host)) or next((c for c in CHATS.values() if c.host == name), None)
     word = site(name).split('.')[0]                                      # chat.site.ai: в заголовке, скорее всего, будет site
-    return known or Chat(OTHER, name, url, word, host, send=False, draws=False)
+    return known or Chat(OTHER, name, clean, word, host, send=False, draws=False)
 
 
 def chosen(choices):
     """Чат, который человек выбрал. choices: library.Library.choices."""
-    if choices['chat'] == OTHER and choices['other']:
-        return other(choices['other'])
-    return CHATS.get(choices['chat']) or CHATS['chatgpt']
+    url = address(choices.get('other', '')) if choices.get('chat') == OTHER else ''
+    if url:
+        return other(url)
+    return CHATS.get(choices.get('chat')) or CHATS['chatgpt']
 
 
 def sends(chat, allowed=()):

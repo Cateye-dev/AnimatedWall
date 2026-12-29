@@ -23,7 +23,7 @@
   function harmless(name) { name = text(name); return call(NAME.exec, NAME, name) ? name + '-' : name; }
 
   function lock() {
-    ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'open', 'documentPictureInPicture', 'XSLTProcessor', 'Notification', 'PaymentRequest',
+    ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'Worker', 'SharedWorker', 'open', 'documentPictureInPicture', 'XSLTProcessor', 'Notification', 'PaymentRequest',
       'PresentationRequest', 'showOpenFilePicker', 'showSaveFilePicker', 'showDirectoryPicker'].forEach(function (name) { delete window[name]; });
     ['alert', 'confirm', 'prompt', 'print', 'close'].forEach(function (name) { window[name] = function () {}; });
     // Буфер обмена, микрофон, камера, устройства. Остаётся только то, что рассказывает о самом браузере
@@ -47,13 +47,21 @@
     trustedTypes.createPolicy('default', {
       createHTML: function (html) { return tame(html); },
       createScript: function (code, type, where) { return where === 'Location href' ? null : code; },
-      createScriptURL: function (url) { return url; }
+      createScriptURL: function () { return null; }
     });
     door = trustedTypes.createPolicy('wall', { createHTML: function (html) { return html; } });
-    // Уйти на другую страницу. В рамке этого события нет, там переход запрещает страница снаружи
+    // Уйти на другую страницу через Navigation API: глушим и методы, и событие
+    if (typeof Navigation !== 'undefined' && Navigation.prototype) {
+      ['navigate', 'reload', 'traverseTo', 'back', 'forward'].forEach(function (name) {
+        try { Navigation.prototype[name] = function () { return { committed: Promise.resolve(), finished: Promise.resolve() }; }; } catch (e) {}
+      });
+    }
     navigation.addEventListener('navigate', function (e) { call(prevent, e); }, true);
   }
   try { lock(); } catch (e) { window.stop(); throw e; }      // замок не встал: чужому коду лучше не начинаться
 
-  return function (html) { call(open, document); call(write, document, door.createHTML(html)); call(close, document); };      // только для нас: записать сюда сами обои
+  return function (html) {
+    call(open, document); call(write, document, door.createHTML(html)); call(close, document);
+    try { navigation.addEventListener('navigate', function (e) { call(prevent, e); }, true); } catch (e) {}
+  };      // только для нас: записать сюда сами обои
 })();

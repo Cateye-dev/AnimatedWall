@@ -14,11 +14,11 @@ MODEL = HERE / 'model'                                 # откуда что в�
 KINDS = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream'}
 WAIT = 300                                             # секунд: здесь две-три, на старом ноутбуке намного дольше
 PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/grid.js"></script><script src="/people.js"></script><script src="/look.js"></script>
-<script>var urls = { scene: '/model.onnx', parts: '/parts.onnx', points: '/points.onnx' }, i = new Image();
+<script>var urls = { scene: '/model.onnx', parts: '/parts.onnx', points: '/points.onnx', face: '/face.onnx', iris: '/iris.onnx', pose: '/pose.onnx', animal: '/animal.onnx' }, i = new Image();
 i.onload = function () { %s.then(function (r) { window.done = { found: r }; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = '/background.jpg';</script>'''
 
 
-PEOPLE = ('people.js', 'parts.onnx', 'points.onnx')
+PEOPLE = ('people.js', 'parts.onnx', 'points.onnx', 'face.onnx', 'iris.onnx', 'pose.onnx', 'animal.onnx')
 
 
 def files(*skip):

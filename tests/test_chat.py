@@ -10,7 +10,7 @@ from unittest import mock
 
 from PIL import Image
 
-from animated_wall import making, paste, prompts, scene, server, talk, wall
+from animated_wall import job, making, paste, prompts, scene, server, talk, wall
 from animated_wall.chats import CHATS, address, chosen, other
 from animated_wall.job import Stopped, Trouble
 from animated_wall.library import CHOICES, Library
@@ -85,6 +85,42 @@ class Windows(unittest.TestCase):
                 maker.begin(None)
             old.close.assert_called_once_with()
 
+    def test_auto_close_chat_after_check(self):
+        """После успешной проверки чат закрывается, если включено автозакрытие и не нажато «Не закрывать»."""
+        lib = mock.Mock(choices=dict(CHOICES), **{'recent.return_value': []})
+        maker = making.Maker(lib, lambda: None)
+        # По умолчанию auto_close_chat=True: закрываем окно и сбрасываем ссылку
+        t1 = maker.talk = mock.Mock(chat=CHATS['chatgpt'])
+        maker.finish_chat()
+        t1.close.assert_called_once_with()
+        self.assertIsNone(maker.talk)
+        # Если человек нажал «Не закрывать чат», окно остаётся
+        t2 = maker.talk = mock.Mock(chat=CHATS['chatgpt'])
+        maker.keep_chat = True
+        maker.finish_chat()
+        t2.close.assert_not_called()
+        self.assertIs(maker.talk, t2)
+        # Если настройка выключена, окно остаётся
+        lib.choices['auto_close_chat'] = False
+        maker.keep_chat = False
+        maker.finish_chat()
+        t2.close.assert_not_called()
+        # Но ручная кнопка «Закрыть чат» закрывает принудительно
+        maker.close_chat()
+        t2.close.assert_called_once_with(force=True)
+        self.assertIsNone(maker.talk)
+
+    def test_reopened_chat_goes_on_about_the_same_wallpaper(self):
+        """«Вернуть чат»: прежний разговор открывается без новой просьбы, и следующая правка идёт в него же."""
+        url, told, seen = 'https://claude.ai/chat/0a1b2c3d-1111', [], {'has_input': ('ok', '')}
+        seen['page_url'] = url
+        maker = making.Maker(mock.Mock(choices=CHOICES | {'chat': 'claude'}, **{'recent.return_value': []}), mock.Mock())
+        with (mock.patch.object(talk, 'UiaWorker'), mock.patch.object(talk.browser, 'choose', return_value='edge'), mock.patch.object(talk.browser, 'open_chat', return_value=1) as opened,
+              mock.patch.object(talk.Talk, 'look', lambda self, name, seconds=8: seen[name]), mock.patch.object(talk.desktop, 'window_alive', return_value=True)):
+            kept = maker.reopen(job.Job(lambda news: told.append((news['steps'], news['hint']))), mock.Mock(id='ozero'), url)
+            self.assertIs(maker.same('ozero'), maker.talk)
+        self.assertEqual((kept, told, maker.talk.new, opened.call_args.args[3]), ({}, [(['chat'], 'open')], False, url))
+
     def test_address_that_is_not_there_yet(self):
         """Прежний разговор открыли снова, а компьютер слабый, и адрес прочитался не сразу. Это не значит, что разговор удалили."""
         url = 'https://claude.ai/chat/0a1b2c3d-1111'
@@ -92,15 +128,16 @@ class Windows(unittest.TestCase):
             chat, answers = self.talk(), iter(seen)
             with (mock.patch.object(talk.browser, 'choose', return_value='edge'), mock.patch.object(talk.browser, 'open_chat', return_value=1),
                   mock.patch.object(chat, 'ready', return_value=True), mock.patch.object(chat, 'look', lambda name: next(answers, seen[-1]))):
-                chat.open(mock.Mock(), url)
+                chat.open(mock.Mock(steps=()), url)
             self.assertEqual((chat.new, chat.url), (new, '' if new else url), seen)
 
     def test_sign_in_page_whose_address_is_late(self):
         """Поле для почты уже видно, а адрес страницы ещё не прочитался. Просьбу в такое поле не вставляем."""
-        for seen, blind in ((['', '', '', 'https://claude.ai/login', 'https://claude.ai/new', 'https://claude.ai/new'], 9), (['', ''], -1)):      # второй: адреса так и нет
+        for seen, blind in ((['', '', '', 'https://claude.ai/login', 'https://claude.ai/new', 'https://claude.ai/new'], 9), (['', ''], -1)):      # второй: адреса так и нет, но заголовок наш
             chat, urls = self.talk(), iter(seen)
             chat.hwnd = 1
-            with (mock.patch.object(talk.desktop, 'window_alive', return_value=True), mock.patch.object(talk, 'BLIND', blind),
+            with (mock.patch.object(talk.desktop, 'window_alive', return_value=True),
+                  mock.patch.object(talk.desktop, 'window_title', return_value='Claude'), mock.patch.object(talk, 'BLIND', blind),
                   mock.patch.object(chat, 'look', lambda name: ('ok', '') if name == 'has_input' else next(urls))):
                 self.assertTrue(chat.ready(mock.Mock()))
             self.assertEqual(list(urls), [], seen)
@@ -252,7 +289,7 @@ class Clipboard(unittest.TestCase):
         if out == 'заблокирован':
             self.skipTest('на экране блокировка: Windows не даёт буфер обмена никому')
         for name, about in out.items():
-            self.assertEqual(about['ours'][0], 'просьба', name)
+            self.assertEqual(about['ours'], ['просьба', True, True, True], name)
         self.assertEqual(out['password']['back'], ['пароль', True, True, True])                    # не попадёт ни в историю Win+V, ни в облако
         self.assertEqual(out['usual']['back'], ['моё', False, False, False])
         self.assertEqual((out['busy']['back'][0], out['busy']['lost']), ('моё', False), out)         # другая программа держала буфер полторы секунды
@@ -303,6 +340,15 @@ class Together(Play):
         self.assertEqual((short, whole[2]), ([False, False], True))                    # код целиком нужен, только когда разговора больше нет
         self.assertEqual(out['keys'], ['ctrl+v', 'enter'] * 4)
         self.assertEqual(Library(self.home).choices['window'], [])                     # меньше окно стало из-за чата: это не выбор человека
+
+    def test_closed_chat_comes_back(self):
+        """Чат закрылся сам после ответа. «Вернуть чат» открывает тот же разговор, и правка идёт в то же окно."""
+        out = self.play('back_to_chat')
+        self.assertEqual(out['closed'], [0, True, False, 'ChatGPT'])                   # окон чата нет, кнопка на месте
+        self.assertEqual((out['opening'][0], out['opening'][2]), (['Открываю чат'], 'Открываю чат справа.'))
+        self.assertEqual((out['back'], out['hint'], out['wish']), ([1, False, True, 'ChatGPT'], READY, 'Крупнее'))      # недописанная просьба не пропала
+        self.assertEqual((out['same_window'], out['asked'], out['talks'], out['versions']), (True, 2, 1, 2))
+        self.assertEqual(out['end'], [0, True, False, 'ChatGPT'])                      # и снова закрылся сам
 
     def test_both_windows_are_one(self):
         """Окна программы и чата: одна высота, общий стык, двигаются, сворачиваются и разворачиваются вместе."""
@@ -433,16 +479,17 @@ class Together(Play):
         self.assertIn('/draft/own/1.jpg', working['cover'])                            # картинку видно за шагами
         self.assertEqual((made['body'], made['hint'], made['wish']),
                          ('tune', 'Ожило вот что: звёзды, луна, море, снег. Остальное умеет только чат: выбери его вверху и нажми «Отправить».', 'Пусть идёт снег, а кот спит'))
-        self.assertEqual((out['rows'], out['chat_opened']), ([[name, True, '100%'] for name in ('Звёзды', 'Луна', 'Море', 'Снег')], 0))
+        calm = [['Луна', True, '25%'], ['Море', True, '30%'], *[[name, True, '25%'] for name in ('Снег', 'Туман', 'Дымка')]]         # ночь: всё начинается спокойно
+        self.assertEqual((out['rows'], out['chat_opened']), ([['Звёзды', True, '40%'], *calm[:3]], 0))
         new, size, shown = out['snapped']
         self.assertEqual((new, shown), (True, True))
         self.assertLessEqual(max(abs(size[0] - 960), abs(size[1] - 540)), 2, size)      # просмотр бывает на точку шире или уже
         self.assertLess(out['shown'][1], 0.85 * out['shown'][0])                       # показываем море: остальное темнеет
         self.assertEqual((out['off'][0], out['off'][1].get('fx2')), (['Луна', False, '0%'], 0))
-        self.assertEqual((out['on'][0], out['on'][1].get('fx2', 1)), (['Луна', True, '100%'], 1))
+        self.assertEqual((out['on'][0], out['on'][1].get('fx2', 0.25)), (['Луна', True, '25%'], 0.25))
         rows, spares, versions, wish = out['added']
         self.assertEqual((out['spares'][:3], out['spares'][-1]), (['Дождь', 'Туман', 'Светлячки'], 'Звездопад'))
-        self.assertEqual((rows, spares, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман')]], [s for s in out['spares'] if s != 'Туман'], 1))
+        self.assertEqual((rows, spares, versions), ([['Звёзды', False, '0%'], *calm[:4]], [s for s in out['spares'] if s != 'Туман'], 1))
         self.assertEqual(wish, 'Пусть идёт снег, а кот спит')                          # добавила туман, а непрошенное слово не стёрла
         self.assertEqual((out['sent'], out['library']), ([True, False, 0], ['preview.jpg', True]))          # картинка в обеих программах нынешняя
         self.assertEqual(out['edited']['hint'], READY)
@@ -451,8 +498,7 @@ class Together(Play):
         self.assertTrue(out['outline'][1], out['outline'])                             # а обводка в обоях осталась прежней, точной
         self.assertGreater(out['outline'][0][0], 24)
         rows, looked, versions = out['chat_rows']
-        self.assertEqual((rows, looked, versions), ([['Звёзды', False, '0%'], *[[name, True, '100%'] for name in ('Луна', 'Море', 'Снег', 'Туман', 'Дымка')]], False, 2))
-
+        self.assertEqual((rows, looked, versions), ([['Звёзды', False, '0%'], *calm], False, 2))
 
     def test_offline(self):
         """Без чата: простые слова, удалить и вернуть."""
@@ -463,14 +509,14 @@ class Together(Play):
         self.assertEqual((gone['body'], gone['hint'], gone['undo']), ('start', 'Убрала картинку.', True))
         self.assertEqual((back['body'], back['undo']), ('start draft', False))
         made = out['made']
-        self.assertEqual((made['chat'], made['versions'], made['wipe'], made['rows']['Скорость']), ('Без интернета', [[1, '', True]], False, 0.7))
+        self.assertEqual((made['chat'], made['versions'], made['wipe'], made['rows']['Скорость']), ('Без интернета', [[1, '', True]], False, 0.35))
         self.assertEqual((out['unknown']['versions'], out['unknown']['wish']), (made['versions'], 'пусть кот бежит'))             # не поняла: ничего не трогаем
         self.assertIn('Такого сама не умею', out['unknown']['hint'])
         self.assertIn('Для «добавь звёзды» на этой картинке нет места', out['nowhere']['hint'])
         self.assertEqual(out['nowhere']['versions'], made['versions'])
         slow, fog = out['slower'], out['fog']
-        self.assertEqual((slow['rows']['Скорость'], slow['rows']['Снег'], slow['wish'], slow['hint']), (0.5, 0.7, '', 'Готово. Прежняя версия осталась рядом.'))
-        self.assertEqual((fog['rows']['Туман'], fog['rows']['Снег'], fog['hint']), (1, 0.7, 'Сделала, что поняла. Остальное умеет только чат: выбери его вверху.'))
+        self.assertEqual((slow['rows']['Скорость'], slow['rows']['Снег'], slow['wish'], slow['hint']), (0.25, 0.25, '', 'Готово. Прежняя версия осталась рядом.'))
+        self.assertEqual((fog['rows']['Туман'], fog['rows']['Снег'], fog['hint']), (0.3, 0.25, 'Сделала, что поняла. Остальное умеет только чат: выбери его вверху.'))
         all_three = [[1, '', False], [2, 'медленнее, снега поменьше', False], [3, 'добавь туман, пусть кот бежит', True]]
         self.assertEqual(fog['versions'], all_three)
         self.assertEqual((out['one_less']['versions'], out['one_less']['hint']), ([[1, '', False], [2, 'медленнее, снега поменьше', True]], 'Удалила версию 3.'))

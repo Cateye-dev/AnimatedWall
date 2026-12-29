@@ -328,13 +328,85 @@ def fit(browser, effects, background, who=None):
     return better, found['masks']
 
 
+PHYS_SLIDERS = (('chest', 'Грудь'), ('arms', 'Руки'), ('hips', 'Бёдра'), ('legs', 'Ноги'))
+# Умные стартовые значения по категориям сцены (портрет / полный рост / пейзаж / ночь):
+# спокойные по умолчанию, при этом пейзажи и ночной уют сразу получают свой оптимальный ритм.
+DEFAULT_SPEED = 0.35
+DEFAULT_FX = {'breath': 0.20, 'gaze': 0.70, 'blink': 0.50, 'sway': 0.20, 'lightning': 1.0}
+DEFAULT_PHYS = {'chest': 0.25, 'arms': 0.20, 'hips': 0.20, 'legs': 0.15}
+
+
+def body_parts(effects):
+    """Какие части тела реально видны у людей/животных в сцене — для вывода только нужных ползунков физики."""
+    seen = {k: False for k, _ in PHYS_SLIDERS}
+    for e in effects:
+        if e.get('type') != 'breath':
+            continue
+        for h in e.get('people') or ():
+            parts = h.get('parts')
+            if isinstance(parts, dict):
+                for k in seen:
+                    if k == 'hips' and h.get('animal'):
+                        continue
+                    if parts.get(k):
+                        seen[k] = True
+            else:
+                seen['chest'] = True
+                if h.get('pose'):
+                    seen['arms'] = True
+    return seen
+
+
+def scene_profile(effects):
+    """Авто-категория картинки: подбирает уместные стартовые скорость и силы (портрет / животное / пейзаж / ночь)."""
+    types = {e.get('type') for e in effects}
+    kinds = {e.get('kind') for e in effects if e.get('kind')}
+    people = [h for e in effects if e.get('type') == 'breath' for h in (e.get('people') or ())]
+    has_animal = any(h.get('animal') for h in people)
+    has_landscape = bool(types & {'water', 'clouds', 'rain', 'snow', 'aurora', 'fog', 'rays'} or kinds & {'foliage', 'boat', 'fabric'})
+    has_night = bool(types & {'stars', 'twinkle', 'fire', 'lightning'} or kinds & {'candle', 'lamp', 'moon', 'sign'})
+    fx = dict(DEFAULT_FX)
+    phys = dict(DEFAULT_PHYS)
+    speed = DEFAULT_SPEED
+    if has_animal:
+        phys['legs'] = 0.20
+    if not people and has_landscape and not has_night:
+        speed = 0.50
+        fx.update(water=0.35, clouds=0.35, sway=0.30, rain=0.35, snow=0.35, fog=0.30, rays=0.30, aurora=0.30)
+    elif not people and has_night:
+        speed = 0.35
+        fx.update(fire=0.35, light=0.25, smoke=0.30, stars=0.40, twinkle=0.35, glow=0.30, water=0.30, clouds=0.30)
+    elif has_landscape:
+        fx.update(water=0.30, clouds=0.30, rain=0.30, snow=0.30)
+    return speed, fx, phys
+
+
+def default_value(e, fx=None):
+    """Мягкое стартовое значение эффекта (0 если выключен по умолчанию)."""
+    if e.get('off'):
+        return 0
+    table = fx or DEFAULT_FX
+    if e.get('type') == 'sway' and e.get('kind') in ('foliage', 'boat', 'fabric') and 'sway' in table:
+        return max(table['sway'], 0.25)
+    return table.get(e.get('type'), 0.25)
+
+
 def page(title, effects, masks, picture='background.jpg', about=''):
     """Готовый HTML-файл обоев. effects и masks: то, что вернула bake(). about: что на обоях, словами чата."""
-    props = {'speed': {'type': 'slider', 'text': tr('Скорость'), 'value': 1, 'min': 0.1, 'max': 3, 'step': 0.1}}
+    speed, fx_def, phys_def = scene_profile(effects)
+    props = {'speed': {'type': 'slider', 'text': tr('Скорость'), 'value': speed, 'min': 0.1, 'max': 3, 'step': 0.05}}
+    parts = body_parts(effects)
+    added_parts = False
     for i, e in enumerate(effects, 1):
-        props[f'fx{i}'] = {'type': 'slider', 'text': e['name'], 'value': 0 if e.get('off') else 1, 'min': 0, 'max': 2, 'step': 0.05}
+        props[f'fx{i}'] = {'type': 'slider', 'text': e['name'], 'value': default_value(e, fx_def), 'min': 0, 'max': 2, 'step': 0.05}
+        if e.get('type') == 'breath' and not added_parts:
+            added_parts = True
+            for key, label in PHYS_SLIDERS:
+                if parts[key]:
+                    val = 0 if e.get('off') else phys_def[key]
+                    props[key] = {'type': 'slider', 'text': tr(label), 'value': val, 'min': 0, 'max': 2, 'step': 0.05}
     props['juice'] = {'type': 'slider', 'text': tr('Сочность'), 'value': 0.55, 'min': 0, 'max': 1, 'step': 0.05}
-    props['music'] = {'type': 'checkbox', 'text': tr('Под музыку'), 'value': True}
+    props['music'] = {'type': 'checkbox', 'text': tr('Под музыку'), 'value': False}
     hidden = ('name', 'area', 'except', 'off')           # обводка дальше не нужна, вместо неё маски
     scene = {'effects': [{k: v for k, v in e.items() if k not in hidden} for e in effects], 'masks': masks}
     return f'''<!doctype html>

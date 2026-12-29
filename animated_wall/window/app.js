@@ -157,14 +157,34 @@ function wide(on) {
   ask('fullscreen', on);
 }
 
+let origOn = false;
+function showZoneTag(text) {
+  $('zone-tag').textContent = text;
+  $('zone-tag').hidden = !text;
+}
+function setOrig(showOrig) {
+  const can = !!showOrig && !!now.wall && !!now.wall.background && !on('work');
+  if (origOn === can) { return; }
+  origOn = can;
+  $('orig-img').hidden = !can;
+  $('orig').setAttribute('aria-pressed', can);
+  showZoneTag(can ? words.orig : '');
+}
+$('orig').onpointerdown = e => { if (e.button === 0) { setOrig(true); } };
+addEventListener('pointerup', () => setOrig(false));
+addEventListener('pointercancel', () => setOrig(false));
+$('orig').onpointerleave = () => setOrig(false);
+$('orig').onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setOrig(true); } };
+$('orig').onkeyup = e => { if (e.key === ' ' || e.key === 'Enter') { setOrig(false); } };
+
 /* --- настройки --- */
 
-// Место на картинке: небо, вода, лампа. Его выключают одним нажатием, а под мышкой на подписи оно подсвечивается
+// Место на картинке: небо, вода, лампа. Его выключают одним нажатием, а под мышкой вся карточка слоя подсвечивает область на просмотре
 function spot(s, row, label, show) {
   const box = make('input', { type: 'checkbox', id: 'spot-' + s.name });
   label.htmlFor = box.id;
-  label.onpointerenter = () => preview.send('show', s.place);
-  label.onpointerleave = () => preview.send('show', -1);
+  row.onpointerenter = () => { preview.send('show', s.place); if (!origOn) { showZoneTag(words.zoneTag + s.text); } };
+  row.onpointerleave = () => { preview.send('show', -1); if (!origOn) { showZoneTag(''); } };
   if (!s.sure) { label.append(make('small', { textContent: words.unsure })); }
   row.classList.add('spot');
   row.prepend(box);
@@ -178,6 +198,51 @@ function spot(s, row, label, show) {
 const say = (s, value) => s.percent ? +(value * 100).toFixed(1) + '%' : String(+value.toFixed(4)).replace('.', words.comma).replace('-', '\u2212');
 const number = text => /\d/.test(text) ? Number(text.replace(/[\s%\u00a0]/g, '').replace(',', '.').replace('\u2212', '-')) : NaN;
 
+// Пресеты темпа: масштабируют от умной базы категории (s.base), не включают вручную снятые галочки и не трогают сочность/музыку
+const PRESET_ROLES = new Set(['speed', 'fx', 'gaze', 'blink', 'lightning', 'chest', 'arms', 'hips', 'legs']);
+function presetTarget(s, mode) {
+  if (s.type !== 'slider' || !PRESET_ROLES.has(s.role)) { return null; }
+  const b = s.base > 0 ? s.base : (s.role === 'speed' ? 0.35 : 0.25);
+  let v = b;
+  if (mode === 'calm') {
+    v = s.role === 'speed' ? Math.max(0.20, Math.min(0.35, b * 0.68))
+      : s.role === 'gaze' ? b * 0.72
+      : s.role === 'blink' ? b * 0.70
+      : s.role === 'lightning' ? 0.65
+      : b * 0.65;
+  } else if (mode === 'lively') {
+    v = s.role === 'speed' ? Math.min(1.2, Math.max(0.75, b * 1.9))
+      : s.role === 'gaze' ? Math.min(1.15, Math.max(0.95, b * 1.35))
+      : s.role === 'blink' ? Math.min(1.0, Math.max(0.75, b * 1.5))
+      : s.role === 'lightning' ? 1.25
+      : Math.min(1.1, Math.max(0.50, b * 2.2));
+  }
+  const step = s.step || 0.05;
+  return +Math.min(s.max, Math.max(s.min, Math.round(v / step) * step)).toFixed(6);
+}
+function syncPresets() {
+  const bar = $('presets');
+  if (!bar || bar.hidden || !now.wall) { return; }
+  const active = now.wall.settings.filter(s => s.type === 'slider' && PRESET_ROLES.has(s.role) && (s.role === 'speed' || s.now > 0));
+  for (const btn of bar.querySelectorAll('button[data-preset]')) {
+    const mode = btn.dataset.preset;
+    const match = active.length > 0 && active.every(s => Math.abs(s.now - presetTarget(s, mode)) <= (s.step || 0.05) * 0.55);
+    btn.setAttribute('aria-pressed', match);
+  }
+}
+$('presets').onclick = e => {
+  const btn = e.target.closest('button[data-preset]');
+  if (!btn || !now.wall) { return; }
+  const mode = btn.dataset.preset;
+  for (const s of now.wall.settings) {
+    if (s.type !== 'slider' || !PRESET_ROLES.has(s.role)) { continue; }
+    if (s.role !== 'speed' && s.now <= 0) { continue; }
+    const v = presetTarget(s, mode);
+    if (v !== null && s.apply) { s.apply(v); }
+  }
+  syncPresets();
+};
+
 function knob(s) {
   const id = 'knob-' + s.name;
   let timer = 0;
@@ -185,6 +250,7 @@ function knob(s) {
   const change = (value, wait) => {
     s.now = value;
     preview.change(s.name, value);
+    syncPresets();
     clearTimeout(timer);
     timer = setTimeout(() => ask('put', s.name, value), wait);
   };
@@ -193,6 +259,7 @@ function knob(s) {
   if (s.type === 'checkbox') {
     const box = make('input', { type: 'checkbox', id, checked: s.now });
     box.onchange = () => change(box.checked, 0);
+    s.apply = value => { box.checked = !!value; change(!!value, 0); };
     return make('div', { className: 'knob' }, label, box);
   }
 
@@ -215,6 +282,7 @@ function knob(s) {
   if (s.place >= 0) {
     lit = spot(s, row, label, value => { show(value); field.value = write(value); change(value, 0); hint(words.hintReady); });
   }
+  s.apply = value => { show(value); field.value = write(value); field.classList.remove('wrong'); change(value, 0); };
   show(s.now);
 
   other.oninput = () => {
@@ -246,10 +314,18 @@ function knob(s) {
   return row;
 }
 
-function spares(wall) {                                // под просмотром: что ещё можно добавить
+$('reset').onclick = () => {
+  if (!now.wall) { return; }
+  for (const s of now.wall.settings) {
+    if (s.apply) { s.apply(s.base); }
+  }
+  syncPresets();
+};
+
+function spares(wall) {                                // в правой колонке: что ещё можно добавить
   $('spares').hidden = !wall.spares.length;
-  $('spares').lastElementChild.classList.toggle('many', wall.spares.length > 6);      // длинный список в три столбца
-  $('spares').lastElementChild.style.setProperty('--rows', Math.ceil(wall.spares.length / 3));
+  $('spares').lastElementChild.classList.toggle('many', wall.spares.length > 6);      // длинный список в два-три столбца
+  $('spares').lastElementChild.style.setProperty('--rows', Math.ceil(wall.spares.length / 2));
   $('spares').lastElementChild.replaceChildren(...wall.spares.map(name => {
     const button = make('button', { role: 'menuitem', textContent: name });
     button.onclick = async () => {
@@ -260,6 +336,30 @@ function spares(wall) {                                // под просмот�
     return button;
   }));
 }
+
+function fillQuickWishes() {                           // быстрые подсказки появляются только при фокусе поля «Что изменить?»
+  $('quick-wishes').replaceChildren(...words.quickWishes.map(([label, phrase]) => {
+    const button = make('button', { className: 'qwish', type: 'button', textContent: label });
+    button.onpointerdown = e => {
+      e.preventDefault();
+      $('wish').value = phrase;
+      $('quick-wishes').hidden = true;
+      $('send').click();
+    };
+    return button;
+  }));
+}
+function syncQuickWishes(focused) {
+  const showQuick = focused && menu.local && !!now.wall && !!now.wall.own && !on('work');
+  $('quick-wishes').hidden = !showQuick;
+}
+$('wish').onfocus = () => syncQuickWishes(true);
+$('wish').onblur = () => setTimeout(() => syncQuickWishes(false), 120);
+$('mode-chip').onclick = () => {
+  if (!now.wall || !now.wall.own) { return; }
+  menu.turn(!menu.local);
+  syncQuickWishes(document.activeElement === $('wish'));
+};
 
 /* --- листы --- */
 
@@ -275,12 +375,14 @@ function slots(title, items, press, what, all = '') {
     const button = make('button', { className: 'pick', title: x.title || '' }, make('img', { src: x.cover, alt: x.title || '', draggable: false }));
     const cross = make('button', { className: 'cross', title: words.erase[what], ariaLabel: words.erase[what] }, icon('cross'));
     if (x.n) { button.append(make('b', { textContent: x.n })); }
+    if (what === 'wall' && x.title) { button.append(make('span', { className: 'slot-name', textContent: x.title })); }
+    if (what === 'version' && x.title) { button.append(make('span', { className: 'ver-note', textContent: x.title })); }
     if (x.current) { button.setAttribute('aria-current', true); }
     button.onclick = () => press(x);
     button.onkeydown = e => { if (e.key === 'Delete') { cross.click(); } };
     cross.onclick = () => erase(what, x.n || x.id);
     return make('div', { className: 'slot' }, button, cross);
-  }), ...Array.from({ length: Math.max(0, 4 - items.length) }, () => make('span', { className: 'slot' })));
+  }), ...(what === 'wall' ? [] : Array.from({ length: Math.max(0, 4 - items.length) }, () => make('span', { className: 'slot' }))));
   $('wipe').hidden = !all;
   $('wipe').title = all && words.erase[all];
   $('wipe').onclick = () => erase(all);
@@ -309,14 +411,20 @@ function sheet(name, working = false) {
   document.body.classList.remove('start', 'tune', 'draft', 'asks', 'export', 'first', 'post', 'find');
   document.body.classList.add(name);
   document.body.classList.toggle('work', working);
+  document.documentElement.removeAttribute('data-turn');
   for (const part of ['tools', 'tuning', 'export', 'strip', 'begin', 'change', 'chat']) { $(part).inert = working; }
   choosing(false);
-  if (working) { menu.open(false); }
+  setOrig(false);
+  showZoneTag('');
+  if (working) { menu.open(false); $('quick-wishes').hidden = true; }
   $('next').disabled = false;
-  $('tip').hidden = $('undo').hidden = true;
+  $('tip').hidden = $('undo').hidden = $('keep-chat').hidden = $('work-badge').hidden = $('work-autoclose').hidden = true;
+  $('keep-chat').disabled = false;
+  $('keep-chat').textContent = words.keepChat;
   $('screen').title = '';
   dots(-1);
   hint('');
+  syncChatDock();
 }
 const on = name => document.body.classList.contains(name);
 function hint(text, trouble = false) {
@@ -331,14 +439,26 @@ function picture(cover, chip = '') {                   // неподвижная
   $('chip').textContent = chip;
 }
 function later() {                                     // настроек ещё нет
+  $('presets').hidden = true;
   $('knobs').className = 'none';
   $('knobs').replaceChildren(make('p', { textContent: words.settingsLater }));
+}
+
+let chatLinked = false, keptThisRun = false;
+function syncChatDock() {
+  const showDock = chatLinked && !meet.page;
+  document.documentElement.toggleAttribute('data-chat', showDock);
+  $('chat-dock').hidden = !showDock;
+  if (showDock && menu.chats.length) { $('chat-dock-name').textContent = '\u21c4 ' + menu.name(); }
+  $('drop-chat').hidden = on('work');
+  $('reopen-chat').hidden = showDock || !now.wall || !now.wall.has_talk || on('work') || on('export') || on('post') || on('find') || !!meet.page;
 }
 
 const failed = why => hint(words.trouble + why, true);
 function show(state) {
   now = state;
   find.taken = false;
+  if ('chat_open' in state) { chatLinked = !!state.chat_open; }
   if (state.done) {                                    // просьба выполнена: поле для следующей пустое
     $('wish').value = '';
     if (state.wall) { texts.chat = texts.own = ''; }
@@ -348,6 +468,7 @@ function show(state) {
   if (state.wall && state.doubt) { unclear(state.doubt); }
   if (state.wall && state.at === 'export') { share.open(state.exported); }
   if (state.trouble) { failed(state.trouble); }
+  syncChatDock();
 }
 
 function start(which) {                                // лист 1, а с картинкой 2 или 3
@@ -429,8 +550,10 @@ function unclear({ words: said, kinds }) {
 }
 
 function glow(wall) {                                  // свет обоев вокруг просмотра
-  $('aura').style.backgroundImage = `url(${wall.aura})`;
-  $('screen').style.setProperty('--glow', wall.glow);
+  const aura = typeof wall.aura === 'string' && /^https:\/\/animated-wall\.example\/[\w./?-]+$/.test(wall.aura) ? wall.aura : '';
+  const color = typeof wall.glow === 'string' && /^#[0-9a-f]{6}$/i.test(wall.glow) ? wall.glow : '#4A3F33';
+  $('aura').style.backgroundImage = aura ? `url("${aura}")` : 'none';
+  $('screen').style.setProperty('--glow', color);
 }
 
 function tune(wall, soft = false) {                    // лист 5
@@ -445,8 +568,14 @@ function tune(wall, soft = false) {                    // лист 5
   $('title').textContent = wall.title;
   glow(wall);
   $('aura').classList.add('on');
+  $('orig').hidden = !wall.background;
+  $('orig-img').src = wall.background || '';
+  $('orig-img').hidden = true;
+  $('reset').hidden = !wall.settings.length;
   $('knobs').className = '';
   $('knobs').replaceChildren(...wall.settings.map(knob));
+  $('presets').hidden = !wall.own || !wall.settings.some(s => s.type === 'slider' && PRESET_ROLES.has(s.role));
+  syncPresets();
   spares(wall);
   $('origin').hidden = !wall.origin;
   $('origin').textContent = $('origin').title = words.origin + wall.origin;
@@ -461,6 +590,7 @@ function tune(wall, soft = false) {                    // лист 5
   }, 'version', wall.versions.length > 1 && 'versions');
   hint(words.hintReady);
   $('next').textContent = words.export;
+  syncChatDock();
   preview.open(wall, soft);
 }
 
@@ -503,6 +633,7 @@ const share = {
     $('places').replaceChildren(...places.map(p => this.row(p, here, choice && chosen.length > 1)), ...(places.length ? [] : this.offers()));
     $('workshop').disabled = !now.wall.free || !places.some(p => p.id === 'engine');
     $('workshop').title = $('workshop').disabled && now.wall.free ? words.needsEngine : '';
+    $('ws-ready').hidden = $('workshop').disabled;
     $('rights').hidden = now.wall.free;                // картинка чужая, и всем её раздавать нельзя
     $('next').disabled = !chosen.length;
     this.say(chosen, places);
@@ -527,7 +658,7 @@ const share = {
       this.look();
     };
     const about = make('span', {}, p.running ? words.running : p.ready ? words.installed : words.unopened);
-    const row = make('div', { className: 'place' }, box, make('label', { htmlFor: box.id }, make('b', { textContent: p.name }), about));
+    const row = make('div', { className: p.running ? 'place running' : 'place' }, box, make('label', { htmlFor: box.id }, make('b', { textContent: p.name }), about));
     if (here === p.id) { row.append(make('em', { textContent: words.turnHere })); } else if (here && choice && p.ready) {
       const button = make('button', { className: 'link', textContent: words.turnThere });
       button.onclick = () => ask('choose', 'show_in', p.id).then(() => { this.result = null; this.look(); });
@@ -567,6 +698,7 @@ function choosing(yes) {                               // вместо глав�
 function work({ steps, at, hint: name, more: why, question }) {        // лист 4: что программа уже сделала и чего ждёт
   if (!on('work')) {
     const picked = !now.wall && draft(), sharing = on('export');
+    keptThisRun = false;
     preview.shut();
     sound(false);
     sheet(now.wall ? 'tune' : 'start', true);
@@ -575,6 +707,17 @@ function work({ steps, at, hint: name, more: why, question }) {        // лис
     if (!now.wall) { later(); }
     picture(now.wall ? now.wall.cover : now.seen || picked && picked.picture);
   }
+  $('work-dots').replaceChildren(...steps.map((_, i) => make('span', { className: i < at ? 'done' : i === at ? 'now' : '' })));
+  const current = steps[at] || '';
+  const yourTurn = !question && (['press', 'copy', 'picture', 'both'].includes(current) || name === 'login');
+  document.documentElement.toggleAttribute('data-turn', yourTurn);
+  $('work-badge').hidden = !yourTurn;
+  $('work-badge').textContent = words.yourTurn;
+  const autoBox = document.querySelector('.autoclose');
+  const willClose = !question && chatLinked && autoBox && autoBox.checked && !keptThisRun && ['check', 'try', 'fit'].includes(current);
+  $('work-autoclose').hidden = !willClose;
+  $('work-autoclose').textContent = words.autoClosing;
+  $('keep-chat').hidden = !willClose && !keptThisRun;
   $('steps').replaceChildren(...steps.map((step, i) => {
     const how = i < at ? 2 : i === at ? 1 : 0;
     let text = words.steps[step][how];
@@ -606,6 +749,15 @@ function next() {                                      // главная кно�
 
 $('again').onclick = () => ask('leave').then(show);
 $('stop').onclick = () => ask('stop');
+$('keep-chat').onclick = () => {
+  keptThisRun = true;
+  $('keep-chat').disabled = true;
+  $('keep-chat').textContent = words.keptChat;
+  $('work-autoclose').hidden = true;
+  ask('keep_chat');
+};
+$('drop-chat').onclick = () => ask('close_chat').then(open => { chatLinked = !!open; syncChatDock(); });
+$('reopen-chat').onclick = () => ask('reopen_chat').then(chats => { if (chats) { menu.take(chats); menu.back(); } });
 $('undo').onclick = async () => {
   const state = await ask('undo');
   show({ ...state, tab, at: on('export') ? 'export' : '' });
@@ -693,6 +845,11 @@ const menu = {
     $('tongue').querySelector('span').textContent = tongue;
     $('tongue').firstElementChild.title = words.language;
     $('wish').placeholder = this.local ? words.wishPlain : words.wish;
+    const chip = $('mode-chip');
+    chip.hidden = !now.wall || !now.wall.own;
+    chip.textContent = this.local ? words.offline : this.name();
+    chip.classList.toggle('ai', !this.local);
+    syncChatDock();
   },
   leave() {                                            // «Без интернета»
     this.open(false);
@@ -729,6 +886,9 @@ for (const box of document.querySelectorAll('.claude')) {
     if (meet.page === 'b') { meet.chats(); }
   });
 }
+for (const box of document.querySelectorAll('.autoclose')) {
+  box.onchange = () => ask('choose', 'auto_close_chat', box.checked);
+}
 addEventListener('pointerdown', e => { if (!e.target.closest('.menu')) { menu.open(false); } });
 addEventListener('blur', () => menu.open(false));
 addEventListener('keydown', e => { if (e.key === 'Escape') { menu.open(false); wide(false); } });
@@ -749,6 +909,7 @@ addEventListener('contextmenu', e => { if (!e.target.matches('textarea, input[ty
 news.window = state => {
   document.body.classList.toggle('big', state.big);
   $('maximize').title = state.big ? words.restore : words.maximize;
+  if ('chat' in state) { chatLinked = !!state.chat; syncChatDock(); }
 };
 news.sheet = show;
 news.fell = why => { preview.fall(); failed(why); };
@@ -766,6 +927,10 @@ function say_all(language) {                           // все постоян�
   $('leave').textContent = words.leave;
   $('clip').title = $('clip').ariaLabel = words.clip;
   $('clear').title = $('clear').ariaLabel = words.erase.picture;
+  $('orig').title = words.origHint;
+  $('reset').title = $('reset').ariaLabel = words.reset;
+  $('drop-chat').title = $('drop-chat').ariaLabel = words.closeChat;
+  fillQuickWishes();
   preview.pause(preview.paused);
   menu.fill();
 }
@@ -779,12 +944,13 @@ async function speak(language) {                       // язык сменил 
 
 addEventListener('DOMContentLoaded', async () => {      // остальные файлы страницы уже на месте
   try {
-    const { language, languages, met, claude_sends, pixabay, chats, chat, site, ...state } = await ask('begin');
+    const { language, languages, met, claude_sends, auto_close_chat, pixabay, chats, chat, site, ...state } = await ask('begin');
     Object.assign(menu, { chats, chat, site, languages });
     find.has = pixabay;
     say_all(language);
     document.documentElement.style.setProperty('--shape', Math.min(2.4, Math.max(1.33, screen.width / screen.height)));
     for (const box of document.querySelectorAll('.claude')) { box.checked = claude_sends; }
+    for (const box of document.querySelectorAll('.autoclose')) { box.checked = auto_close_chat !== false; }
     now = state;
     if (met) { show(state); } else { meet.open('a'); }
   } finally { ask('shown'); }                          // и когда что-то сорвалось: невидимое окно человеку не закрыть

@@ -134,13 +134,13 @@ class Pair:
         return theirs[0], theirs[1], *size(theirs)
 
     def look(self):
-        """Занимает ли пара весь экран: от этого зависит значок на кнопке «развернуть»."""
-        big = False
-        if self.together():
+        """Занимает ли пара весь экран и пристыкован ли чат: от этого зависят значки в шапке."""
+        big, chat = False, self.together()
+        if chat:
             area = desktop.work_area(self.ours)
             big = all(abs(a - b) <= 8 for a, b in zip((*self.mine, *self.theirs[2:]), (area[0], area[1], self.theirs[0], area[3], area[2], area[3])))
-        if big != self.big:
-            self.big = big
+        if (big, chat) != (self.big, getattr(self, 'linked', False)):
+            self.big, self.linked = big, chat
             self.changed()
 
     def toggle(self):

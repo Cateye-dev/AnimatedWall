@@ -36,16 +36,17 @@ const find = {
     turn(this.from);
   },
 
-  chips() {                                            // темы и что должно ожить
-    const chip = (id, name, press) => {
-      const button = make('button', { className: 'topic', textContent: name });
+  chips() {                                            // темы (одиночный сегмент) и что должно ожить (множественные чипы)
+    const chip = (id, name, press, glyph = '') => {
+      const button = make('button', { className: 'topic' }, ...(glyph ? [icon(glyph)] : []), name);
       button.dataset.id = id;
       button.onclick = () => { press(); this.mark(); this.search(); };
       return button;
     };
+    const icons = { water: 'water', sky: 'sky', stars: 'stars', fire: 'fire' };
     $('topics').replaceChildren(
-      make('div', {}, ...Object.entries(words.fTopics).map(([id, name]) => chip(id, name, () => { this.topic = this.topic === id ? '' : id; }))),
-      make('div', {}, words.fAlive, ...Object.entries(words.fKinds).map(([id, name]) => chip(id, name, () => { if (!this.alive.delete(id)) { this.alive.add(id); } }))));
+      make('div', { className: 'topics-seg' }, ...Object.entries(words.fTopics).map(([id, name]) => chip(id, name, () => { this.topic = this.topic === id ? '' : id; }))),
+      make('div', { className: 'topics-alive' }, words.fAlive, ...Object.entries(words.fKinds).map(([id, name]) => chip(id, name, () => { if (!this.alive.delete(id)) { this.alive.add(id); } }, icons[id]))));
     this.mark();
   },
   mark() {
@@ -112,7 +113,9 @@ const find = {
 
   card(about) {
     const image = make('img', { alt: '', draggable: false }), by = [about.author, about.licence].filter(Boolean).join(', ');
-    const button = make('button', { className: 'shot', title: about.title }, make('i', {}, image), make('b', { textContent: about.title }), make('span', { textContent: by }));
+    const quick = make('span', { className: 'shot-go', textContent: words.fQuickGo });
+    quick.onclick = e => { e.stopPropagation(); this.choose(about.key); this.go(); };
+    const button = make('button', { className: 'shot', title: about.title }, make('i', {}, image, quick), make('b', { textContent: about.title }), make('span', { textContent: by }));
     if (about.small) { button.firstElementChild.append(make('em', { className: 'small', textContent: about.size })); }
     button.dataset.key = about.key;
     button.onclick = () => this.choose(about.key);

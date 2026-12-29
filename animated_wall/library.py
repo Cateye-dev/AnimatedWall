@@ -22,7 +22,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
-from . import check, gallery, scene, things, wall, wengine, workshop
+from . import check, desktop, gallery, scene, things, wall, wengine, workshop
 from .files import folder_name, swap, write_json, write_text
 from .lang import tr
 from .walls import Wall
@@ -37,6 +37,7 @@ CHOICES = {
     'language': '',                # пусто: тот же, что у Windows
     'chat': 'chatgpt', 'other': '',                    # какой чат и адрес своего, если выбран «Другой»
     'claude_sends': False,         # нажимать ли Enter в Claude самим
+    'auto_close_chat': True,       # закрывать ли окно браузера чата после успешной проверки ответа
     'tab': 'chat',                 # с чего начали в прошлый раз: chat из слов, web из картинки через чат, own из неё же без интернета
     'to': [],                      # в какие программы человек кладёт обои: lively и engine. Пусто: он ещё не выбирал
     'show_in': '',                 # где включать обои, когда программы для них запущены обе: lively или engine
@@ -59,7 +60,8 @@ class Version:
     @classmethod
     def read(cls, data):
         data = known(cls, data)
-        return cls(**data | {'settings': [wall.Setting(**known(wall.Setting, s)) for s in data.get('settings', [])]})
+        glow = wall.color(data.get('glow')) or '#4A3F33'
+        return cls(**data | {'glow': glow, 'settings': [wall.Setting(**known(wall.Setting, s)) for s in data.get('settings', [])]})
 
     def value(self, s):
         return self.values.get(s.name, s.value)
@@ -401,17 +403,30 @@ class Library:
         self.home, self.alone = Path(home), alone
         self.walls = self.home / 'walls'
         self.choices, self.writing = dict(CHOICES), threading.Lock()
+        migrate_key = False
         try:
             saved = json.loads((self.home / 'settings.json').read_text(encoding='utf-8'))
             self.choices.update({k: v for k, v in saved.items() if k in CHOICES and type(v) is type(CHOICES[k])})
+            raw_key = self.choices['pixabay']
+            if raw_key:
+                migrate_key = not raw_key.startswith(desktop.DPAPI_PREFIX)
+                self.choices['pixabay'] = desktop.unprotect_secret(raw_key)
         except (OSError, ValueError, AttributeError):
             pass                                       # первого запуска ещё не было или файл испорчен: берём обычное
+        if migrate_key and self.choices['pixabay'] and self.alone:
+            try:
+                self.choose()
+            except OSError:
+                pass
 
     def choose(self, **changed):
         with self.writing:                             # место окна записывает поток окна, всё остальное поток просьб
             self.choices.update(changed)
             self.home.mkdir(parents=True, exist_ok=True)
-            write_json(self.home / 'settings.json', self.choices)
+            disk = dict(self.choices)
+            if disk['pixabay']:
+                disk['pixabay'] = desktop.protect_secret(disk['pixabay'])
+            write_json(self.home / 'settings.json', disk)
 
     def new(self, *what, **about):
         with self.fresh(*what, **about) as saved:
@@ -469,9 +484,12 @@ class Library:
     def owed(self):
         """Что человек просил вернуть, а другая программа не отдала."""
         try:
-            return json.loads((self.home / 'trash' / 'back.json').read_text(encoding='utf-8'))
+            data = json.loads((self.home / 'trash' / 'back.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return []
+        if not isinstance(data, list):
+            return []
+        return [one for one in data if isinstance(one, dict) and isinstance(one.get('kept'), str) and isinstance(one.get('place'), str) and 'version' in one]
 
     def owe(self, those):
         """Запомнить долг на диске: программу могут закрыть раньше, чем он вернётся."""
@@ -484,12 +502,29 @@ class Library:
         """Стереть удалённое насовсем, кроме того, что человек просил вернуть."""
         if not self.alone:
             return
-        trash, owed = self.home / 'trash', {one['kept'] for one in self.owed()}
+        trash, owed = self.home / 'trash', {one['kept'] for one in self.owed() if NAME.fullmatch(one['kept'])}
         for place in trash.iterdir() if owed else ():
             if place.is_dir() and place.name not in owed:
                 shutil.rmtree(place, ignore_errors=True)
         if not owed:
             shutil.rmtree(trash, ignore_errors=True)
+
+    def _safe_debt(self, one):
+        """Проверить, что запись в back.json не выходит за пределы trash/ и walls/. None: подозрительная запись."""
+        kept_name, raw_place, version = one['kept'], one['place'], one['version']
+        if not NAME.fullmatch(kept_name) or raw_place.startswith(('\\\\', '//', '/')) or Path(raw_place).is_absolute():
+            return None
+        trash_root, walls_root = (self.home / 'trash').resolve(), self.walls.resolve()
+        kept, place = (self.home / 'trash' / kept_name).resolve(), (self.home / raw_place).resolve()
+        if kept.parent != trash_root or not place.is_relative_to(walls_root) or place == walls_root:
+            return None
+        if version:
+            if not (place.name.isdigit() and place.parent.name == 'versions' and NAME.fullmatch(place.parent.parent.name) and place.parent.parent.parent == walls_root):
+                return None
+        else:
+            if not (place.parent == walls_root and NAME.fullmatch(place.name)):
+                return None
+        return kept, place, version
 
     def settle(self):
         """При запуске и при выходе: вернуть долги, остальное удалённое стереть."""
@@ -497,8 +532,12 @@ class Library:
             return
         left = []
         for one in self.owed():
+            safe = self._safe_debt(one)
+            if not safe:
+                log.warning('пропущена небезопасная запись в back.json: %s', one)
+                continue
             try:
-                paid = self.repay(self.home / 'trash' / one['kept'], self.home / one['place'], one['version'])
+                paid = self.repay(*safe)
             except (OSError, *BROKEN):
                 log.warning('долг не вернулся: %s', one, exc_info=True)
                 paid = False

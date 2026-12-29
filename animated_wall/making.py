@@ -71,7 +71,21 @@ class Made:
 class Maker:
     def __init__(self, library, window):
         """window(): окно программы, рядом с ним открывается чат."""
-        self.library, self.window, self.talk = library, window, None
+        self.library, self.window, self.talk, self.keep_chat = library, window, None, False
+
+    def finish_chat(self):
+        """После успешной проверки ответа можно закрыть окно чата: ветка разговора уже сохранена в saved.talk."""
+        if not self.library.choices.get('auto_close_chat', True) or self.keep_chat:
+            return
+        if self.talk and not self.talk.chat.model:
+            self.talk.close()
+            self.talk = None
+
+    def close_chat(self):
+        """Человек сам нажал «Закрыть чат» в шапке программы."""
+        if self.talk and not self.talk.chat.model:
+            self.talk.close(force=True)
+            self.talk = None
 
     # --- разговоры ---
 
@@ -93,6 +107,7 @@ class Maker:
     def begin(self, job, url=''):
         """Окно чата для новых обоев или для прежнего разговора по адресу. Прошлое окно закрываем: иначе они копятся. Если
         в нём ещё ни о чём не просили, берём его же: например, то, в котором человек вошёл в чат при знакомстве."""
+        url = conversation(self.chat, url) if url else ''
         old = self.talk
         if old and old.new and not url and old.chat == self.chat and old.alive():
             return self.ready_for(old)
@@ -121,6 +136,12 @@ class Maker:
         """Лист Б: открыть чат и дождаться, пока человек в него войдёт. False: он закрыл окно."""
         job.plan('paste')
         return self.begin(job).ready(job)
+
+    def reopen(self, job, saved, url):
+        """«Вернуть чат»: прежний разговор об этих обоях, и следующая правка пойдёт в него же. Обои остались прежними."""
+        job.plan('chat')
+        self.begin(job, url).about = saved.id
+        return {}
 
     def file(self, job, path):
         """Готовый HTML с диска: проверить так же, как ответ чата, и положить в библиотеку. Возвращает library.Saved."""
@@ -254,7 +275,9 @@ class Maker:
             return self.drawn(talk, got.picture, what)
         self.plan(job, 'copy', 'check', 'show')
         made = self.good_code(job, talk, got, first)
-        return self.keep(talk, made, what)
+        saved = self.keep(talk, made, what)
+        self.finish_chat()
+        return saved
 
     def another(self, job, draft):
         """«Нарисовать другую»: ещё один вариант картинки в том же разговоре."""
@@ -291,6 +314,7 @@ class Maker:
         made = self.good_markup(job, talk, talk.get(job, first, scene.find), first, picture)
         saved = self.keep(talk, made, draft.what, picture, draft.source)
         shutil.rmtree(draft.folder, ignore_errors=True)
+        self.finish_chat()
         return saved
 
     def edit(self, job, saved, what):
@@ -298,7 +322,7 @@ class Maker:
         own, looked, html, draws = saved.version().own, saved.version().looked, saved.html(), self.chat.draws
         wait = 'both' if own and draws else 'copy'
         self.plan(job, wait, *(['fit', 'try'] if own else ['check']), 'show')
-        talk = self.same(saved.id) or self.begin(job, saved.talk if saved.chat == self.chat.id else '')
+        talk = self.same(saved.id) or self.begin(job, conversation(self.chat, saved.talk) if saved.chat == self.chat.id else '')
         talk.about = saved.id
         if own:
             full = saved.markup()
@@ -325,12 +349,13 @@ class Maker:
             made = self.good_code(job, talk, talk.get(job, ask, wall.find_answer), ask, saved.background)
         saved.add(made.html, made.settings.items, made.cover, own, what, made.markup, self.left(saved, made), about=made.settings.about)
         self.remember(saved, talk)
+        self.finish_chat()
         return saved
 
     def mark(self, job, saved):
         """«Спросить у чата»: он смотрит на картинку вместо программы и показывает всё, что на ней двигалось бы."""
         self.plan(job, 'copy', 'fit', 'try', 'show')
-        talk = self.same(saved.id) or self.begin(job, saved.talk if saved.chat == self.chat.id else '')
+        talk = self.same(saved.id) or self.begin(job, conversation(self.chat, saved.talk) if saved.chat == self.chat.id else '')
         talk.about = saved.id
         grid = scene.grid(saved.background, saved.folder / 'grid.png')
 
@@ -340,6 +365,7 @@ class Maker:
         grid.unlink(missing_ok=True)
         saved.add(made.html, made.settings.items, made.cover, True, tr('Спросить у чата'), made.markup, self.left(saved, made), about=made.settings.about)
         self.remember(saved, talk)
+        self.finish_chat()
         return saved
 
     @staticmethod

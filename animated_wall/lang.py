@@ -108,7 +108,8 @@ EN = {
 
     # что программа нашла на картинке сама и что умеет добавить
     'Небо': 'Sky', 'Луна': 'Moon', 'Солнце': 'Sun', 'Море': 'Sea', 'Лампа': 'Lamp', 'Свеча': 'Candle', 'Свет в окнах': 'Lit windows',
-    'Дыхание': 'Breathing', 'Взгляд за мышкой': 'Eyes follow the mouse', 'Моргание': 'Blinking', 'Волосы': 'Hair', 'Одежда': 'Clothes',
+    'Деревья': 'Trees', 'Растения': 'Plants', 'Шторы': 'Curtains', 'Флаги': 'Flags', 'Лодка': 'Boat', 'Вывески': 'Signs',
+    'Дыхание': 'Breathing', 'Дыхание человека': 'Person breathing', 'Дыхание животного': 'Animal breathing', 'Грудь': 'Chest', 'Руки': 'Arms', 'Бёдра': 'Hips', 'Ноги': 'Legs', 'Взгляд за мышкой': 'Eyes follow the mouse', 'Моргание': 'Blinking', 'Волосы': 'Hair', 'Одежда': 'Clothes',
     'Дождь за окном': 'Rain outside', 'Снег за окном': 'Snow outside', 'Светлячки': 'Fireflies', 'Пылинки': 'Dust', 'Луч': 'Beam of light', 'Молния': 'Lightning',
     'Спросить у чата': 'Ask the chat',
 

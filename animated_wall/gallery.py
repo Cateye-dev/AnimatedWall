@@ -9,10 +9,12 @@ import hashlib
 import html
 import http.client
 import io
+import ipaddress
 import json
 import logging
 import random
 import re
+import socket
 import ssl
 import threading
 import time
@@ -27,7 +29,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 from itertools import chain
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode, urljoin, urlsplit
 
 from . import cdp, foreign, look
 from .files import write_text
@@ -73,12 +75,106 @@ class Later(Silence):
         self.seconds = seconds
 
 
+SECRET_PARAM = re.compile(r'([?&](?:key|api_key|token|access_token)=)[^&\s\'"]+', re.I)
+LOCAL_SUFFIX = ('.local', '.localhost', '.internal', '.localdomain', '.lan', '.home.arpa')
+# Программы VPN часто отвечают вместо адреса сайта выдуманным из этих и сами ведут соединение куда надо. Настоящих
+# компьютеров в них не бывает: они отведены для замеров скорости сети
+MADE_UP = ipaddress.ip_network('198.18.0.0/15')
+
+
+def safe_url(url):
+    """Адрес без параметров запроса и пароля: ключи вроде Pixabay не попадут ни в ошибку, ни в журнал."""
+    text = str(url or '')
+    parts = urlsplit(text)
+    if parts.scheme and parts.hostname:
+        host = f'{parts.hostname}:{parts.port}' if parts.port else parts.hostname
+        return f'{parts.scheme}://{host}{parts.path}'[:80]
+    return text.split('?', 1)[0].split('#', 1)[0][:80]
+
+
+def redact(text):
+    """Спрятать ключи в тексте ошибки перед записью в журнал."""
+    return SECRET_PARAM.sub(r'\1***', str(text))
+
+
+def public_ip(address):
+    """True, только если это обычный внешний адрес в интернете, а не локальная сеть, этот компьютер или служебный диапазон."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return public_ip(str(ip.ipv4_mapped))
+        if ip.sixtofour is not None and not public_ip(str(ip.sixtofour)):
+            return False
+        if ip.teredo is not None and not all(public_ip(str(part)) for part in ip.teredo):
+            return False
+    return ip.is_global and not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
+
+
+def resolve_public(host, port):
+    """Все адреса этого имени из DNS. Если среди них есть хоть один внутренний, отказываем целиком. Ответила программа
+    VPN: берём только её выдуманные адреса, рядом у неё бывают такие же для IPv6, на вид внутренние."""
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not infos:
+        raise Silence(f'адрес не найден: {host}')
+    made_up = [info for info in infos if ipaddress.ip_address(info[4][0]) in MADE_UP]
+    if not made_up and not all(public_ip(info[4][0]) for info in infos):
+        raise Silence(f'запрещённый адрес: {host}')
+    return [(family, socktype, proto, sockaddr) for family, socktype, proto, _, sockaddr in made_up or infos]
+
+
+class SafeHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPS-соединение, которое проверяет IP до подключения и соединяется именно с ним (защита от SSRF и DNS rebinding)."""
+
+    def connect(self):
+        if self._tunnel_host:
+            # Выход через прокси, часто он на этом же компьютере. Имя сайта уже проверил proper(), адрес узнаёт сам прокси,
+            # а что ответил тот самый сайт, докажет сертификат
+            super().connect()
+            return
+        last = None
+        for family, socktype, proto, sockaddr in resolve_public(self.host, self.port):
+            sock = None
+            try:
+                sock = socket.socket(family, socktype, proto)
+                if self.timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                    sock.settimeout(self.timeout)
+                if self.source_address:
+                    sock.bind(self.source_address)
+                sock.connect(sockaddr)
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+                return
+            except OSError as e:
+                last = e
+                if sock is not None:
+                    sock.close()
+        raise last or OSError(f'не удалось подключиться: {self.host}')
+
+
+class SafeHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(SafeHTTPSConnection, req, context=self._context)
+
+
 class Safe(urllib.request.HTTPRedirectHandler):
-    """Уводить программу можно только на такой же обычный защищённый адрес."""
+    """Уводить программу можно только на такой же обычный защищённый адрес, без утечки ключей на другой сайт."""
+    max_redirections = 5
+    max_repeats = 2
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        proper(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        target = urljoin(req.full_url, newurl)
+        proper(target)
+        old_parts, new_parts = urlsplit(req.full_url), urlsplit(target)
+        if SECRET_PARAM.search(req.full_url) and new_parts.hostname != old_parts.hostname:
+            raise Silence(f'перенаправление с ключом запрещено: {safe_url(target)}')
+        nxt = super().redirect_request(req, fp, code, msg, headers, target)
+        if nxt is not None and new_parts.hostname != old_parts.hostname:
+            for name in ('Authorization', 'Cookie', 'Aic-user-agent'):
+                nxt.remove_header(name)
+                nxt.unredirected_hdrs.pop(name, None)
+        return nxt
 
 
 @functools.cache
@@ -86,14 +182,27 @@ def opener():
     """Подлинность сайта проверяет сама Windows. Питону не хватает: на новом компьютере корневых сертификатов ещё нет, Windows скачивает
     их, только когда они нужны ей самой."""
     import truststore
-    return urllib.request.build_opener(Safe, urllib.request.HTTPSHandler(context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)))
+    return urllib.request.build_opener(Safe, SafeHTTPSHandler(context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)))
 
 
 def proper(url):
-    """Адрес пришёл от чужой службы: берём только https и только имена, а не адреса внутри сети."""
-    host = urlsplit(url).hostname or ''
-    if not url.startswith('https://') or '.' not in host or not re.search(r'[a-z]$', host) or host.endswith(('.local', '.localhost', '.internal')):
-        raise Silence(f'странный адрес: {url[:80]}')
+    """Адрес пришёл от чужой службы: берём только https на 443 порту и только внешние имена, без паролей и локальных адресов."""
+    text = str(url or '')
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError as e:
+        raise Silence(f'странный адрес: {safe_url(text)}') from e
+    host = (parts.hostname or '').rstrip('.').lower()
+    if (parts.scheme != 'https' or parts.username is not None or parts.password is not None or port not in (None, 443)
+            or any(c.isspace() or ord(c) < 32 or ord(c) == 127 or c in '"<>' for c in text)
+            or '.' not in host or not re.search(r'[a-z]$', host) or host.endswith(LOCAL_SUFFIX)):
+        raise Silence(f'странный адрес: {safe_url(text)}')
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return
+    raise Silence(f'странный адрес: {safe_url(text)}')
 
 
 class Host:
@@ -181,7 +290,7 @@ def load(url, most, patience, going):
         why = f'{urlsplit(url).hostname}: {e.code}'
         raise (Later(why, pause(e.headers)) if e.code in (429, 503) else Silence(why)) from e
     except (OSError, ValueError, http.client.HTTPException, zlib.error) as e:      # нет сети, оборвалось, не тот сертификат
-        raise Silence(f'{urlsplit(url).hostname}: {e}') from e
+        raise Silence(f'{urlsplit(url).hostname}: {redact(e)}') from e
 
 
 def unpack(data, most):

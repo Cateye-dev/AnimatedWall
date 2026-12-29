@@ -20,9 +20,9 @@ from .wall import BACKGROUND, CSP, with_head
 FRAMES = Path(__file__).with_name('frames.js')
 LOCK = Path(__file__).with_name('lock.js')
 
-# Чего в чужой странице не бывает. Рамки приносят с собой нетронутые функции браузера, link подключается к сайту заранее, а ссылка и
-# форма открывают новое окно
-BANNED = 'iframe|frame|object|embed|portal|fencedframe|link|a|area|form'
+# Чего в чужой странице не бывает. Рамки приносят с собой нетронутые функции браузера, link подключается к сайту заранее,
+# meta умеет перенаправлять (http-equiv=refresh), а ссылка и форма открывают новое окно
+BANNED = 'iframe|frame|object|embed|portal|fencedframe|link|a|area|form|meta'
 TAG = re.compile(rf'<(?:/?(?:[^\t\n\f\r />:<]*:)?(?:{BANNED})(?=[\t\n\f\r />]|$)|!(?=entity))', re.I)
 SCRIPT, SCRIPT_END = re.compile(r'<script(?=[\s/>])(?:[^>"\']|"[^"]*"|\'[^\']*\'){0,500}+>', re.I), re.compile(r'</script(?=[\s/>])', re.I)
 CHARSET = '<meta charset="utf-8">\n'
@@ -134,7 +134,6 @@ def frames(fps, saving=False):
 def tame(html):
     """Тот же текст, но запрещённые теги браузеру незнакомы: сразу за именем стоит знак \\v. В скриптах это обычный пробел, поэтому
     код вида «i<a» не портится. То же самое lock.js делает с разметкой, которую код вставляет на ходу."""
-    html = re.sub(r'<link(?=[ \t]+[\w-]+\s*=)', '<meta', html, flags=re.I)               # значок страницы: незнакомый тег закончил бы <head> раньше времени
     return TAG.sub(lambda m: m[0] + '\v', html)
 
 

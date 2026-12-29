@@ -14,15 +14,16 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import desktop, export, hear, lang, scene, server, wengine, wishes, workshop
+from . import desktop, export, hear, lang, scene, server, single, wengine, wishes, workshop
 from .chats import CHATS, LOCAL, OTHER, address, other, sends
-from .gallery import Gallery
+from .gallery import Gallery, Silence, proper
 from .job import Job, Stopped, Trouble
 from .lang import LANGUAGES, tr
 from .library import Library
 from .making import Draft, Maker
 from .pages import UI, WALL
 from .receive import IMAGES
+from .talk import conversation
 
 HTML = ('.html', '.htm')
 SHOW_IN = ('lively', 'engine')
@@ -48,8 +49,10 @@ class Program:
     def __init__(self, library=None, first=None):
         """first: имя обоев из библиотеки, готовые обои HTML или картинка, которые открыть сразу."""
         self.library = library or Library()
-        self.first = first if first and first.lower().endswith(HTML + IMAGES) else None
-        self.saved = self.library.open(first) if first and not self.first else None
+        raw_first = first if first and first.lower().endswith(HTML + IMAGES) else None
+        safe_first = single.local_file(raw_first, allow_relative=True) if raw_first else None
+        self.first = str(safe_first) if safe_first else None
+        self.saved = self.library.open(first) if first and not raw_first else None
         self.job = None                                # работа, которая идёт прямо сейчас
         self.closed = False                            # окно закрыли: новую работу не начинаем
         self.maker = Maker(self.library, lambda: self.window)
@@ -122,13 +125,27 @@ class Program:
             return f'{UI}/{saved.id}/{v.n}/{name}.jpg' + (f'?{self.shows}' if v.looked else '')
         self.page = f'{WALL.format(self.shows)}/{saved.id}/{now.n}/index.html'
         fx = [s.name for s in now.settings if now.own and re.fullmatch(r'fx\d+', s.name)]
+        phys_place = {'chest': 100, 'arms': 101, 'hips': 102, 'legs': 103}
+
+        def role(s):
+            if s.name in ('speed', 'juice', 'music', *phys_place):
+                return s.name
+            if s.text in ('Взгляд за мышкой', 'Follow cursor'):
+                return 'gaze'
+            if s.text in ('Моргание', 'Blinking'):
+                return 'blink'
+            if s.text in ('Молния', 'Lightning'):
+                return 'lightning'
+            return 'fx'
         return {'id': saved.id, 'title': saved.title, 'own': now.own, 'local': now.own and not saved.chat, 'glow': now.glow, 'looked': now.looked, 'raw': now.raw,
                 'spares': saved.offers(), 'origin': ', '.join(x for x in (saved.source.get('author'), saved.source.get('licence')) if x), 'free': saved.source.get('free', True),
+                'has_talk': bool(self._saved_talk(saved)),
                 'page': self.page, 'cover': picture(now), 'aura': picture(now, 'aura'),
+                'background': f'{UI}/{saved.id}/{now.n}/background.jpg' if saved.background and saved.background.is_file() else '',
                 'versions': [{'n': v.n, 'cover': picture(v), 'title': v.asked, 'current': v.n == now.n} for v in saved.versions],
                 'settings': [{'name': s.name, 'type': s.type, 'text': s.text, 'min': s.min, 'max': s.max, 'step': s.step,
-                              'now': now.value(s), 'percent': now.own and s.name != 'speed',
-                              'place': fx.index(s.name) if s.name in fx else -1,      # какое это место на картинке: его можно выключить и показать
+                              'now': now.value(s), 'base': s.value, 'role': role(s), 'percent': now.own and s.name != 'speed',
+                              'place': fx.index(s.name) if s.name in fx else (phys_place[s.name] if now.own and s.name in phys_place else -1),      # какое это место на картинке: его можно выключить и показать
                               'sure': s.name not in fx or bool(s.value)} for s in now.settings]}
 
     def sketch(self, tab, draft):
@@ -141,9 +158,14 @@ class Program:
     def recent(self):
         return [{'id': s.id, 'title': s.title, 'cover': f'{UI}/{s.id}/{s.current}/cover.jpg'} for s in self.library.recent()]
 
+    def chat_open(self):
+        talk = self.maker.talk
+        return bool(talk and not talk.chat.model and talk.alive())
+
     def sheet(self, trouble=''):
         """Что показывать, когда никакой работы нет: открытые обои или начало. trouble: почему прошлая не удалась."""
         return {'wall': self.view(self.saved) if self.saved else None, 'tab': self.tab, 'recent': self.recent(), 'trouble': trouble,
+                'chat_open': self.chat_open(),
                 'drafts': {tab: draft and self.sketch(tab, draft) for tab, draft in self.drafts.items()}}
 
     @for_page
@@ -151,12 +173,26 @@ class Program:
         """Страница загрузилась: что ей показать. met: человек здесь уже был, знакомиться не надо."""
         choices, self.led = self.library.choices, None
         return {'language': lang.now, 'languages': list(LANGUAGES.items()), 'met': choices['met'] or bool(self.first or self.saved),
-                'claude_sends': choices['claude_sends'], 'pixabay': bool(choices['pixabay']), **self.chats(), **self.sheet()}
+                'claude_sends': choices['claude_sends'], 'auto_close_chat': choices['auto_close_chat'], 'pixabay': bool(choices['pixabay']), **self.chats(), **self.sheet()}
+
+    def _saved_talk(self, saved):
+        """Проверенный адрес сохранённого разговора (chat_id, url) или None."""
+        if not saved or not saved.talk or not saved.chat:
+            return None
+        target = CHATS.get(saved.chat)
+        if not target and saved.chat == OTHER:
+            other_url = address(self.library.choices.get('other', ''))
+            target = other(other_url) if other_url else None
+        if not target or target.model:
+            return None
+        url = conversation(target, saved.talk)
+        return (target.id, url) if url else None
 
     def chats(self):
         """Все чаты и выбранный. sends: Enter в нём нажимаем сами."""
         now, allowed = self.maker.chat, ('claude',) if self.library.choices['claude_sends'] else ()
-        own = [other(self.library.choices['other'])] if self.library.choices['other'] else []
+        other_url = address(self.library.choices.get('other', ''))
+        own = [other(other_url)] if other_url else []
         return {'chat': now.id, 'site': own[0].url if own else '',
                 'chats': [{'id': c.id, 'name': c.name, 'sends': sends(c, allowed), 'model': c.model} for c in [*CHATS.values(), *own]]}
 
@@ -248,6 +284,7 @@ class Program:
     def choose(self, name, value):
         """Человек выбрал чат, язык или что-то ещё из library.CHOICES. Возвращает чаты: от выбора зависит, кто жмёт Enter."""
         good = {'chat': lambda: value in list(CHATS) or value == OTHER and self.library.choices['other'], 'claude_sends': lambda: isinstance(value, bool),
+                'auto_close_chat': lambda: isinstance(value, bool),
                 'show_in': lambda: value in SHOW_IN, 'to': lambda: isinstance(value, list) and all(v in SHOW_IN for v in value),
                 'language': lambda: value in list(LANGUAGES)}
         if name in good and good[name]():
@@ -375,6 +412,7 @@ class Program:
             self.tell('work', news)
             if news['question']:
                 self.window.call()
+        self.maker.keep_chat = False
         job, self.back = Job(tell), None
 
         def run():
@@ -442,10 +480,38 @@ class Program:
             self.job.again()
 
     @for_page
+    def keep_chat(self):
+        """Оставить окно чата открытым после проверки этой работы."""
+        if self.job:
+            self.maker.keep_chat = True
+        return bool(self.job)
+
+    @for_page
+    def close_chat(self):
+        """Закрыть пристыкованное окно чата и вернуть широкий вид."""
+        if not self.job:
+            self.maker.close_chat()
+        return self.chat_open()
+
+    @for_page
+    def reopen_chat(self):
+        """Открыть сохранённый разговор текущих обоев рядом с окном. Возвращает чаты: выбран теперь тот, где шёл разговор."""
+        saved = self.saved
+        found = self._saved_talk(saved)
+        if self.job or not found:
+            return
+        chat_id, url = found
+        if chat_id in CHATS or chat_id == OTHER:
+            self.library.choose(chat=chat_id)
+        self.work(lambda job: self.maker.reopen(job, saved, url))
+        return self.chats()
+
+    @for_page
     def drop(self, files, what='', way='own'):
         """Человек перетащил или выбрал файл. Пока ждём ответ, он и может быть ответом. Иначе готовые обои открываем, а
         картинку оживляем. what: что он о ней написал. way: own сразу и без интернета, web через чат."""
-        path = next((Path(f) for f in files if f.lower().endswith(HTML + IMAGES)), None)
+        path = next((p for f in files if isinstance(f, str) and f.lower().endswith(HTML + IMAGES)
+                     for p in [single.local_file(f)] if p), None)
         if not path:
             return
         if self.job:
@@ -488,9 +554,15 @@ class Program:
     @for_page
     def origin(self, key=''):
         """Открыть в браузере страницу, откуда картинка: на карточке или у нынешних обоев."""
-        page = self.gallery.found[key].page if key else self.saved.source.get('page', '') if self.saved else ''
-        if page.startswith('https://'):
-            webbrowser.open(page)
+        found = self.gallery.found.get(key) if key else None
+        page = found.page if found else ('' if key else self.saved.source.get('page', '') if self.saved else '')
+        if not isinstance(page, str) or len(page) > 2000:
+            return
+        try:
+            proper(page)
+        except Silence:
+            return
+        webbrowser.open(page)
 
     @for_page
     def pixabay(self, key):
@@ -636,9 +708,22 @@ class Program:
         """Обои на месте: свернуть все окна и посмотреть."""
         desktop.show_desktop()
 
+    def _open_given(self, path):
+        """Открыть локальный файл из второго запуска программы, не вмешиваясь в текущую работу с чатом."""
+        if self.job or self.closed:
+            return
+        if path.suffix.lower() in HTML:
+            self.work(lambda job: self.maker.file(job, path))
+        else:
+            self.tab = 'own'
+            self.work(lambda job: self.maker.picture(job, path, '', self.placed))
+
     def given(self, path):
-        """Программу запустили ещё раз с файлом: открываем его здесь, как будто его перетащили."""
-        self.receive(json.dumps({'id': 0, 'name': 'drop', 'args': [[path]]}))
+        """Программу запустили ещё раз с файлом: открываем его здесь, только если он локальный и сейчас нет активной работы."""
+        safe = single.local_file(path)
+        if not safe or not str(safe).lower().endswith(HTML + IMAGES):
+            return
+        self.jobs.put((0, self._open_given, [safe]))
 
     # --- окно ---
 

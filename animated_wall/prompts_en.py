@@ -58,14 +58,14 @@ fire: fire. area: only the flames and embers, without the logs at the edges and 
 light: a light. at: its center; size: the radius of the lamp itself, of the candle flame, of the disc of the moon or the sun, in shares of the height, like y; kind: candle, lamp, moon or sun; color. Always mark the moon and the sun in the sky.
 smoke: steam or smoke. at: where it rises from; size: its height, like y.
 fog: fog. area.
-sway: what the wind moves: branches, grass, a flag, a curtain. Not furniture and not blankets. area; anchor: which edge stays still (top, bottom, left or right). A character's hair: kind hair, their clothes: kind cloth, a rough area is enough for these.
-breath: a person or a drawn character breathes. area: the whole figure.
+sway: what the wind or water moves: branches, grass, a flag, a curtain, a boat. Not furniture and not blankets. area; anchor: which edge stays still (top, bottom, left or right). A character's hair: kind hair, their clothes: kind cloth, a rough area is enough for these.
+breath: a person, a drawn character or an animal breathes. area: the whole figure. If there is a person and an animal (or two separate creatures), add a separate breath with its own area for each.
 blink: they blink. area: the face. Only if it is turned to us and the eyes are open.
 gaze: their eyes follow the mouse. area: the face, on the same condition.
 rays: a visible beam of light. from: where it shines from; area: the beam itself.
 lightning: lightning that is already in the picture. area: around it.
 glow: fireflies or dust in the air that are not in the picture. area; kind: fireflies or dust; color.
-twinkle: lights that are already in the picture: a distant city, a garland, windows. area.
+twinkle: lights that are already in the picture: a distant city, a garland, windows, neon signs. area.
 
 What is not in the picture but I may ask for. No area if it is all over the picture. Each can have color, amount from 0.3 to 2 (how many), scale from 0.5 to 2 (how big), speed from 0.3 to 2 and dir
 petal: petals.
@@ -86,7 +86,7 @@ meteors: shooting stars. area: the sky.
 Rules
 1. area: a polygon [[x, y], ...], from 4 to 24 points exactly along the edge. Several separate places: a list of polygons.
 2. Outline everything that stands in front of the area (furniture, rocks, people, branches) in except, with the same kind of polygons.
-3. Take what I ask for and add what would move by itself in such a picture. If there is a person or a character, add breath, blink, gaze and hair; the program will find the exact eyes and strands by itself. From 2 to 10 motions in total. Do not add what is not in the picture and what I did not ask for.
+3. Take what I ask for and add what would move by itself in such a picture. If there is a person, a character or an animal, add breath for each (and for a person also blink, gaze and hair); the program will find the exact eyes, pose and strands by itself. From 2 to 10 motions in total. Do not add what is not in the picture and what I did not ask for.
 4. title: the name of the wallpaper, about: one sentence on what it shows, name: a short label for the slider. All in the language of the description.
 5. Answer: one JSON code block right in the message, with no explanations and no comments.
 

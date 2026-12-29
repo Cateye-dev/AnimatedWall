@@ -85,6 +85,7 @@ class WebSocket:
             head += bytes([0x80 | 126]) + struct.pack('>H', n)
         else:
             head += bytes([0x80 | 127]) + struct.pack('>Q', n)
+        self.sock.settimeout(30)                           # после recv тут доли секунды, а занятый браузер дочитывает модель не сразу
         self.sock.sendall(head + b'\0\0\0\0' + data)       # маска из нулей: связь только внутри компьютера
 
     def recv(self, timeout):

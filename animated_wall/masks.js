@@ -477,17 +477,73 @@
   // ---- живой человек: что нашёл people.js, превращаем в маски его движений ----
   var ALIVE = { breath: 1, gaze: 1, blink: 1 };
   function alive(e) { return !!ALIVE[e.type] || e.type === 'sway' && (e.kind === 'hair' || e.kind === 'cloth'); }
-  function whose(e, who) {                                   // чат может обвести кого-то одного из многих. Обвёл неточно: берём с запасом
-    var list = polys(e.area).map(function (p) { var x = p.map(function (q) { return q[0] * A; }), y = p.map(function (q) { return q[1]; }); return [Math.min.apply(null, x), Math.min.apply(null, y), Math.max.apply(null, x), Math.max.apply(null, y)]; });
-    return who.people.filter(function (h) { return (h.eyes.length || e.type === 'breath' || e.type === 'sway' && h.hair) && (e.kind !== 'hair' || h.hair) && (!list.length || list.some(function (b) { return h.at[0] > b[0] - h.size && h.at[0] < b[2] + h.size && h.at[1] > b[1] - h.size && h.at[1] < b[3] + h.size; })); });
+  function whose(e, who, areaMask) {                         // чат может обвести кого-то одного из многих: сначала ищем точное попадание, и только если пусто — берём с запасом
+    var shapes = polys(e.area).filter(function (p) { return p && p.length; });
+    var list = shapes.map(function (p) { var x = p.map(function (q) { return q[0] * A; }), y = p.map(function (q) { return q[1]; }); return [Math.min.apply(null, x), Math.min.apply(null, y), Math.max.apply(null, x), Math.max.apply(null, y)]; });
+    var eligible = who.people.filter(function (h) { return (h.eyes.length || e.type === 'breath' || e.type === 'sway' && h.hair) && (e.kind !== 'hair' || h.hair); });
+    if (!list.length) { return eligible; }
+    function anchors(h) {
+      var pts = [h.at];
+      if (e.type === 'breath' && h.root) {
+        pts.push(h.root);
+        if (h.down && h.body) {
+          pts.push([h.root[0] + h.down[0] * h.body[0] * h.size, h.root[1] + h.down[1] * h.body[0] * h.size]);
+          if (h.animal) { pts.push([h.root[0] + h.down[0] * h.body[2] * h.size * 0.75, h.root[1] + h.down[1] * h.body[2] * h.size * 0.75]); }
+        }
+      }
+      return pts;
+    }
+    function inMask(pt) {
+      var gx = Math.min(W - 1, Math.max(0, Math.round(pt[0] / A * W))), gy = Math.min(H - 1, Math.max(0, Math.round(pt[1] * H)));
+      return areaMask[gy * W + gx] > 0.25;
+    }
+    function inBox(pt, b, pad) { return pt[0] > b[0] - pad && pt[0] < b[2] + pad && pt[1] > b[1] - pad && pt[1] < b[3] + pad; }
+    if (e.type === 'breath') {
+      var strict = eligible.filter(function (h) {
+        var pts = anchors(h);
+        return areaMask ? pts.some(inMask) : list.some(function (b) { return pts.some(function (pt) { return inBox(pt, b, 0.18 * h.size); }); });
+      });
+      if (strict.length) { return strict; }
+    }
+    return eligible.filter(function (h) {
+      var pad = h.size * (e.type === 'breath' ? 1.2 : 1), pts = anchors(h);
+      return list.some(function (b) { return pts.some(function (pt) { return inBox(pt, b, pad); }); });
+    });
   }
   function around(h, i) { var x = (i % W + 0.5) / W * A - h.at[0], y = ((i / W | 0) + 0.5) / H - h.at[1], c = Math.cos(h.turn), n = Math.sin(h.turn); return [(c * x + n * y) / h.size, (c * y - n * x) / h.size]; }      // место точки в осях этого лица
-  function person(e, who, t, c, lab) {
-    var list = whose(e, who), m = new Float32Array(N), i, u = 0; list.forEach(function (h) { u = Math.max(u, h.size); });
-    var r = Math.max(2, Math.round(0.1 * u * H)), soft = each(mean(mean(who.figure, r), r), 0.03, 0.45), put = { people: list.map(function (h) { return { at: [h.at[0] / A, h.at[1]], size: h.size, turn: h.turn, neck: h.neck, eyes: h.eyes, root: [h.root[0] / A, h.root[1]], down: h.down, body: h.body, from: [h.at[0] / A, h.at[1]] }; }) };
-    if (e.type === 'breath') { m = soft; }
+  function person(e, who, t, c, lab, g, px, guide, disc) {
+    var shapes = e.type === 'breath' ? polys(e.area).filter(function (p) { return p && p.length > 2; }) : [];
+    var areaMask = shapes.length && g ? raster(g, shapes) : null;
+    var list = whose(e, who, areaMask), m = new Float32Array(N), i, u = 0; list.forEach(function (h) { u = Math.max(u, h.size); });
+    if (!list.length) { return { mask: m, put: { people: [] } }; }
+    var r = Math.max(2, Math.round(0.1 * u * H)), soft = each(mean(mean(who.figure, r), r), 0.03, 0.45);
+    var put = { people: list.map(function (h) {
+      var o = { at: [h.at[0] / A, h.at[1]], size: h.size, turn: h.turn, neck: h.neck, eyes: h.eyes, root: [h.root[0] / A, h.root[1]], down: h.down, body: h.body, from: [h.at[0] / A, h.at[1]] };
+      if (h.mouth && e.type === 'gaze') { o.mouth = h.mouth; }
+      if (e.type === 'breath') {
+        if (h.pose) { o.pose = h.pose.map(function (p) { return [p[0] / A, p[1], p[2]]; }); }
+        if (h.parts) { o.parts = h.parts; }
+        if (h.animal) { o.animal = true; }
+      }
+      return o;
+    }) };
+    if (e.type === 'breath') {
+      m = soft.slice(); e.power = each(mean(shrink(who.figure), 2), 0.25, 0.75);
+      if (areaMask) {
+        var inArea = 0, allFig = 0, areaSum = 0;
+        for (i = 0; i < N; i++) { allFig += m[i]; inArea += m[i] * areaMask[i]; areaSum += areaMask[i]; }
+        if (list.some(function (h) { return h.animal; }) && areaSum > 0 && inArea < 0.18 * areaSum && px && guide) {
+          var seg = shape(g, e, px, guide, t, c, lab, disc);
+          m = each(mean(seg, Math.max(2, Math.round(0.05 * u * H))), 0.08, 0.55);
+          e.power = each(mean(shrink(seg), 2), 0.25, 0.75);
+        } else if (who.people.length > list.length || allFig > 0 && inArea > 0.12 * allFig && inArea < 0.78 * allFig) {
+          var clip = each(mean(areaMask, Math.max(4, Math.round(0.08 * u * H))), 0.10, 0.60);
+          for (i = 0; i < N; i++) { m[i] *= clip[i]; e.power[i] *= clip[i]; }
+        }
+      }
+    }
     if (e.type === 'gaze') { list.forEach(function (h) { for (i = 0; i < N; i++) { var z = around(h, i); m[i] = Math.max(m[i], soft[i] * smooth(2.1, 1.5, Math.hypot(z[0] / 0.9, z[1] / 1.1))); } }); }
-    if (e.type === 'blink') { list.forEach(function (h) { h.eyes.forEach(function (x) { var cx = (x[0] + x[2]) / 2, cy = (x[1] + x[3]) / 2, w = (x[2] - x[0]) * 0.75, t = (x[4] + x[5]) * 0.95; for (i = 0; i < N; i++) { var z = around(h, i); m[i] = Math.max(m[i], smooth(1.25, 0.85, Math.hypot((z[0] - cx) / w, (z[1] - cy) / t))); } }); }); }
+    if (e.type === 'blink') { list.forEach(function (h) { h.eyes.forEach(function (x) { var cx = (x[0] + x[2]) / 2, cy = (x[1] + x[3] + x[5] - x[4]) / 2, w = (x[2] - x[0]) * 0.72, t = (x[4] + x[5]) * 0.95; for (i = 0; i < N; i++) { var z = around(h, i); m[i] = Math.max(m[i], smooth(1.25, 0.85, Math.hypot((z[0] - cx) / w, (z[1] - cy) / t))); } }); }); }
     if (e.kind === 'cloth') { cloth(e, who, list, u, m, put, t, c, lab); }
     if (e.kind === 'hair') { hair(e, who, list, u, m, put, t, c, lab); }
     return { mask: m, put: put };
@@ -571,9 +627,14 @@
     for (i = 0; i < N; i++) { guide[i] = (px[4 * i] * 0.3 + px[4 * i + 1] * 0.59 + px[4 * i + 2] * 0.11) / 255; }
     var lights = effects.map(function (e) { return e.type === 'light' ? snap(lab, e) : null; });
     if (who) {
-      cv.height = 2 * H + 32; g.drawImage(who.maps, 0, 0); var rows = g.getImageData(0, 0, W, 2 * H).data, eyes = g.getImageData(0, 2 * H, W, 32).data; cv.height = H; who = { people: who.people }; ['figure', 'hair', 'cloth', 'skin'].forEach(function (name, k) { who[name] = new Float32Array(N); for (i = 0; i < N; i++) { who[name][i] = rows[4 * (k > 2 ? N + i : i) + k % 3] / 255; } });
-      effects.forEach(function (e, n) { if (alive(e)) { var made = person(e, who, t, c, lab), empty = !made.mask.some(function (v) { return v > 0.1; }); if (empty && e.type === 'sway' && e.area) { return; } masks[n] = made.mask; lights[n] = made.put; if (empty) { made.put.lost = true; }      // двигать нечего: движение уберёт scene.py. А волосы, которые показал чат, качнём как ветку
-       if (e.type === 'gaze' || e.type === 'blink') { e.power = new Float32Array(N); for (i = 0; i < 96 * W; i++) { e.power[i] = eyes[4 * (i % (32 * W)) + (i / (32 * W) | 0)] / 255; } } } });      // заплатки глаз едут в той же картинке: красный, под ним зелёный, под ним синий
+      var ts = Math.max(32, who.maps.naturalHeight - 2 * H);
+      cv.height = 2 * H + ts; g.drawImage(who.maps, 0, 0); var rows = g.getImageData(0, 0, W, 2 * H).data, eyes = g.getImageData(0, 2 * H, W, ts).data; cv.height = H; who = { people: who.people };
+      ['figure', 'hair', 'cloth', 'skin'].forEach(function (name, k) { who[name] = new Float32Array(N); for (i = 0; i < N; i++) { who[name][i] = rows[4 * (k > 2 ? N + i : i) + k % 3] / 255; } });
+      effects.forEach(function (e, n) { if (alive(e)) { var made = person(e, who, t, c, lab, g, px, guide, disc), empty = !made.mask.some(function (v) { return v > 0.1; }); if (empty && e.type === 'sway' && e.area) { return; } masks[n] = made.mask; lights[n] = made.put; if (empty) { made.put.lost = true; }      // двигать нечего: движение уберёт scene.py. А волосы, которые показал чат, качнём как ветку
+       if (e.type === 'gaze' || e.type === 'blink') {
+         made.put.tile = ts; e.power = new Float32Array(N); e.tint = new Float32Array(N);
+         for (i = 0; i < ts * W; i++) { e.power[i] = eyes[4 * i] / 255; e.tint[i] = eyes[4 * i + 1] / 255; e.power[i + ts * W] = eyes[4 * i + 2] / 255; }
+       } } });      // карты глаз едут в G (R, под ним B) и B (G) каналах маски: до 96×96 на тайл
     }
     effects = effects.map(function (e, n) { return Object.assign({}, e, lights[n] || {}); });
     effects.forEach(function (e, n) {

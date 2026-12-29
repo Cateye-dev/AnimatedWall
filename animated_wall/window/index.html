@@ -32,6 +32,9 @@
   <symbol id="i-sky" viewBox="0 0 20 20"><path d="M6.2 15h7.9a3.1 3.1 0 0 0 .5-6.2 4.7 4.7 0 0 0-9-.8A3.6 3.6 0 0 0 6.2 15z"/></symbol>
   <symbol id="i-fire" viewBox="0 0 20 20"><path d="M10 17.2c-3.1 0-5.2-2-5.2-4.8 0-3.4 3.1-4.9 3.3-9 2.7 1.3 4 3.4 3.8 5.7.8-.4 1.3-1.1 1.4-2 1.3 1.5 1.9 3.2 1.9 5.3 0 2.8-2.1 4.8-5.2 4.8z"/></symbol>
   <symbol id="i-full" viewBox="0 0 20 20"><path d="M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4"/></symbol>
+  <symbol id="i-orig" viewBox="0 0 20 20"><path d="M10 3.2v13.6M3.8 5.8h4.2v8.4H3.8zM12 5.8h4.2v8.4H12z"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 20 20"><path d="M4.5 10a5.5 5.5 0 1 0 1.6-3.9L4.5 7.7M4.5 4.2v3.5H8"/></symbol>
+  <symbol id="i-stars" viewBox="0 0 20 20"><path d="m10 3.4 1.6 4.4 4.4 1.6-4.4 1.6-1.6 4.4-1.6-4.4-4.4-1.6 4.4-1.6z"/></symbol>
   <defs>
     <linearGradient id="g-sky" x2="0" y2="1"><stop class="a1"/><stop class="a2" offset=".62"/><stop class="a3" offset="1"/></linearGradient>
     <linearGradient id="g-far" x2="0" y2="1"><stop class="a4"/><stop class="a3" offset="1"/></linearGradient>
@@ -62,6 +65,11 @@
   <span id="title"></span>
   <button id="again" class="quiet"><svg><use href="#i-plus"/></svg><span data-word="again"></span></button>
   <i></i>
+  <div id="chat-dock" hidden>
+    <span id="chat-dock-name"></span>
+    <button id="drop-chat" class="quiet"><svg><use href="#i-cross"/></svg></button>
+  </div>
+  <button id="reopen-chat" class="quiet" hidden><span data-word="reopenChat"></span></button>
   <div class="menu" id="tongue">
     <button class="quiet" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-globe"/></svg><span></span></button>
     <div role="menu" hidden></div>
@@ -71,6 +79,7 @@
     <div id="chats" role="menu" hidden>
       <div></div>
       <label><input class="claude" type="checkbox"><span data-word="claudeSends"></span><small data-word="claudeRisk"></small></label>
+      <label><input class="autoclose" type="checkbox" checked><span data-word="autoClose"></span><small data-word="autoCloseMore"></small></label>
     </div>
   </div>
   <nav>
@@ -168,36 +177,54 @@
         <p></p>
       </div>
       <img id="cover" alt="" hidden>
-      <ol id="steps"></ol>
+      <img id="orig-img" alt="" hidden>
+      <div id="work-box">
+        <div id="work-dots"></div>
+        <p id="work-badge" hidden></p>
+        <ol id="steps"></ol>
+        <p id="work-autoclose" hidden></p>
+      </div>
+      <p id="zone-tag" hidden></p>
       <p id="chip" hidden></p>
       <button id="clear"><svg><use href="#i-cross"/></svg></button>
       <div id="shield"></div>
       <p id="leave"></p>
+      <div id="tools">
+        <button id="pause" class="plain" aria-pressed="false"><svg><use href="#i-pause"/></svg><span></span></button>
+        <button id="sound" class="plain" aria-pressed="false"><svg><use href="#i-sound"/></svg><span data-word="sound"></span></button>
+        <button id="orig" class="plain" aria-pressed="false" hidden><svg><use href="#i-orig"/></svg><span data-word="orig"></span></button>
+        <button id="full" class="plain"><svg><use href="#i-full"/></svg><span data-word="full"></span></button>
+      </div>
     </div>
   </section>
 
-  <div id="tools">
-    <button id="sound" class="plain" aria-pressed="false"><svg><use href="#i-sound"/></svg><span data-word="sound"></span></button>
-    <button id="pause" class="plain" aria-pressed="false"><svg><use href="#i-pause"/></svg><span></span></button>
-    <button id="full" class="plain"><svg><use href="#i-full"/></svg><span data-word="full"></span></button>
-    <div class="menu" id="spares">
+  <aside id="tuning">
+    <div class="side-head">
+      <h2 data-word="settings"></h2>
+      <button id="reset" class="quiet" hidden><svg><use href="#i-reset"/></svg></button>
+    </div>
+    <div id="presets" class="presets" role="group" hidden>
+      <button data-preset="calm" data-word="presetCalm"></button>
+      <button data-preset="natural" data-word="presetNatural"></button>
+      <button data-preset="lively" data-word="presetLively"></button>
+    </div>
+    <div id="knobs"></div>
+    <div class="menu" id="spares" hidden>
       <button class="plain" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-plus"/></svg><span data-word="add"></span></button>
       <div role="menu" hidden></div>
     </div>
-  </div>
-
-  <aside id="tuning">
-    <h2 data-word="settings"></h2>
-    <div id="knobs"></div>
     <button id="origin" class="link" hidden></button>
   </aside>
 
   <aside id="export">
     <h2 data-word="here"></h2>
     <div id="places"></div>
-    <h2 data-word="everyone"></h2>
-    <button id="workshop" class="plain" data-word="workshop"></button>
-    <p id="rights" data-word="rights" hidden></p>
+    <div class="ws-box">
+      <h2 data-word="everyone"></h2>
+      <p id="ws-ready" data-word="wsReady" hidden></p>
+      <button id="workshop" class="plain" data-word="workshop"></button>
+      <p id="rights" data-word="rights" hidden></p>
+    </div>
   </aside>
 
   <section id="strip">
@@ -220,9 +247,13 @@
 
   <section id="change">
     <h2><span data-word="change"></span><button id="mark" class="link"></button></h2>
-    <div>
-      <textarea id="wish" spellcheck="false" maxlength="2000"></textarea>
-      <button id="send" class="plain" data-word="send"></button>
+    <div class="ask-wrap">
+      <div id="quick-wishes" hidden></div>
+      <div class="ask-box">
+        <textarea id="wish" spellcheck="false" maxlength="2000"></textarea>
+        <button id="mode-chip" class="quiet" hidden></button>
+        <button id="send" class="plain" data-word="send"></button>
+      </div>
     </div>
   </section>
 </main>
@@ -233,6 +264,7 @@
   <p id="hint"></p>
   <span id="dots" hidden></span>
   <button id="undo" class="plain" data-word="undo" hidden></button>
+  <button id="keep-chat" class="plain" data-word="keepChat" hidden></button>
   <button id="stop" class="plain" data-word="stop"></button>
   <button id="another" class="plain" data-word="another" hidden></button>
   <button id="back" class="plain" data-word="back"></button>

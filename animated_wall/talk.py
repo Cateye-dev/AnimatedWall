@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import browser, desktop, wall
+from .chats import address
 from .job import Trouble
 from .lang import tr
 from .loop import Loop
@@ -27,6 +28,7 @@ HIDDEN = 1.5                                           # секунд ждём, 
 LATE = 150                                             # секунд ждём картинку молча, потом говорим, что её можно перетащить
 SMALL = 40                                             # знаков в поле остаётся после отправки: подсказка сайта
 SIGN_IN = re.compile(r'/(?:login|log-in|logout|auth|signin|sign-in|signup|onboarding|magic-link|verify)\b')
+SIGN_IN_TITLE = re.compile(r'\b(?:log\s*in|sign\s*in|sign\s*up|auth|account|вход|войти|авториз\w*|регистр\w*)\b', re.I)
 CLOSED = 'Окно чата закрыто. Открыть снова?'
 TIPS = {'copy': 'Чат ответил? Нажми «Копировать»', 'both': 'Чат ответил? Нажми «Копировать» или «Скачать»'}
 
@@ -40,19 +42,26 @@ class Got:
 
 
 def is_page_of(chat, url):
-    """Страница самого чата, а не вход в него. Адрес не прочитался: верим полю ввода."""
+    """Страница самого чата, а не вход в него. Пустой адрес не считаем доверенным."""
     if not url:
-        return True
+        return False
     parts = urlsplit(url)
-    return chat.owns(parts.hostname) and not SIGN_IN.search(parts.path)
+    return parts.scheme == urlsplit(chat.url).scheme and chat.owns(parts.hostname) and not SIGN_IN.search(parts.path)
+
+
+def opening(job):
+    """Какой это шаг, пока открываем чат и ждём входа. Обычно вставка просьбы, а у «Вернуть чат» просьбы нет."""
+    return 'chat' if 'chat' in job.steps else 'paste'
 
 
 def conversation(chat, url):
     """Адрес разговора или '': на странице нового разговора его ещё нет."""
-    url = (url or '').split('?')[0].split('#')[0].rstrip('/')
-    parts, start = urlsplit(url), urlsplit(chat.url).path.rstrip('/')
+    clean = address((url or '').split('?')[0].split('#')[0].rstrip('/'))
+    if not clean:
+        return ''
+    parts, start = urlsplit(clean), urlsplit(chat.url).path.rstrip('/')
     ours = parts.scheme == urlsplit(chat.url).scheme and chat.owns(parts.hostname) and not SIGN_IN.search(parts.path)
-    return url if ours and len(parts.path) > len(start) + 8 else ''
+    return clean if ours and len(parts.path) > len(start) + 8 else ''
 
 
 class Talk:
@@ -85,11 +94,16 @@ class Talk:
             time.sleep(0.02)
         return box[0][1] if box[0][0] == 'ok' else None
 
-    def close(self):
-        """Окно больше не нужно: открываем следующее. Если человек в нём что-то пишет или входит, не трогаем."""
-        found = self.look('has_input', 2) if self.alive() else None
-        if found and found[0] == 'ok' and self.look('field_length', 2) == self.empty:
-            desktop.close_window(self.hwnd)
+    def close(self, force=False):
+        """Окно больше не нужно: открываем следующее или работа завершена. Если человек в нём что-то пишет или входит,
+        не трогаем (кроме явного нажатия кнопки «Закрыть чат»)."""
+        if force:
+            if self.alive():
+                desktop.close_window(self.hwnd)
+        else:
+            found = self.look('has_input', 2) if self.alive() else None
+            if found and found[0] == 'ok' and self.look('field_length', 2) == self.empty:
+                desktop.close_window(self.hwnd)
         self.eyes.close()
         self.hwnd = None
 
@@ -97,11 +111,12 @@ class Talk:
 
     def open(self, job, url=''):
         """Новое окно чата. url: прежний разговор, если он есть."""
+        url = conversation(self.chat, url) if url else ''
         b = browser.choose()
         if not b:
             raise Trouble(tr('нужен Edge или Chrome: чат открывается в нём'))
         while True:
-            job.step('paste', 'open')
+            job.step(opening(job), 'open')
             self.hwnd = browser.open_chat(b, self.chat, self.window.beside(), url or None)
             if self.hwnd:
                 self.window.join(self.hwnd)
@@ -120,6 +135,11 @@ class Talk:
             job.sleep(0.4)
         return ''
 
+    def title_matches(self):
+        """Когда адрес страницы не прочитался: верим только окну, чей заголовок называет этот чат и не похож на вход."""
+        title = desktop.window_title(self.hwnd).replace('\u200b', '').strip().lower()
+        return browser.matches(title, self.chat) and not SIGN_IN_TITLE.search(title)
+
     def ready(self, job):
         """Дождаться страницы чата с полем ввода: она грузится или человек входит. False: окно закрыли."""
         since, seen = time.monotonic(), 0
@@ -127,13 +147,14 @@ class Talk:
             if not self.alive():
                 return False
             found, url = self.look('has_input'), self.look('page_url')
-            ours, waited = is_page_of(self.chat, url), time.monotonic() - since
-            good = bool(found) and found[0] == 'ok' and ours and (bool(url) or waited > BLIND)
+            waited = time.monotonic() - since
+            ours = is_page_of(self.chat, url) if url else (waited > BLIND and self.title_matches())
+            good = bool(found) and found[0] == 'ok' and ours
             seen = seen + 1 if good else 0
-            if not good and self.inside and ours and waited > HIDDEN:
+            if not good and self.inside and (is_page_of(self.chat, url) if url else self.title_matches()) and waited > HIDDEN:
                 return True                            # поле было и пропало: его закрыло окошко сайта, вставка уберёт его сама
             if not good and waited > LOADING:
-                job.step('paste', 'login')
+                job.step(opening(job), 'login')
             job.sleep(0.4)
         self.inside = True
         return True

@@ -26,6 +26,8 @@ SEES = re.compile(r'vl\b|vision|llava|gemma-?[34]|pixtral|minicpm-?v|internvl|mo
 LOOK, WAIT = 2, 900                                    # секунд: есть ли там модель и сколько ждать её следующего слова. Большая сначала грузится с диска
 SIDE = 1280                                            # точек: крупнее картинку модель всё равно уменьшит
 LONGEST = 1024 * 1024                                  # знаков: столько не бывает, модель пошла по кругу
+MAX_LINE = 256 * 1024                                  # байт в одной строке SSE: защита от исчерпания памяти
+MAX_STREAM = 8 * LONGEST                               # байт сырого потока SSE за один ответ
 # Модель ответила одними словами: для нас это всё равно что оборванный ответ, разметка или код
 NOTHING = ('{{"animated-wall": "{}"', '<!doctype html>\n<!-- animated-wall {} -->\n<html>')
 
@@ -66,7 +68,8 @@ def recognize(url):
     parts, names = urlsplit(url), models(url) if url.startswith('http:') else []
     if not names:
         return '' if names is None else url
-    name = parts.fragment or next((n for n in names if SEES.search(n)), names[0])
+    frag = ''.join(c for c in parts.fragment if ord(c) >= 32 and ord(c) != 127)[:200]
+    name = frag or next((n for n in names if SEES.search(n)), names[0])
     return f'http://{parts.netloc}{MODEL}#{name}'
 
 
@@ -149,14 +152,28 @@ class Server:
             r = c.getresponse()
             if r.status != 200:
                 self.refuse(r.read(2000).decode('utf-8', 'replace'))
-            for line in r:
+            chars = raw = 0
+            while True:
+                line = r.readline(MAX_LINE + 1)
+                if not line:
+                    break
+                raw += len(line)
+                if len(line) > MAX_LINE or raw > MAX_STREAM:
+                    break
                 if not line.startswith(b'data:') or line[5:].strip() == b'[DONE]':
                     continue
                 part = json.loads(line[5:])
                 if part.get('error'):
                     self.refuse(json.dumps(part['error'], ensure_ascii=False))
-                out += [(choice.get('delta') or {}).get('content') or '' for choice in part.get('choices') or []]
-                if len(out) > LONGEST:
+                for choice in part.get('choices') or []:
+                    piece = (choice.get('delta') or {}).get('content') or ''
+                    if piece:
+                        left = LONGEST - chars
+                        if left <= 0:
+                            break
+                        out.append(piece[:left])
+                        chars += min(len(piece), left)
+                if chars >= LONGEST:
                     break
             job.go_on()                                # остановил человек: связь оборвали мы сами
             return ''.join(out)

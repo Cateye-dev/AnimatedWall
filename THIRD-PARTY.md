@@ -10,6 +10,8 @@ sky, the water, people and other places on a picture and to understand short wis
 | USER2-small, a model that turns a phrase into numbers, converted to ONNX and reduced to 8 bits (`words/model.onnx`) | Apache License 2.0 | `USER2-small.txt` | https://huggingface.co/deepvk/USER2-small, https://huggingface.co/onnx-community/USER2-small-ONNX |
 | Anime-Face-Segmentation, UNet weights converted to ONNX, half precision (`parts.onnx`): hair, eyes, skin and clothes of a drawn character | MIT, Copyright (c) 2025 siyeong | `anime-face-segmentation.txt` | https://github.com/siyeong0/Anime-Face-Segmentation |
 | anime-face-detector, HRNetV2 landmark weights converted to ONNX, half precision (`points.onnx`): 28 points of a drawn face | MIT, Copyright (c) 2021 hysts | `anime-face-detector.txt` | https://github.com/hysts/anime-face-detector, https://huggingface.co/hysts/anime-face-detector-hrnetv2 |
+| MediaPipe Face Landmarker & Iris, converted to ONNX, half precision (`face.onnx`, `iris.onnx`): 478 facial landmarks, eyelid contours and iris rings | Apache License 2.0 | `mediapipe.txt` | https://github.com/google-ai-edge/mediapipe |
+| RTMPose (Body7 & AP-10K), converted to ONNX (`pose.onnx` FP16, `animal.onnx` INT8): 17 human and 17 animal body keypoints (shoulders, elbows, wrists, hips, knees, ankles, paws, tail) | Apache License 2.0 | `rtmpose.txt` | https://github.com/open-mmlab/mmpose |
 | ONNX Runtime Web 1.31.1 (`ort.*`, `ort-wasm-*`) | MIT, and the licenses of the libraries inside it | `onnxruntime.txt`, `onnxruntime-others.txt` | https://github.com/microsoft/onnxruntime |
 
 EfficientViT-Seg was trained on the ADE20K data set. Its pictures are for non-commercial research only and are not part of

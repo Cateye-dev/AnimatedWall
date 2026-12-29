@@ -554,7 +554,7 @@ class Asked(Home):
             self.ask('drop', 'без воды', files=[str(picture)])
             self.until(lambda: self.news and self.news[-1]['news'] == 'sheet' and self.news[-1]['value']['done'])
         places = [(s['text'], s['now'], s['sure']) for s in self.news[-1]['value']['wall']['settings'] if s['place'] >= 0]
-        self.assertEqual(places, [('Небо', 1, True), ('Вода', 0, True), ('Туман', 0, False)])
+        self.assertEqual(places, [('Небо', 0.35, True), ('Вода', 0, True), ('Туман', 0, False)])
 
     def author_stays(self, saved):
         """Автор, лицензия и ссылка остаются с чужой картинкой, что бы человек ни стёр. Уже сказанное второй раз не пишем."""
@@ -676,6 +676,11 @@ class RealWindow(unittest.TestCase):
             self.assertLess(max(seen) - min(seen), 0.25 * seen[0], (title, seen))
             self.assertLess(moves, 0.0005, title)
 
+    def test_nothing_hides_under_the_bottom_bar(self):
+        out = self.run_window('fits')
+        self.assertEqual(len(out), 12)
+        self.assertEqual({name: over for name, over in out.items() if max(over) > 0}, {})
+
     def test_usual_work(self):
         out = self.run_window('usual')
         self.assertEqual(out['start'][1:], ['Создать', 2])                             # на первом листе видны обе прежние работы
@@ -712,9 +717,9 @@ class RealWindow(unittest.TestCase):
         self.assertEqual((out['cards'], sorted(out['will'])), ([['Lake Bled from the mountain', 'Ann Lee, CC BY-SA 4.0']], ['sky', 'water']))
         self.assertEqual((out['before'], out['chosen'][0]), (True, False))             # «Оживить» нажимается, когда уже есть что
         self.assertIn('Ann Lee, CC BY-SA 4.0', out['chosen'][1])
-        self.assertEqual((out['made'], out['title']), ({'Звёзды': 1, 'Луна': 1, 'Море': 1}, ['Lake Bled from the mountain', 'Картинка: Ann Lee, CC BY-SA 4.0']))
-        self.assertEqual((out['words'][1], out['after_words']), (0, out['made'] | {'Море': 0, 'Птицы': 1}))
-        self.assertEqual((out['mood'][1], out['after_mood']), (0, out['after_words'] | {'Сердечки': 1}))                       # «романтично» в списке слов нет: поняла модель
+        self.assertEqual((out['made'], out['title']), ({'Звёзды': 0.4, 'Луна': 0.25, 'Море': 0.3}, ['Lake Bled from the mountain', 'Картинка: Ann Lee, CC BY-SA 4.0']))
+        self.assertEqual((out['words'][1], out['after_words']), (0, out['made'] | {'Море': 0, 'Птицы': 0.25}))
+        self.assertEqual((out['mood'][1], out['after_mood']), (0, out['after_words'] | {'Сердечки': 0.25}))                       # «романтично» в списке слов нет: поняла модель
         self.alive(out['moves'], 0.0005)
 
     def test_second_start_opens_the_file_in_the_first_window(self):

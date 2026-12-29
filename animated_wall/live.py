@@ -40,6 +40,7 @@ CLOCK = '''(() => {
     timers.set(++last, { f, a, at: now + every, every }); return last; };
   window.clearTimeout = window.clearInterval = id => { timers.delete(id); };
   const run = (f, ...a) => { if (typeof f === 'function') f(...a); };
+  window.__awClockReset = () => { now = 0; last = 0; seed = 20261225; frames.clear(); timers.clear(); };
   window.__awStep = (ms, music) => {
     const end = now + ms;
     while (now < end - 1e-6) {
@@ -98,7 +99,7 @@ def setting_call(name, value):
 
 class LiveCheck:
     def __init__(self, exe, html, settings, report, background=None, own=False):
-        self.settings, self.r = settings, report
+        self.settings, self.r, self.own = settings, report, own
         page = protected(html) if own else locked(html, NO_FILES)                       # с тем же замком, что и в готовых обоях
         self.ours = page.count('\n') - html.count('\n')                                 # столько строк дописали сверху: чат ищет ошибку в своём файле
         self.files = {'/index.html': ('text/html; charset=utf-8', page.encode('utf-8'), *([] if own else [SANDBOX]))}
@@ -171,11 +172,17 @@ class LiveCheck:
         elif motion < 0.002:
             self.r.warn.append('движение почти не видно')
         if has['livelyAudioListener']:
+            music_opt = next((s for s in self.settings.items if s.type == 'checkbox' and s.name == 'music' and not s.value), None)
+            if music_opt:
+                page.js(setting_call('music', True))
             quiet = page.picture(0.5)
             for i in range(30):
                 page.js(f'livelyAudioListener(__awMusic({i / 30})); undefined')
                 page.pump(1 / 30)
             self.r.facts['music'] = difference(quiet, page.picture(0.5)) > 0.0002
+            if music_opt:
+                page.js(setting_call('music', False))
+                page.js('livelyAudioListener(new Array(128).fill(0)); undefined')
         if has['livelyWallpaperPlaybackChanged']:
             page.js('livelyWallpaperPlaybackChanged(\'{"IsPaused":true}\'); undefined')
             page.pump(0.4)
@@ -236,6 +243,7 @@ class LiveCheck:
         page = cdp.Page(browser, self.files, 960, 540)
         page.before_load(CLOCK)
         page.before_load(MUSIC)
+        self._fast = False
         self.base = self.shot(page, None, {})
         # Два одинаковых запуска рисуют одно и то же до точки. Если вдруг нет, мелкую разницу за дело не считаем
         noise = difference(self.base, self.shot(page, None, {}), 0)
@@ -259,8 +267,18 @@ class LiveCheck:
 
     def shot(self, page, changed, base):
         """Снимок через 3 секунды своих часов. На середине меняем одну настройку, как человек ползунком."""
-        page.open()
-        page.pump(0.15)                # картинка background.jpg успевает раскодироваться
+        reused = False
+        if self._fast and not page.errors:
+            try:
+                reused = bool(page.js('window.__awClockReset(); window.__awReset()'))
+            except cdp.CdpError:
+                self._fast = False
+        if not reused:
+            page.open()
+            page.pump(0.15)            # картинка background.jpg успевает раскодироваться
+            if self.own:
+                page.pump(5, lambda: page.errors or page.js('!!window.__awReady'))
+                self._fast = not page.errors and bool(page.js('typeof window.__awReset === "function" && !!window.__awReady'))
         self.apply_defaults(page, **base)
         self.step(page, 1500)
         if changed is not None:
@@ -287,6 +305,7 @@ class LiveCheck:
             self.broken(s, other_value(s) if s and value is None else value, e)
 
     def broken(self, s, value, e):
+        self._fast = False
         text = tr('ошибка, когда настройка «{}» ({}) равна {}: {}', s.text, s.name, value, e) if s else tr('ошибка на ходу: {}', e)
         if text not in self.r.block:
             self.r.block.append(text)

@@ -2,6 +2,7 @@
 
 Большая часть перенесена из другого проекта автора (Cateye-dev, MIT).
 """
+import base64
 import ctypes
 import os
 import struct
@@ -9,7 +10,7 @@ import time
 from ctypes import wintypes as W
 from pathlib import Path
 
-from .winapi import GUID, MONITORENUMPROC, WNDENUMPROC, dwmapi, gdi32, kernel32, ntdll, ole32, shell32, user32
+from .winapi import GUID, MONITORENUMPROC, WNDENUMPROC, crypt32, dwmapi, gdi32, kernel32, ntdll, ole32, shell32, user32
 
 CF_UNICODETEXT, CF_HDROP, CF_DIB = 13, 15, 8
 FOLDER_DOWNLOADS = '{374DE290-123F-4565-9164-39C4925E467B}'
@@ -307,6 +308,12 @@ def _clip_marks():
             ('ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard')]
 
 
+def _clip_private():
+    """Те же пометки для наших временных вставок, чтобы просьбы и картинки не попадали в историю Win+V и облако."""
+    marks = _clip_marks()
+    return [(fmt, payload) for fmt, payload in zip(marks, (b'\0', bytes(4), bytes(4))) if fmt]
+
+
 def clipboard_seq():
     """Номер содержимого буфера: меняется при каждой записи, нашей или чужой."""
     return user32.GetClipboardSequenceNumber()
@@ -346,14 +353,67 @@ def clipboard_text():
 
 def clipboard_set_text(text, owner=None, expected=None):
     text = str(text).encode('utf-16-le', 'replace') + b'\0\0'
-    return _clip_write([(CF_UNICODETEXT, text)], owner, expected)
+    return _clip_write([(CF_UNICODETEXT, text), *_clip_private()], owner, expected)
 
 
 def clipboard_set_files(paths, owner=None, expected=None):
     """Файлы в буфер, как «Копировать» в Проводнике: структура DROPFILES и пути, в конце двойной ноль."""
     body = ''.join(str(p) + '\0' for p in paths) + '\0'
     head = struct.pack('<IiiII', 20, 0, 0, 0, 1)       # pFiles=20, точка (0,0), fNC=0, fWide=1
-    return _clip_write([(CF_HDROP, head + body.encode('utf-16-le', 'surrogatepass'))], owner, expected)
+    return _clip_write([(CF_HDROP, head + body.encode('utf-16-le', 'surrogatepass')), *_clip_private()], owner, expected)
+
+
+# --- защита секретов (Windows DPAPI) ---
+
+DPAPI_PREFIX = 'dpapi:'
+
+
+class DATA_BLOB(ctypes.Structure):
+    _fields_ = [('cbData', W.DWORD), ('pbData', ctypes.c_void_p)]
+
+
+def protect_secret(text):
+    """Зашифровать строку через Windows DPAPI (доступна только текущему пользователю на этом компьютере)."""
+    if not text:
+        return ''
+    if not crypt32:
+        return str(text)
+    raw = str(text).encode('utf-8')
+    buf = ctypes.create_string_buffer(raw, len(raw))
+    in_blob, out_blob = DATA_BLOB(len(raw), ctypes.cast(buf, ctypes.c_void_p)), DATA_BLOB()
+    if not crypt32.CryptProtectData(ctypes.byref(in_blob), 'AnimatedWall', None, None, None, 0x01, ctypes.byref(out_blob)):
+        raise OSError(f'CryptProtectData failed: {ctypes.get_last_error()}')
+    try:
+        protected = ctypes.string_at(out_blob.pbData, out_blob.cbData)
+    finally:
+        if out_blob.pbData:
+            kernel32.LocalFree(out_blob.pbData)
+    return DPAPI_PREFIX + base64.b64encode(protected).decode('ascii')
+
+
+def unprotect_secret(text):
+    """Расшифровать строку DPAPI. Обычную (старую незашифрованную) строку возвращает как есть для мягкого перехода."""
+    if not isinstance(text, str) or not text:
+        return ''
+    if not text.startswith(DPAPI_PREFIX):
+        return text
+    if not crypt32:
+        return ''
+    try:
+        raw = base64.b64decode(text[len(DPAPI_PREFIX):], validate=True)
+    except ValueError:
+        return ''
+    if not raw:
+        return ''
+    buf = ctypes.create_string_buffer(raw, len(raw))
+    in_blob, out_blob = DATA_BLOB(len(raw), ctypes.cast(buf, ctypes.c_void_p)), DATA_BLOB()
+    if not crypt32.CryptUnprotectData(ctypes.byref(in_blob), None, None, None, None, 0x01, ctypes.byref(out_blob)):
+        return ''
+    try:
+        return ctypes.string_at(out_blob.pbData, out_blob.cbData).decode('utf-8', 'replace')
+    finally:
+        if out_blob.pbData:
+            kernel32.LocalFree(out_blob.pbData)
 
 
 # --- клавиши ---

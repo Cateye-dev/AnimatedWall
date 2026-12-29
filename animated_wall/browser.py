@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import desktop
+from .chats import OTHER, address
 
 EXTRA = []                                             # ещё ключи для окна чата: нужны только проверкам
 HTTPS_CHOICE = r'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice'
@@ -81,19 +82,23 @@ def matches(title, chat):
 def open_chat(browser, chat, rect, url=None, wait=15.0):
     """Открыть чат в новом окне в прямоугольнике rect (x, y, ширина, высота) и дождаться окна. None: не появилось."""
     exe = find(browser)
-    if not exe:
+    target = address(url or chat.url)
+    if not exe or not target:
         return None
     x, y, w, h = rect
     k = desktop.system_scale()                 # браузер ждёт размеры в точках Windows, а мы считаем в настоящих
     before = set(app_windows(browser))
-    subprocess.Popen([exe, f'--app={url or chat.url}', f'--window-size={round(w / k)},{round(h / k)}',
+    subprocess.Popen([exe, f'--app={target}', f'--window-size={round(w / k)},{round(h / k)}',
                       f'--window-position={round(x / k)},{round(y / k)}', *EXTRA],
                      creationflags=0x00000008, close_fds=True)                 # DETACHED_PROCESS
     start = time.monotonic()
     while time.monotonic() < start + wait:
         fresh = {h: t for h, t in app_windows(browser).items() if h not in before}
-        # Прежний разговор подписан своим именем, а не именем чата: через пару секунд верим и такому новому окну
-        hwnd = next((h for h, t in fresh.items() if matches(t, chat)), None) or (next(iter(fresh), None) if time.monotonic() > start + 3 else None)
+        # Прежний разговор подписан своим именем, а не именем чата, и сайт со своим адресом тоже бывает подписан как угодно:
+        # через пару секунд верим такому новому окну (не приватному)
+        hwnd = next((h for h, t in fresh.items() if matches(t, chat)), None)
+        if not hwnd and (url or chat.id == OTHER) and time.monotonic() > start + 3:
+            hwnd = next((h for h, t in fresh.items() if not t.endswith(('[inprivate]', '(incognito)'))), None)
         if hwnd:
             desktop.set_window_bounds(hwnd, rect)      # открытый раньше браузер мог вспомнить свой размер
             return hwnd

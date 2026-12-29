@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Animated Wall version / Версия программы
-      placeholder: "e.g. 1.2.1"
+      placeholder: "e.g. 1.2.2"
     validations:
       required: true
 

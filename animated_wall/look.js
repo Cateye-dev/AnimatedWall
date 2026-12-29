@@ -9,7 +9,8 @@
   'use strict';
   var GROUPS = {                                             // номера видов в списке ADE20K, с нуля
     sky: [2], sea: [26], river: [60, 113], lake: [21, 128, 109], glass: [8], hearth: [49], lamp: [36, 82, 85, 87, 134],
-    home: [1, 25, 48, 79, 84], pane: [8, 18], figure: [12], still: [16, 34, 46, 13, 9, 29, 4, 17, 66, 72, 12], plants: [4, 9, 17, 29, 66, 68, 72],
+    home: [1, 25, 48, 79, 84], pane: [8, 18], figure: [12], animal: [126], still: [16, 34, 46, 13, 9, 29, 4, 17, 66, 72, 12, 126], plants: [4, 9, 17, 29, 66, 68, 72],
+    foliage: [4, 17, 66, 72], fabric: [18, 86, 114, 148, 149], curtain: [18], boat: [76, 103], sign: [43, 143],
     street: [1, 2, 4, 6, 9, 11, 13, 16, 21, 25, 26, 29, 32, 34, 46, 48, 52, 60, 61, 68, 72, 84, 87, 91, 94, 113, 128],
     inside: [3, 5, 7, 10, 14, 15, 18, 19, 23, 24, 28, 30, 33, 35, 36, 37, 39, 45, 47, 49, 50, 53, 62, 63, 64, 65, 70, 71, 73, 74, 75],
     room: [0, 3, 5, 7, 10, 15, 18, 19, 22, 23, 24, 27, 28, 30, 33, 35, 36, 39, 44, 45, 47, 49, 57, 62, 64, 70, 71, 73, 85, 97, 110, 131, 134] };
@@ -421,11 +422,43 @@
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, navigator.hardwareConcurrency - 1)) : 1; ort.env.wasm.wasmPaths = '/';
   }
   async function people(image, a, b, urls, hints) {          // не вышло, например не хватило памяти: небо, вода и огонь оживут и без этого, а причина уйдёт в журнал
-    try { return await awPeople(image, agree(a, b, 'figure'), urls, hints); } catch (e) { return { people: [], trouble: String(e && e.message || e).slice(0, 200) }; }
+    try { return await awPeople(image, agree(a, b, 'figure'), urls, hints, agree(a, b, 'animal')); } catch (e) { return { people: [], trouble: String(e && e.message || e).slice(0, 200) }; }
   }
-  function lively(who) {                                     // движения человека. Точное место каждого masks.js возьмёт у people.js
+  function lively(who) {                                     // движения человека и животного. Точное место каждого masks.js возьмёт у people.js
     var out = [], seen = who ? who.people : [], face = seen.some(function (h) { return h.eyes.length; });
-    if (seen.length) { out.push({ type: 'breath', name: 'Дыхание' }); }
+    var humans = seen.filter(function (h) { return !h.animal; }), animals = seen.filter(function (h) { return h.animal; });
+    if (humans.length && animals.length) {
+      var A = W / H;
+      function unionBox(arr) {
+        var b = [1, 1, 0, 0];
+        arr.forEach(function (h) {
+          var hb = h.box || [Math.max(0, h.at[0] / A - 0.18), Math.max(0, h.at[1] - 0.18), Math.min(1, h.at[0] / A + 0.18), Math.min(1, h.at[1] + 0.55)];
+          b[0] = Math.min(b[0], hb[0]); b[1] = Math.min(b[1], hb[1]); b[2] = Math.max(b[2], hb[2]); b[3] = Math.max(b[3], hb[3]);
+        });
+        return b;
+      }
+      function rectPct(b) {
+        var x0 = +(100 * b[0]).toFixed(1), y0 = +(100 * b[1]).toFixed(1), x1 = +(100 * b[2]).toFixed(1), y1 = +(100 * b[3]).toFixed(1);
+        return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
+      }
+      var hBox = unionBox(humans), aBox = unionBox(animals);
+      var hx = humans.reduce(function (s, h) { return s + h.at[0] / A; }, 0) / humans.length;
+      var ax = animals.reduce(function (s, h) { return s + h.at[0] / A; }, 0) / animals.length;
+      if (Math.abs(hx - ax) > 0.12) {
+        var mid = (hx + ax) / 2;
+        if (ax < hx && aBox[2] > hBox[0]) {
+          var cut = Math.max(ax + 0.06, Math.min(hx - 0.06, (aBox[2] + hBox[0]) * 0.25 + mid * 0.5));
+          aBox[2] = Math.min(aBox[2], cut); hBox[0] = Math.max(hBox[0], cut);
+        } else if (hx < ax && hBox[2] > aBox[0]) {
+          var cut2 = Math.max(hx + 0.06, Math.min(ax - 0.06, (hBox[2] + aBox[0]) * 0.25 + mid * 0.5));
+          hBox[2] = Math.min(hBox[2], cut2); aBox[0] = Math.max(aBox[0], cut2);
+        }
+      }
+      out.push({ type: 'breath', name: 'Дыхание человека', area: rectPct(hBox) });
+      out.push({ type: 'breath', name: 'Дыхание животного', area: rectPct(aBox) });
+    } else if (seen.length) {
+      out.push({ type: 'breath', name: 'Дыхание' });
+    }
     if (face) { out.push({ type: 'gaze', name: 'Взгляд за мышкой' }, { type: 'blink', name: 'Моргание' }); }
     if (seen.some(function (h) { return h.hair; })) { out.push({ type: 'sway', kind: 'hair', name: 'Волосы' }); }
     if (face || seen.some(function (h) { return h.hair; })) { out.push({ type: 'sway', kind: 'cloth', name: 'Одежда' }); }      // нет свободной ткани: движение уберёт scene.py
@@ -501,6 +534,41 @@
     light.beams.forEach(function (b) { add(b); });
     if (light.windows.length) { add({ type: 'twinkle', name: 'Свет в окнах', area: light.windows.sort(function (p, q) { return q.list.length - p.list.length; }).slice(0, 12).map(outline) }); }
     var more = extras(a, b, sky, night, water, glass && glass.ok ? { area: glass.area, except: glass.except } : null, mean);
+    if (!keep && !(told > 1 && (blaze.length || light.fire.length))) {      // авто-сцена из скрытого резерва model.onnx (150 классов ADE20K, +0 МБ)
+      function statMask(m) {
+        var cnt = 0, sL = 0, sL2 = 0, hi = 0, idx;
+        for (idx = 0; idx < N; idx++) {
+          if (!m[idx]) { continue; }
+          var r = px[4 * idx], g0 = px[4 * idx + 1], b0 = px[4 * idx + 2], l = 0.3 * r + 0.59 * g0 + 0.11 * b0;
+          cnt++; sL += l; sL2 += l * l; if (Math.max(r, g0, b0) > 145) { hi++; }
+        }
+        var avg = cnt ? sL / cnt : 0;
+        return { n: cnt, mean: avg, std: cnt ? Math.sqrt(Math.max(0, sL2 / cnt - avg * avg)) : 0, hi: cnt ? hi / cnt : 0 };
+      }
+      var foliage = place(a, b, 'foliage', 0.03);
+      if (foliage && foliage.ok) {
+        var fSt = statMask(foliage.mask);
+        if (fSt.mean >= 22 && fSt.std >= 9 || foliage.share >= 0.12) {      // плоский чёрный векторный силуэт в углу не шевелим
+          add({ type: 'sway', name: more.room ? 'Растения' : 'Деревья', anchor: 'bottom' }, foliage);
+        }
+      }
+      var fabric = place(a, b, 'fabric', 0.015);
+      if (fabric && fabric.ok) {
+        var cSum = 0, fSum = 0, fi;
+        for (fi = 0; fi < a.fabric.length; fi++) { cSum += a.curtain[fi] + b.curtain[fi]; fSum += a.fabric[fi] + b.fabric[fi]; }
+        var isCurtain = cSum > 0.55 * (fSum || 1);
+        add({ type: 'sway', name: isCurtain ? 'Шторы' : 'Флаги', anchor: 'top', strength: isCurtain ? 0.45 : 0.85 }, fabric);
+      }
+      var boat = place(a, b, 'boat', 0.015);
+      if (boat && boat.ok) {
+        add({ type: 'sway', name: 'Лодка', anchor: 'bottom', strength: 0.45 }, boat);
+      }
+      var sign = place(a, b, 'sign', 0.008);
+      if (sign && sign.ok && !(bit && !(night || starry(px, bit)).night) && mean < 115) {
+        var sSt = statMask(sign.mask);
+        if (sSt.hi > 0.06) { add({ type: 'twinkle', name: 'Вывески' }, sign); }
+      }
+    }
     if (!sure.length && !unsure.length && !more.list.length) {   // что это за место, непонятно: пусть решит человек
       more.list = [{ type: 'rain', name: 'Дождь' }, { type: 'snow', name: 'Снег' }, { type: 'glow', kind: 'dust', name: 'Пылинки', area: [[0, 0], [100, 0], [100, 100], [0, 100]] }];
     }

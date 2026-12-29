@@ -152,6 +152,9 @@ def usual(h):
     h.js('''const [speed, height, dot] = document.querySelectorAll('.knob'), put = (i, v) => { i.value = v; i.dispatchEvent(new Event('input')); };
       put(speed.querySelector('[type=text]'), '2,5'); put(height.querySelector('[type=text]'), '1000'); put(dot.querySelector('[type=text]'), '#f0a');
       document.querySelector('.knob [type=checkbox]').click(); await new Promise(r => setTimeout(r, 700));''')
+    end = time.monotonic() + 5                         # на занятом компьютере запись доходит чуть позже
+    while 'dotColor' not in saved.version().values and time.monotonic() < end:
+        time.sleep(0.05)
     out['values'] = dict(saved.version().values)
     out['clean'] = h.js('''const field = document.querySelectorAll('.knob [type=text]')[1], before = field.value;
       field.dispatchEvent(new Event('change')); return [before, field.value]''')
@@ -171,6 +174,25 @@ def usual(h):
     out['dangerous'] = h.js('return [$("hint").textContent, $("title").textContent]')
     out['strangers'] = h.js('''const out = []; for (const n of ["view", "_work", "tell", "library", "__init__", "work"]) { try { await ask(n); out.push(n); } catch (e) {} } return out''')
     out['frame'] = around(h)
+    return out
+
+
+def fits(h):
+    """Обычные размеры окна: насколько листы заходят под нижнюю полосу и за правый край."""
+    out = {}
+
+    def look(name):
+        for wide, high in ((1536, 816), (1920, 1032), (1366, 728), (900, 1000)):       # ноутбук, полный экран, маленький, рядом с чатом
+            what = json.dumps({'width': wide, 'height': high, 'deviceScaleFactor': 1, 'mobile': False})
+            h._async(lambda: h.window.core.CallDevToolsProtocolMethodAsync('Emulation.setDeviceMetricsOverride', what))
+            out[f'{name} {wide}×{high}'] = h.js('''await new Promise(r => setTimeout(r, 150)); const foot = document.querySelector('footer').getBoundingClientRect().top;
+              const seen = [...document.querySelectorAll('#begin .field, #change, #strip, #tuning, .first #slots button')].filter(e => e.checkVisibility()).map(e => e.getBoundingClientRect());
+              return [Math.round(Math.max(...seen.map(r => r.bottom)) - foot), Math.round(Math.max(...seen.map(r => r.right)) - innerWidth)]''')
+    look('первый лист')
+    h.open('Проба')
+    look('настройки')
+    h.js('show({ wall: null, tab: "chat", recent: [], trouble: "", drafts: { chat: null, own: null } })')
+    look('новичок')
     return out
 
 
@@ -354,6 +376,7 @@ class Programs:
         lively.running_path = lambda: 'Lively.exe' if self.running['lively'] else None
         wengine.running = lambda: self.running['engine']
         lively.activate_store, wengine.send = self.lively_hears, self.engine_hears
+        wengine.turn_on = lambda engine, folder: self.engine_hears(engine, f'openWallpaper -file "{folder / "project.json"}"')
         lively.player_windows, lively.current, wengine.current = lambda: self.players, lambda app: self.on['lively'], lambda engine: self.on['engine']
 
     def lively_hears(self, line):

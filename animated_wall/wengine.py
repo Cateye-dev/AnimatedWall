@@ -6,6 +6,7 @@ Steam. Поля version, workshopid и workshopurl принадлежат сам
 том же виде и под тем же именем. Как только человек сделал в редакторе другую, больше к ней не прикасаемся.
 """
 import json
+import math
 import os
 import re
 import shutil
@@ -162,7 +163,24 @@ def page(wall):
 
 def folder(engine, name):
     """Где среди проектов человека лежат обои с таким именем папки."""
-    return engine.folder / 'projects' / 'myprojects' / name
+    text = str(name)
+    if not text or Path(text).name != text or text in ('.', '..'):
+        raise ValueError(f'недопустимое имя папки проекта: {name}')
+    return engine.folder / 'projects' / 'myprojects' / text
+
+
+def _safe_preview(place, raw):
+    """Проверить, что путь к preview из project.json лежит строго внутри папки проекта place."""
+    text = str(raw or PREVIEW)
+    if text.startswith(('\\\\', '//')) or Path(text).is_absolute():
+        return None
+    try:
+        target = (place / text).resolve()
+        if not target.is_relative_to(place.resolve()):
+            return None
+        return target
+    except OSError:
+        return None
 
 
 def ours(path):
@@ -209,7 +227,11 @@ def make_folder(engine, name, wall, cover=None, anew=False):
     files.write_text(place / 'index.html', page(wall))
     files.copy_background(wall.background if wall.own else None, place)                # у обоев от чата фон внутри страницы
     about = project(wall, old)
-    if cover and ours(place / str(about.get('preview') or PREVIEW)):
+    preview_path = _safe_preview(place, about.get('preview'))
+    if preview_path is None:
+        about['preview'] = PREVIEW
+        preview_path = place / PREVIEW
+    if cover and ours(preview_path):
         shutil.copyfile(cover, place / PREVIEW)
         about['preview'] = PREVIEW
     files.write_json(place / 'project.json', about)
@@ -221,7 +243,9 @@ def make_folder(engine, name, wall, cover=None, anew=False):
 def send(engine, line):
     """Отправить команду и не ждать: закрытую Wallpaper Engine такая команда запускает, и тогда она не кончается. line:
     строкой, как в справке. Списком нельзя: Python дописал бы к кавычкам внутри JSON косые черты."""
-    subprocess.Popen(f'"{engine.exe}" -control {line}', stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    if any(c in line for c in ('\x00', '\r', '\n')):
+        raise ValueError('недопустимые символы в команде Wallpaper Engine')
+    subprocess.Popen(f'"{engine.exe}" -control {line}', executable=str(engine.exe), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=0x00000008, close_fds=True)
 
 
@@ -238,13 +262,33 @@ def command(engine, *args, wait=15):
 
 def turn_on(engine, folder):
     """Поставить обои на главный монитор."""
-    send(engine, f'openWallpaper -file "{folder / 'project.json'}"')
+    subprocess.Popen([str(engine.exe), '-control', 'openWallpaper', '-file', str(folder / 'project.json')],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x00000008, close_fds=True)
+
+
+SAFE_KEY = re.compile(r'^[a-z0-9_]+$')
+SAFE_COLOR = re.compile(r'^\d+(?:\.\d+)? \d+(?:\.\d+)? \d+(?:\.\d+)?$')
 
 
 def apply(engine, wall):
     """Передать включённым обоям нынешние значения настроек."""
-    values = {name: p['value'] for name, p in properties(wall.settings).items()}
-    send(engine, f'applyProperties -properties RAW~({json.dumps(values)})~END -monitor 0')
+    values = {}
+    for name, p in properties(wall.settings).items():
+        val = p['value']
+        if not SAFE_KEY.fullmatch(name):
+            raise ValueError(f'недопустимое имя свойства: {name}')
+        if isinstance(val, bool):
+            values[name] = val
+        elif isinstance(val, (int, float)) and math.isfinite(val):
+            values[name] = val
+        elif isinstance(val, str) and SAFE_COLOR.fullmatch(val):
+            values[name] = val
+        else:
+            raise ValueError(f'недопустимое значение свойства {name}')
+    payload = json.dumps(values, ensure_ascii=True)
+    if ')~END' in payload or any(c in payload for c in ('\x00', '\r', '\n')):
+        raise ValueError('небезопасные данные свойств Wallpaper Engine')
+    send(engine, f'applyProperties -properties RAW~({payload})~END -monitor 0')
 
 
 def show(engine, folder):

@@ -13,10 +13,10 @@
   // ---- настройки и звук ----
   var props = JSON.parse(document.getElementById('aw-settings').textContent).properties, s = {}, name;
   for (name in props) { s[name] = props[name].value; }
-  var heard = 0, bass = 0, paused = false, time = 40, last = 0;
+  var heard = 0, bass = 0, paused = false, time = 40, eyeTime = 40, last = 0;
   window.livelyPropertyListener = function (key, value) {
     if (!(key in s)) { return; } var was = s[key]; s[key] = value; if (resting) { still(); }
-    if (was !== value) { souls.forEach(function (o) { if (o.blink && key === 'fx' + (o.blink.i + 1) && o.wink - time > 0.3 && !(time - o.asked < 1)) { o.wink = time + 0.1; o.asked = time; } }); }      // сдвинули «Моргание»: сразу видно, что оно делает
+    if (was !== value) { souls.forEach(function (o) { if (o.blink && key === 'fx' + (o.blink.i + 1) && o.wink - eyeTime > 0.3 && !(eyeTime - o.asked < 1)) { o.wink = eyeTime + 0.1; o.dur = 1; o.asked = eyeTime; } }); }      // сдвинули «Моргание»: сразу видно, что оно делает
   };
   window.livelyAudioListener = function (bands) {
     var sum = 0, i;
@@ -31,16 +31,16 @@
   // Видеокарта помнит время только с семью знаками: через несколько суток дождь пошёл бы рывками. Поэтому часы отматываем, лучше всего пока обоев никто не видит
   function rewind(limit) {
     var back = time - 40; if (time < limit) { return; }
-    time = 40; stirred -= back; souls.forEach(function (o) { o.until -= back; o.wink -= back; o.asked -= back; });
+    time = 40; var eBack = eyeTime - 40; eyeTime = 40; stirred -= eBack; souls.forEach(function (o) { o.until -= eBack; o.wink -= eBack; o.asked -= eBack; });
   }
 
   // ---- общая часть шейдера ----
-  function f(x) { x = Number(x) || 0; return x === Math.floor(x) ? x + '.' : String(+x.toFixed(5)); }
+  function f(x) { x = Number(x); if (!isFinite(x)) { x = 0; } return x === Math.floor(x) ? x + '.' : String(+x.toFixed(5)); }
   function v2(x, y) { return 'vec2(' + f(x) + ', ' + f(y) + ')'; }
   function v3(hex) { return 'vec3(' + [1, 3, 5].map(function (i) { return f(parseInt(hex.substr(i, 2), 16) / 255); }).join(', ') + ')'; }
   function common() {
     return ['#version 300 es', 'precision highp float; precision highp sampler2DArray;',
-    'uniform sampler2D P, N, M0, M1, M2; uniform sampler2DArray F; uniform vec2 R, breath; uniform vec4 LOOK[6]; uniform float T, L, K[' + MOST + '], G[' + MOST + '], SHUT[3], juice, beat; out vec4 O;',
+    'uniform sampler2D P, N, M0, M1, M2; uniform sampler2DArray F; uniform vec2 R, breath; uniform vec4 LOOK[6], BODY[4], PHYS, SWAY; uniform float T, L, K[' + MOST + '], G[' + MOST + '], SHUT[3], juice, beat; out vec4 O;',
     'const float A = ' + f(A) + ';',
     'vec3 pic(vec2 u) { return textureLod(P, u, L).rgb; }',
     'vec3 lod(vec2 u, float l) { return textureLod(P, u, l).rgb; }',
@@ -54,9 +54,9 @@
     'float fbm2(vec2 q) { return n1(q) * .667 + n1(mat2(.8, .6, -.6, .8) * q * 2.03 + 17.3) * .333; }',      // вдвое легче: там, где мелочей всё равно не видно
     'vec2 place(vec2 s) { vec2 u = vec2(s.x, 1. - s.y); float ra = R.x / R.y; if (ra > A) { u.y = .5 + (u.y - .5) * A / ra; } else { u.x = .5 + (u.x - .5) * ra / A; } return u; }',      // картинка на весь экран, лишнее по краям обрезано
     'vec2 back(vec2 d) { float ra = R.x / R.y; return vec2(d.x * max(A / ra, 1.), -d.y * max(ra / A, 1.)); }',      // сдвиг на картинке, пересчитанный обратно в экран
-    // цвет: свечение ярких мест, насыщенность тусклого, глубже тени, чуть темнее по краям
-    'vec4 look(vec3 c, vec2 u, vec2 s) { vec3 b = soft(u) * .55 + wide(u) * .45; c += max(b - .22, 0.) * .5 * juice * (1. - c * .6); float l = lum(c), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); c = mix(vec3(l), c, 1. + juice * .38 * (1. - sat));' +
-      'c = clamp(c, 0., 1.); c = mix(c, c * c * (3. - 2. * c), juice * .3); vec2 e = s - .5; c *= 1. - juice * .5 * dot(e, e); return vec4(c + (h4(gl_FragCoord.xy).r - .5) / 255., 1.); }',
+    // цвет: свечение ярких мест, насыщенность тусклого, глубже тени, чуть темнее по краям (+ мягкий отклик сцены на бит при включённой «Под музыку»)
+    'vec4 look(vec3 c, vec2 u, vec2 s) { vec3 b = soft(u) * .55 + wide(u) * .45; c += max(b - .18, 0.) * (.5 * juice + .32 * beat) * (1. - c * .6); float l = lum(c), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); c = mix(vec3(l), c, 1. + (juice * .38 + beat * .14) * (1. - sat));' +
+      'c = clamp(c, 0., 1.); c = mix(c, c * c * (3. - 2. * c), juice * .3 + beat * .08); vec2 e = s - .5; c *= 1. - juice * .5 * dot(e, e) + beat * .09 * (1. - dot(e, e) * 1.4); return vec4(clamp(c, 0., 1.) + (h4(gl_FragCoord.xy).r - .5) / 255., 1.); }',
     // мерцание: у каждого места свой ритм, у соседних он перетекает один в другой. Умножать время на шум нельзя: чем дольше идут обои, тем мельче от этого рябь
     'float pulse(vec2 q, float slow, float more) { vec2 i = floor(q), t = fract(q); t = t * t * t * (t * (t * 6. - 15.) + 10.); vec4 a = h4(i), b = h4(i + vec2(1., 0.)), c = h4(i + vec2(0., 1.)), d = h4(i + 1.);' +
       'vec4 r = sin(T * (slow + more * vec4(a.x, b.x, c.x, d.x)) + 6.283 * vec4(a.y, b.y, c.y, d.y)); return mix(mix(r.x, r.y, t.x), mix(r.z, r.w, t.x), t.y); }',
@@ -93,38 +93,145 @@
   function axes(h) { var a = h.turn || 0, c = Math.cos(a), n = Math.sin(a); return { m: 'mat2(' + [c, -n, n, c].map(f).join(', ') + ')', at: v2(h.at[0] * A, h.at[1]), u: f(h.size) }; }
   function face(h, code) { var x = axes(h); return '{ vec2 z = ' + x.m + ' * ((uv + d) * vec2(A, 1.) - ' + x.at + ') / ' + x.u + ', w = z; if (abs(z.x) < 2.3 && abs(z.y) < 2.6) { ' + code + ' d += (z - w) * ' + x.m + ' * ' + x.u + ' / vec2(A, 1.); } }'; }
   function each(e, fn) { return (e.people || []).map(function (h) { return h.eyes && h.eyes.length ? face(h, fn(h, h.soul)) : ''; }).join(' '); }
-  // Глаза меняют не место, а цвет: под веком и под радужкой нужно то, чего на картинке нет. Заплатки к ним готовит people.js: кожа без глаза и белок без радужки
+  // Глаза: взгляд двигает радужку без нарезки и двоения (монотонный сдвиг белка и жёсткий перенос радужки),
+  // моргание плавно тянет настоящую кожу и ресницы верхнего века до брови, а чёлка поверх глаза остаётся неподвижной
   function eyes() {
     if (!souls.some(function (o) { return o.see.length; })) { return 'vec3 eyes(vec3 c, vec2 u) { return c; }\n'; }
-    return [
-    'struct Eye { float s, top, low; }; Eye open(vec2 q, vec4 a, vec4 g) { Eye e; e.s = (q.x - a.x) / (a.z - a.x); float l = mix(a.y, a.w, e.s), h = max(4. * e.s * (1. - e.s), 0.); e.top = l - g.x * pow(h, g.z); e.low = l + g.y * pow(h, g.w); return e; }',      // a: уголки, g: сколько вверх и вниз от линии между ними и насколько каждая дуга полная
-    'vec3 graft(vec2 z, vec4 p, float n) { vec2 q = clamp((z - p.xy) / p.z + .5, .016, .984) * 32.; return textureLod(F, vec3((q.x + (p.w + n) * 32.) / ' + f(MW) + ', q.y / ' + f(MH) + ', ' + f(patches) + '), 0.).rgb; }',
-    'vec3 at(vec2 z, mat2 M, vec3 h) { return from((h.xy + z * M * h.z) / vec2(A, 1.)); }',
-    // взгляд: на место радужки кладём белок, а её саму рисуем сдвинутой. Туда, где её закрывало веко, тянем ближайшее видимое
-    'vec3 ball(vec3 c, vec2 z, mat2 M, vec3 h, vec4 a, vec4 g, vec4 i, vec4 p, vec2 to) { Eye e = open(z, a, g); float all = g.x + g.y, deep = min(z.y - e.top, e.low - z.y), go = min(1., length(to) / (a.z - a.x) * 40.); if (go < .01 || e.s <= 0. || e.s >= 1. || deep <= 0.) { return c; }' +
-      ' go *= smoothstep(0., .07 * all, deep); c = mix(c, graft(z, p, 1.), smoothstep(1.3, 1.12, length((z - i.xy) / i.zw)) * go); vec2 q = z - to; float disc = smoothstep(1.08, .98, length((q - i.xy) / i.zw)); if (disc < .01) { return c; }' +
-      ' Eye o = open(q, a, g); vec2 r = vec2(2. * i.x - q.x, q.y); Eye v = open(r, a, g); float gap = max(o.low - o.top, 0.), px = min(.07 * all, gap * .3), here = smoothstep(.02, .09, min(q.y - o.top, o.low - q.y) / all), there = smoothstep(.02, .09, min(r.y - v.top, v.low - r.y) / all);' +
-      ' return mix(c, mix(mix(at(vec2(q.x, clamp(q.y, o.top + px, o.low - px)), M, h), at(r, M, h), there), at(q, M, h), here), disc * go); }',      // q: откуда радужка, r: то же место в зеркале, вдруг там её видно
-    // веко: ресницы едут вниз, на прежнем месте от них и от глаза остаётся кожа. Закрытый глаз не повторяет нижнее веко, а чуть положе, и оно поднимается навстречу. b: толщина ресниц слева и справа
-    'vec3 lid(vec3 c, vec2 z, mat2 M, vec3 h, vec4 a, vec4 g, vec2 b, vec4 p, float shut) { Eye e = open(z, a, g); if (shut < .003 || e.s < -.2 || e.s > 1.2) { return c; } float all = g.x + g.y, l = mix(b.x, b.y, clamp(e.s, 0., 1.)), k = max(4. * e.s * (1. - e.s), 0.), o = mix(a.y, a.w, e.s), end = o + g.y * .75 * pow(k, max(g.w, .8)), edge = e.top + shut * max(end - e.top, 0.), px = .03 * all;' +
-      ' float v = (e.s - .5) / 1.16 + .5, n = max(4. * v * (1. - v), 0.), wide = smoothstep(0., .3, n), up = o - g.x * pow(n, g.z) - l * wide, low = o + g.y * pow(n, g.w) + .1 * all * wide, mine = smoothstep(up - .1 * all, up + .02 * all, z.y) * smoothstep(low + .1 * all, low - .02 * all, z.y) * smoothstep(0., .2, n);' +      // mine: глаз вместе с обводкой
-      ' if (mine <= 0. && (z.y < e.top - l * 1.5 || z.y > edge + px)) { return c; } vec3 s = graft(z, p, 0.); vec2 q = z - vec2(0., edge - e.top); float here = smoothstep(e.top - l, e.top - l * 1.4, z.y) * (1. - mine * smoothstep(0., .6, shut)), lash = smoothstep(e.top - l * 1.4, e.top - l, q.y);' +
-      ' vec3 t = at(q, M, h) - graft(q, p, 0.), r = s + (c - s) * here + mix(t, min(t, 0.), smoothstep(0., .25, shut)) * lash; c = mix(c, s, mine * smoothstep(.35, .9, shut) * smoothstep(-px, px, z.y - mix(e.low, end, smoothstep(.35, 1., shut)))); return mix(c, clamp(r, 0., 1.), smoothstep(edge + px, edge - px, z.y)); }'
-    ].join('\n') + '\nvec3 eyes(vec3 c, vec2 u) { vec2 z; mat2 M; vec3 h;\n' + souls.map(function (o) {
-      if (!o.see.length) { return ''; } var x = axes(o.whose), v4 = function (a) { return 'vec4(' + a.map(f).join(', ') + ')'; };
+    var ts = patchTile, pad = 0.5 / ts, hasV2 = souls.some(function (o) { return o.see.some(function (e) { return e.length >= 27; }); }), hasOld = souls.some(function (o) { return o.see.some(function (e) { return e.length < 27; }); });
+    var defs = [
+      'struct Eye { float s, top, low; }; Eye open(vec2 q, vec4 a, vec4 g) { Eye e; e.s = (q.x - a.x) / (a.z - a.x); float l = mix(a.y, a.w, e.s), h = max(4. * e.s * (1. - e.s), 0.); e.top = l - g.x * pow(h, g.z); e.low = l + g.y * pow(h, g.w); return e; }',      // a: уголки, g: сколько вверх и вниз от линии между ними и насколько каждая дуга полная
+      'vec3 graft(vec2 z, vec4 p, float n) { vec2 q = clamp((z - p.xy) / p.z + .5, ' + f(pad) + ', ' + f(1 - pad) + ') * ' + f(ts) + '; return textureLod(F, vec3((q.x + (p.w + n) * ' + f(ts) + ') / ' + f(MW) + ', q.y / ' + f(MH) + ', ' + f(patches) + '), 0.).rgb; }',
+      'vec3 at(vec2 z, mat2 M, vec3 h) { return from((h.xy + z * M * h.z) / vec2(A, 1.)); }'
+    ];
+    if (hasV2) {
+      defs.push(
+        'float eyeArc(float s, float p, float al) { if (s <= 0. || s >= 1.) { return 0.; } float u = pow(s, al); return pow(max(4. * u * (1. - u), 1e-7), p); }\n' +
+        'vec3 eyeAnim(vec3 c, vec2 z, mat2 M, vec3 h, vec4 a, vec4 g, vec2 b, vec4 ir, vec4 p, vec3 br, vec3 sc, vec2 sk, vec2 to, float shut) {' +
+          ' float w = a.z - a.x, all = g.x + g.y; if (shut < .002 && length(to) < .001 * w) { return c; }' +
+          ' float s = (z.x - a.x) / w; if (s < -.35 || s > 1.35) { return c; }' +
+          ' float l0 = mix(a.y, a.w, s), brMin = min(br.x, min(br.y, br.z)); if (z.y < min(l0 - g.x - 1.2 * all, brMin - .45 * all) || z.y > l0 + g.y + .95 * all) { return c; }' +
+          ' float scC = clamp(s, 0., 1.), k = max(4. * s * (1. - s), 0.), oTop = l0 - g.x * eyeArc(s, g.z, sk.x), oLow = l0 + g.y * eyeArc(s, g.w, sk.y);' +
+          ' float oTopSm = l0 - g.x * (.14 * eyeArc(s - .11, g.z, sk.x) + .22 * eyeArc(s - .055, g.z, sk.x) + .28 * eyeArc(s, g.z, sk.x) + .22 * eyeArc(s + .055, g.z, sk.x) + .14 * eyeArc(s + .11, g.z, sk.x));' +
+          ' float oTopUp = mix(oTop, min(oTop, oTopSm), smoothstep(0., .15, shut));' +
+          ' float bu = clamp((s - .5) / .4, -1.25, 1.25), ceilY = min(br.y + .5 * (br.z - br.x) * bu + .5 * (br.x + br.z - 2. * br.y) * bu * bu, oTopUp - .14 * all);' +
+          ' float meetBase = min(oLow, max(mix(oTop, oLow, .84), l0 + g.y * .78 * eyeArc(s, max(g.w, .85), sk.y)));' +
+          ' float shutUp = max(shut, clamp(to.y / max(meetBase - oTop, .22 * all) * .72, 0., .16)), shutDn = shut;' +
+          ' float cornerDip = .07 * all * smoothstep(-.26, .04, s) * smoothstep(1.26, .96, s) * (1. - smoothstep(0., .32, k)) * smoothstep(0., .25, shut);' +
+          ' float meet = meetBase + cornerDip;' +
+          ' float curTop = mix(oTop, meet, shutUp), curTopUp = mix(oTopUp, meet, shutUp), curLow = max(curTop, mix(oLow, meet, shutDn));' +
+          ' float px = max(.022 * all, 1. / max(h.z * R.y, 1.)), gapNow = max(curLow - curTop, 0.);' +
+          ' float inEye = smoothstep(curTop - px, curTop + px, z.y) * smoothstep(curLow + px, curLow - px, z.y) * smoothstep(0., .03, s) * smoothstep(1., .97, s) * smoothstep(0., 2.2 * px, gapNow);' +
+          ' vec3 cEye = c;' +
+          ' if (inEye > .001 && length(to) > .001 * w) {' +
+            ' float sL = ir.x, sR = ir.y, dsLim = clamp(to.x / w, .02 - sL, .98 - sR), nL = sL + dsLim, nR = sR + dsLim;' +
+            ' float sOrig = s < nL ? s * (sL / nL) : (s > nR ? sR + (s - nR) * ((1. - sR) / (1. - nR)) : s - dsLim);' +
+            ' float lO = mix(a.y, a.w, sOrig), topO = lO - g.x * eyeArc(sOrig, g.z, sk.x), lowO = lO + g.y * eyeArc(sOrig, g.w, sk.y);' +
+            ' float vEye = clamp((z.y - oTop) / max(oLow - oTop, 1e-4), 0., 1.), yScl = mix(topO, lowO, vEye), yRig = z.y - to.y + (lO - l0);' +
+            ' float gapO = max(lowO - topO, 0.), pxTop = min(.045 * all, .22 * gapO), pxLow = min(.045 * all, .20 * gapO), yClp = clamp(yRig, topO + pxTop, lowO - pxLow);' +
+            ' float sMid = .5 * (sL + sR), sRad = max(.5 * (sR - sL), .05), hIris = smoothstep(nL - .01, nL + .04, s) * smoothstep(nR + .01, nR - .04, s);' +
+            ' float ellD = length(vec2((sOrig - sMid) / (sRad * 1.05), (yRig - ir.z) / max(ir.w * 1.08, .04 * all)));' +
+            ' float mIris = graft(vec2(a.x + sOrig * w, yClp), p, 1.).g, inIris = max(hIris * smoothstep(1.22, .92, ellD), mIris * hIris);' +
+            ' float yOrig = mix(yScl, yClp, inIris); vec2 q = vec2(a.x + sOrig * w, yOrig); vec3 cGaze = at(q, M, h);' +
+            ' float revLow = smoothstep(0., .02 * all, -to.y) * smoothstep(lowO - pxLow, lowO + .03 * all, yRig) * smoothstep(.86, 1.12, ellD) * smoothstep(oLow - .01 * all, oLow - .09 * all, z.y) * hIris;' +
+            ' cGaze = mix(cGaze, sc * (.86 + .14 * smoothstep(oLow, oLow - .24 * all, z.y)), revLow);' +
+            ' float hairQ = graft(q, p, 1.).b;' +
+            ' if (hairQ > .12) { float sMir = clamp(sL + sR - sOrig, .04, .96); vec2 qMir = vec2(a.x + sMir * w, yOrig); float hairMir = graft(qMir, p, 1.).b; vec3 altIris = at(qMir, M, h);' +
+              ' if (hairMir > .25) { vec2 qA = vec2(a.x + clamp(sOrig - .09, sL + .03, sR - .03) * w, yOrig), qB = vec2(a.x + clamp(sOrig + .09, sL + .03, sR - .03) * w, yOrig); float hA = graft(qA, p, 1.).b, hB = graft(qB, p, 1.).b; altIris = hA < hB ? at(qA, M, h) : at(qB, M, h); hairMir = min(hA, hB); }' +
+              ' vec3 auxZ = graft(z, p, 1.), cleanScl = mix(c, sc * (.72 + .28 * smoothstep(0., .28, min(s, 1. - s))), max(auxZ.g, smoothstep(.2, .6, auxZ.r))), cleanIris = mix(altIris, c, smoothstep(.25, .68, hairMir)), cleanEye = mix(cleanScl, cleanIris, inIris); cGaze = mix(cGaze, cleanEye, smoothstep(.12, .52, hairQ)); }' +
+            ' float gazeKeep = smoothstep(.02, .08, s) * smoothstep(.98, .92, s); cEye = mix(c, cGaze, gazeKeep);' +
+          ' }' +
+          ' if (inEye > .001 && shutUp > .02) { cEye *= 1. - .22 * smoothstep(.05, .75, shutUp) * smoothstep(.14 * all, 0., z.y - curTop); }' +
+          ' float seamY = mix(curTopUp, .5 * (curTop + curLow), smoothstep(-.03, .03, s) * smoothstep(1.03, .97, s)), wUp = smoothstep(seamY + px, seamY - px, z.y); vec3 cUp = c;' +
+          ' if (inEye < .999 && wUp > .001 && shutUp > .002) {' +
+            ' float drop = max(curTopUp - oTopUp, 0.), browDip = drop * .055, ceilNow = ceilY + browDip;' +
+            ' if (z.y <= curTopUp + px && z.y >= ceilNow - .35 * all) {' +
+              ' float H0 = max(oTopUp - ceilY, .08 * all), H1 = max(curTopUp - ceilNow, .08 * all), lash0 = min(mix(b.x, b.y, scC), .55 * H0), lash1 = lash0 * mix(1., .36, shutUp), ySrc = z.y, tS = 1.;' +
+              ' if (z.y < ceilNow) { float tB = clamp((ceilNow - z.y) / (.35 * all), 0., 1.); ySrc = z.y - browDip * (1. - smoothstep(0., 1., tB)); }' +
+              ' else { float u = clamp((curTopUp - z.y) / H1, 0., 1.), uL0 = lash0 / H0, uL1 = min(lash1 / H1, .65), origU;' +
+                ' if (u <= uL1) { origU = uL0 * (u / max(uL1, 1e-4)); tS = 0.; } else { tS = (u - uL1) / max(1. - uL1, 1e-4); origU = uL0 + (1. - uL0) * mix(tS, pow(tS, .56), .65 * shutUp); }' +
+                ' ySrc = oTopUp - origU * H0; }' +
+              ' vec2 qUp = vec2(z.x, ySrc); cUp = at(qUp, M, h);' +
+              ' if (z.y >= ceilNow) {' +
+                ' vec3 auxUp = graft(qUp, p, 1.); float moveUp = smoothstep(.02 * all, .10 * all, abs(z.y - ySrc)), hairUp = mix(auxUp.r, auxUp.b, smoothstep(.05, .30, tS)) * smoothstep(.08, .28, tS) * moveUp;' +
+                ' float stretch = (H1 - lash1) / max(H0 - lash0, .05 * all), needLid = smoothstep(1.35, 2.50, stretch) * smoothstep(.04, .24, tS) * smoothstep(1., .76, tS) * .80 * smoothstep(.18, .75, shutUp), lidMix = max(smoothstep(.18, .58, hairUp), needLid);' +
+                ' if (lidMix > .005) { cUp = mix(cUp, graft(qUp, p, 0.), lidMix); }' +
+                ' float dome = smoothstep(.15, .85, shutUp) * smoothstep(-.05, .18, s) * smoothstep(1.05, .82, s), orbHi = .065 * sin(clamp(tS, 0., 1.) * 3.14159) * smoothstep(0., .35, k), creaseSh = .11 * smoothstep(.62, .94, tS) * smoothstep(1., .92, tS), lashSh = .09 * smoothstep(.24, 0., tS);' +
+                ' cUp *= 1. + dome * (orbHi - creaseSh - lashSh);' +
+              ' }' +
+            ' }' +
+          ' }' +
+          ' vec3 cLow = c;' +
+          ' if (inEye < .999 && wUp < .999 && (shutDn > .002 || cornerDip > 1e-4 && shut > .002)) {' +
+            ' float floorY = oLow + .65 * all; if (z.y >= curLow - px && z.y <= floorY) { float oLowSrc = oLow + .11 * all * smoothstep(.18, .80, shutDn) * smoothstep(0., .12, s) * smoothstep(1., .88, s); float tL = clamp((z.y - curLow) / max(floorY - curLow, .05 * all), 0., 1.), nasal = a.x + a.z < 0. ? 1. : -1., pullX = nasal * .018 * w * shutDn * (1. - tL) * smoothstep(-.05, .25, s) * smoothstep(1.05, .75, s); vec2 qLow = vec2(z.x - pullX, mix(oLowSrc, floorY, tL)); cLow = at(qLow, M, h); float moveLow = smoothstep(.02 * all, .08 * all, abs(z.y - qLow.y)), hairLow = graft(qLow, p, 1.).b * moveLow; if (hairLow > .15) { cLow = mix(cLow, graft(qLow, p, 0.), smoothstep(.15, .55, hairLow)); } }' +
+          ' }' +
+          ' vec3 cOut = mix(mix(cLow, cUp, wUp), cEye, inEye);' +
+          ' float shutSeam = smoothstep(.60, .98, shut) * smoothstep(-.02, .12, s) * smoothstep(1.02, .88, s) * exp(-pow((z.y - seamY) / (.065 * all), 2.)); cOut *= 1. - .22 * shutSeam;' +
+          ' float hairZ = graft(z, p, 1.).r; return mix(cOut, c, smoothstep(.2, .72, hairZ)); }'
+      );
+    }
+    if (hasOld) {
+      defs.push(
+        'vec3 ball(vec3 c, vec2 z, mat2 M, vec3 h, vec4 a, vec4 g, vec4 i, vec4 p, vec2 to) { Eye e = open(z, a, g); float all = g.x + g.y, deep = min(z.y - e.top, e.low - z.y), go = min(1., length(to) / (a.z - a.x) * 40.); if (go < .01 || e.s <= 0. || e.s >= 1. || deep <= 0.) { return c; }' +
+          ' go *= smoothstep(0., .07 * all, deep); c = mix(c, graft(z, p, 1.), smoothstep(1.3, 1.12, length((z - i.xy) / i.zw)) * go); vec2 q = z - to; float disc = smoothstep(1.08, .98, length((q - i.xy) / i.zw)); if (disc < .01) { return c; }' +
+          ' Eye o = open(q, a, g); vec2 r = vec2(2. * i.x - q.x, q.y); Eye v = open(r, a, g); float gap = max(o.low - o.top, 0.), px = min(.07 * all, gap * .3), here = smoothstep(.02, .09, min(q.y - o.top, o.low - q.y) / all), there = smoothstep(.02, .09, min(r.y - v.top, v.low - r.y) / all);' +
+          ' return mix(c, mix(mix(at(vec2(q.x, clamp(q.y, o.top + px, o.low - px)), M, h), at(r, M, h), there), at(q, M, h), here), disc * go); }',
+        'vec3 lid(vec3 c, vec2 z, mat2 M, vec3 h, vec4 a, vec4 g, vec2 b, vec4 p, float shut) { Eye e = open(z, a, g); if (shut < .003 || e.s < -.2 || e.s > 1.2) { return c; } float all = g.x + g.y, l = mix(b.x, b.y, clamp(e.s, 0., 1.)), k = max(4. * e.s * (1. - e.s), 0.), o = mix(a.y, a.w, e.s), end = o + g.y * .75 * pow(k, max(g.w, .8)), edge = e.top + shut * max(end - e.top, 0.), px = .03 * all;' +
+          ' float v = (e.s - .5) / 1.16 + .5, n = max(4. * v * (1. - v), 0.), wide = smoothstep(0., .3, n), up = o - g.x * pow(n, g.z) - l * wide, low = o + g.y * pow(n, g.w) + .1 * all * wide, mine = smoothstep(up - .1 * all, up + .02 * all, z.y) * smoothstep(low + .1 * all, low - .02 * all, z.y) * smoothstep(0., .2, n);' +
+          ' if (mine <= 0. && (z.y < e.top - l * 1.5 || z.y > edge + px)) { return c; } vec3 s = graft(z, p, 0.); vec2 q = z - vec2(0., edge - e.top); float here = smoothstep(e.top - l, e.top - l * 1.4, z.y) * (1. - mine * smoothstep(0., .6, shut)), lash = smoothstep(e.top - l * 1.4, e.top - l, q.y);' +
+          ' vec3 t = at(q, M, h) - graft(q, p, 0.), r = s + (c - s) * here + mix(t, min(t, 0.), smoothstep(0., .25, shut)) * lash; c = mix(c, s, mine * smoothstep(.35, .9, shut) * smoothstep(-px, px, z.y - mix(e.low, end, smoothstep(.35, 1., shut)))); return mix(c, clamp(r, 0., 1.), smoothstep(edge + px, edge - px, z.y)); }'
+      );
+    }
+    return defs.join('\n') + '\nvec3 eyes(vec3 c, vec2 u) { vec2 z; mat2 M; vec3 h;\n' + souls.map(function (o) {
+      if (!o.see.length || !o.gaze && !o.blink) { return ''; } var x = axes(o.whose), v4 = function (a) { return 'vec4(' + a.map(f).join(', ') + ')'; }, v3f = function (a) { return 'vec3(' + a.map(f).join(', ') + ')'; };
       return 'M = ' + x.m + '; h = vec3(' + x.at + ', ' + x.u + '); z = M * (u * vec2(A, 1.) - h.xy) / h.z; if (abs(z.x) < 1.6 && abs(z.y) < 1.3) { ' + o.see.map(function (e, n) {
-        var a = v4(e.slice(0, 4)) + ', ' + v4(e.slice(4, 8)), p = v4(e.slice(17, 21)); return (o.gaze ? 'c = ball(c, z, M, h, ' + a + ', ' + v4(e.slice(13, 17)) + ', ' + p + ', LOOK[' + (2 * o.n + 1) + '].' + (n ? 'zw' : 'xy') + '); ' : '') + (o.blink ? 'c = lid(c, z, M, h, ' + a + ', ' + v2(e[8], e[9]) + ', ' + p + ', SHUT[' + o.n + ']); ' : ''); }).join('') + '}\n';
+        var a = v4(e.slice(0, 4)) + ', ' + v4(e.slice(4, 8)), p = v4(e.slice(17, 21));
+        if (e.length >= 27) {
+          return 'c = eyeAnim(c, z, M, h, ' + a + ', ' + v2(e[8], e[9]) + ', ' + v4(e.slice(13, 17)) + ', ' + p + ', ' + v3f(e.slice(21, 24)) + ', ' + v3f(e.slice(24, 27)) + ', ' + (e.length >= 29 ? v2(e[27], e[28]) : 'vec2(1.)') + ', ' + (o.gaze ? 'LOOK[' + (2 * o.n + 1) + '].' + (n ? 'zw' : 'xy') : 'vec2(0.)') + ', ' + (o.blink ? 'SHUT[' + o.n + ']' : '0.') + '); ';
+        }
+        return (o.gaze ? 'c = ball(c, z, M, h, ' + a + ', ' + v4(e.slice(13, 17)) + ', ' + p + ', LOOK[' + (2 * o.n + 1) + '].' + (n ? 'zw' : 'xy') + '); ' : '') + (o.blink ? 'c = lid(c, z, M, h, ' + a + ', ' + v2(e[8], e[9]) + ', ' + p + ', SHUT[' + o.n + ']); ' : '');
+      }).join('') + '}\n';
     }).join('') + 'return c; }\n';
   }
 
   // ---- эффекты: кусок шейдера на каждый. m маска, k сила, uv место на картинке, p то же без искажения пропорций ----
   var INSIDE = ['water', 'clouds', 'fog', 'rays', 'stars', 'twinkle', 'rain', 'snow', 'glow', 'aurora', 'rainbow', 'meteors'].concat(Object.keys(THINGS));      // вне своей области не считаются совсем
   var MOVE = {                                               // меняют, откуда берётся точка картинки
-    breath: function (e) {                                   // куда всё сдвинуто на полном вдохе, посчитано заранее. Двое дышат не в такт
-      return 'vec4 b = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.fill) + '), 0.) * 255. / 127. - 1.; d += (b.rg * breath.x + b.ba * breath.y) * ' + v2(e.much / A, e.much) + ' * k;';
+    breath: function (e) {                                   // дыхание (+ покачивание корпуса, запаздывающий микро-наклон головы, живой ритм) и раздельные слои физики тела
+      var code = '';
+      if (e.much > 0) {
+        code += 'if (k > 0.) { vec4 b = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.fill) + '), 0.) * 255. / 127. - 1.; d += (b.rg * breath.x + b.ba * breath.y) * ' + v2(e.much / A, e.much) + ' * k;';
+        (e.sways || []).forEach(function (sw, n) {
+          if (sw && e.swayMuch > 0) { code += ' vec4 w' + n + ' = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(sw) + '), 0.) * 255. / 127. - 1.; d += (w' + n + '.rg * SWAY.' + (n ? 'z' : 'x') + ' + w' + n + '.ba * SWAY.' + (n ? 'w' : 'y') + ') * ' + v2(e.swayMuch / A, e.swayMuch) + ' * k;'; }
+        });
+        code += ' }';
+      }
+      if (e.physMuch > 0) {
+        (e.phys || []).forEach(function (ph, n) {
+          var pm = v2(e.physMuch / A, e.physMuch);
+          if (ph.chest) { code += ' if (PHYS.x > 0.) { vec4 ch = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(ph.chest) + '), 0.) * 255. / 127. - 1.; d += (ch.rg * BODY[' + n + '].x + ch.ba * BODY[' + n + '].y) * ' + pm + ' * PHYS.x; }'; }
+          if (ph.limbs) { code += ' if (PHYS.y > 0.) { vec4 lm = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(ph.limbs) + '), 0.) * 255. / 127. - 1.; d += (lm.rg * BODY[' + n + '].z + lm.ba * BODY[' + n + '].w) * ' + pm + ' * PHYS.y; }'; }
+          if (ph.hips) { code += ' if (PHYS.z > 0.) { vec4 hp = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(ph.hips) + '), 0.) * 255. / 127. - 1.; d += (hp.rg * BODY[' + (n + 2) + '].x + hp.ba * BODY[' + (n + 2) + '].y) * ' + pm + ' * PHYS.z; }'; }
+          if (ph.legs) { code += ' if (PHYS.w > 0.) { vec4 lg = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(ph.legs) + '), 0.) * 255. / 127. - 1.; d += (lg.rg * BODY[' + (n + 2) + '].z + lg.ba * BODY[' + (n + 2) + '].w) * ' + pm + ' * PHYS.w; }'; }
+        });
+      }
+      return code;
     },
-    gaze: function (e) {                                     // голова чуть поворачивается: лицо сдвигается сильнее, чем волосы и затылок
-      return each(e, function (h, j) { return 'float r = dot(z / vec2(.82, 1.05), z / vec2(.82, 1.05)), h = exp(-r * r / 6.76), near = exp(-dot(z, z) * 1.5); vec4 g = LOOK[' + 2 * j + ']; vec2 t = z - ' + v2(h.neck[0], h.neck[1]) + '; z -= m * (g.xy * vec2(.05, .034) * (h * .38 + near * .62) + g.z * h * vec2(-t.y, t.x));'; });
+    gaze: function (e) {                                     // голова чуть поворачивается + живая микромимика (деликатный подъём бровей и дыхание/полуулыбка губ)
+      return each(e, function (h, j) {
+        var code = 'float r = dot(z / vec2(.82, 1.05), z / vec2(.82, 1.05)), h = exp(-r * r / 6.76), near = exp(-dot(z, z) * 1.5); vec4 g = LOOK[' + 2 * j + ']; vec2 t = z - ' + v2(h.neck[0], h.neck[1]) + '; z -= m * (g.xy * vec2(.05, .034) * (h * .38 + near * .62) + g.z * h * vec2(-t.y, t.x));';
+        var brCode = (h.eyes || []).map(function (ex) {
+          var bx = (ex[0] + ex[2]) * 0.5, by = ex.length >= 24 ? ex[22] : (ex[1] + ex[3]) * 0.5 - ex[4] * 1.45, bw = Math.max(0.08, (ex[2] - ex[0]) * 0.62), bh = Math.max(0.06, (ex[4] + ex[5]) * 0.55);
+          return ' { vec2 bq = (z - ' + v2(bx, by) + ') / ' + v2(bw, bh) + '; float wb = exp(-dot(bq, bq)); z.y += m * wb * clamp(-g.y * .022 + g.w * (breath.x - .35) * .014, -.014, .026); }';
+        }).join('');
+        var mCode = '';
+        if (h.mouth && h.mouth.length === 4) {
+          var mx = h.mouth[0], my = h.mouth[1], mw = h.mouth[2], mh = h.mouth[3];
+          mCode = ' { vec2 mR = ' + v2(0.48 * mw, 0.85 * mh) + ', ql = (z - ' + v2(mx - mw, my) + ') / mR, qr = (z - ' + v2(mx + mw, my) + ') / mR, qc = (z - ' + v2(mx, my + 0.55 * mh) + ') / ' + v2(0.68 * mw, 0.75 * mh) + ';' +
+            ' float wl = exp(-dot(ql, ql)), wr = exp(-dot(qr, qr)), wc = exp(-dot(qc, qc)), sm = g.w * (.022 + .014 * sin(T * .38 + ' + f(h.at[0] * 7) + ')) * ' + f(mw) + ';' +
+            ' z.y += m * (wl + wr) * sm - m * wc * g.w * max(breath.x - .22, 0.) * ' + f(0.045 * mh) + '; z.x -= m * (wr - wl) * sm * .42; }';
+        }
+        return code + brCode + mCode;
+      });
     },
     smoke: function (e) {                                    // пар, который уже нарисован, колышется снизу вверх
       return 'float a = plume' + e.i + '(uv); if (a > .01) { float y = (' + f(e.at[1]) + ' - uv.y) / ' + f(e.size) + '; d.x += a * k * ((fbm(vec2(y * 2.3 - T * .5, 7.)) - .5) * .3 + (n1(vec2(y * 7. - T * 1.3, 23.)) - .5) * .07) * ' + f(e.size / A) + '; }';
@@ -209,7 +316,7 @@
         'float tw = pulse(p * 26., .6, 1.1) * .5 + pulse(p * 26. + 9., 3., 4.) * .3; c += hp * a * max(tw * .75 * k + beat * .5, -.8) * m; live = max(live, a * m);';
     },
     sway: function (e) {                                     // ветки, трава, ткань: у опоры стоят, дальше качаются. Это отдельный слой, фон за ними не шевелится
-      if (e.people) { return wind(e); }
+      if (e.people && e.people.length) { return wind(e); }
       var side = e.anchor === 'left' || e.anchor === 'right', b = e.b, size = Math.max(side ? b[2] - b[0] : b[3] - b[1], 0.02), much = Math.min(0.006, Math.max(0.0015, size * 0.012));
       var far = { top: 'uv.y - ' + f(b[1]), left: 'uv.x - ' + f(b[0]), right: f(b[2]) + ' - uv.x' }[e.anchor] || f(b[3]) + ' - uv.y', layer = 'vec3(clamp(uv, .002, .998), ' + f(e.fill) + ')';
       return 'if (uv.x > ' + f(b[0] - 0.02) + ' && uv.x < ' + f(b[2] + 0.02) + ' && uv.y > ' + f(b[1] - 0.03) + ' && uv.y < ' + f(b[3] + 0.03) + ') { vec4 back = textureLod(F, ' + layer + ', 0.); float w = clamp((' + far + ') / ' + f(size) + ', 0., 1.); w *= sqrt(w);' +
@@ -303,7 +410,7 @@
 
   function wind(e) {                                         // волосы и одежда на человеке: волны бегут от корней к кончикам. В слое e.field: rg куда растут, b сколько от головы, a насколько свободны
     var cloth = e.kind === 'cloth';
-    return 'vec4 g = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.field) + '), 0.); if (g.a > .004) { vec2 way = normalize(g.rg * 2. - 1. + 1e-4), across = vec2(-way.y, way.x); float x = g.b * 4., y = atan(way.x, way.y), gust = .55 + .75 * n1(vec2(T * .31, 3.));' +
+    return 'vec4 g = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.field) + '), 0.); if (g.a > .004) { vec2 way = normalize(g.rg * 2. - 1. + 1e-4), across = vec2(-way.y, way.x); float x = g.b * 4., y = atan(way.x, way.y), gust = .55 + .75 * n1(vec2(T * .31, 3.)) + beat * .45;' +
       'float wave = sin(6.283 * (x * ' + (cloth ? '.34' : '.38') + ' - T * .42) + y * 2.5) * .55 + sin(6.283 * (x * .7 - T * .71) + y * 5.5 + 1.7) * .22 + (fbm(vec2(x * .7 - T * .9, y * 1.5)) - .5) * .9;' +
       'vec2 v = ((across * wave + way * (fbm(vec2(y * 3.5, x * .5 - T * .8)) - .5) * .35) * gust' + (cloth ? '' : ' + across * (n1(vec2(y * 26., x * 1.6 - T * 1.6)) - .5) * .23') + ') * g.a * k * ' + f(e.much) + ' / vec2(A, 1.);' +
       'float a = textureLod(' + e.mask + 'uv + v, 0.).' + e.part + '; if (max(m, a) > .003) { c = mix(mix(c, fill(uv, ' + f(e.fill) + '), m), pic(uv + v), a); live = max(live, max(m, a)); } }';
@@ -332,7 +439,7 @@
   };
   // Вспышка: первая через пару секунд, дальше раз в 5-15. Два мягких удара подряд: мигать чаще трёх раз в секунду нельзя. Меньше нуля: сверкает за тучами
   function flash() {
-    var t = time - 40, n = Math.floor(t / 10), h = Math.sin(n * 12.9898) * 43758.5453, u;
+    var t = eyeTime - 40, n = Math.floor(t / 10), h = Math.sin(n * 12.9898) * 43758.5453, u;
     function hit(t, by) { return t < 0 ? 0 : t < 0.07 ? t / 0.07 : Math.exp((0.07 - t) * by); }
     h -= Math.floor(h); u = t - n * 10 - (n ? 5.5 * h : 2.3); return (hit(u, 6) + 0.7 * hit(u - 0.34, 2.4)) * (n % 3 === 2 ? -0.7 : 1);
   }
@@ -358,22 +465,429 @@
     for (i = 0; i < left.length; i++) { for (ch = 0; ch < 3; ch++) { out[4 * i + ch] = left[i] < 0.98 ? sum[ch][i] / (1 - left[i]) : px[4 * i + ch]; } out[4 * i + 3] = 255; }
     return out;
   }
-  // Куда сдвинута каждая точка на полном вдохе. Грудь и плечи поднимаются и чуть расходятся, голова поднимается с ними, к поясу всё сходит на нет. m: где человек, с мягким краем
-  function inhale(e, m) {
-    var out = new Uint8Array(4 * MW * MH).fill(127), i; function ease(a, b, v) { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); }
-    e.much = 0.036 * Math.max.apply(null, e.people.map(function (h) { return h.size; }));
-    e.people.forEach(function (h, n) {
-      var u = h.size, nx = h.root[0] * A, ny = h.root[1], dx = h.down[0], dy = h.down[1], chest = h.body[0], half = h.body[1], low = h.body[2];
-      for (i = 0; i < MW * MH; i++) {
-        if (m[i] < 0.004) { continue; }
-        var qx = (i % MW + 0.5) / MW * A - nx, qy = ((i / MW | 0) + 0.5) / MH - ny, t = (qx * dx + qy * dy) / u, s = (qx * dy - qy * dx) / u, far, up, wide, k = n % 2 * 2;
-        if (t > low || t < -4 || Math.abs(s) > 5) { continue; }
-        far = Math.pow(s / (1.2 * Math.max(half, t < 0 ? 1.3 : 0)), 4); up = Math.exp(-far) * (t < 0.3 ? 0.8 + 0.2 * ease(-0.1, 0.3, t) : 1 - ease(chest, low, t)) * 0.029 * u * m[i];
-        wide = Math.exp(-far) * ease(0.1, chest, t) * (1 - ease(chest, low, t)) * 0.014 * s * u * m[i];
-        out[4 * i + k] = 127 + 127 * Math.max(-1, Math.min(1, (dx * up - dy * wide) / e.much)); out[4 * i + k + 1] = 127 + 127 * Math.max(-1, Math.min(1, (dy * up + dx * wide) / e.much));
+  function maskBox(m) {
+    var x0 = MW, y0 = MH, x1 = -1, y1 = -1, x, y, row;
+    for (y = 0; y < MH; y++) {
+      row = y * MW;
+      for (x = 0; x < MW; x++) {
+        if (m[row + x] >= 0.004) {
+          if (x < x0) { x0 = x; } if (x > x1) { x1 = x; }
+          if (y < y0) { y0 = y; } if (y > y1) { y1 = y; }
+        }
       }
+    }
+    return x1 < x0 ? null : { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+  // Куда сдвинута каждая точка на полном вдохе: подъём и расправление плеч/груди (без искажения лица), плюс слой e.sways:
+  // плавный маятник корпуса и головы (жёсткий поворот вокруг опоры) + запаздывающий микро-наклон головы в такт дыханию
+  function inhale(e, m, layers, box) {
+    var out = new Uint8Array(4 * MW * MH).fill(127), i; function ease(a, b, v) { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); }
+    var people = e.people || [];
+    if (!people.length) { e.much = 0; e.swayMuch = 0; e.sways = []; return out; }
+    var maxU = Math.max.apply(null, people.map(function (h) { return h.size || 0; }));
+    if (!(maxU > 0)) { e.much = 0; e.swayMuch = 0; e.sways = []; return out; }
+    box = box === undefined ? maskBox(m) : box;
+    e.much = 0.036 * maxU; e.swayMuch = 0.044 * maxU; e.sways = [];
+    if (!box) { return out; }
+    var invMuch = 1 / e.much, invSwMuch = 1 / e.swayMuch, invMW = A / MW, invMH = 1 / MH;
+    people.forEach(function (h, n) {
+      var u = h.size, invU = 1 / u, nx = h.root[0] * A, ny = h.root[1], dx = h.down[0], dy = h.down[1], chest = h.body[0], half = h.body[1], low = h.body[2];
+      var swBuf = n < 2 ? new Uint8Array(4 * MW * MH).fill(127) : null, swPx = 0;
+      var pivT = h.animal ? 0.65 * low : (ny + 0.85 * low * u < 1.18 ? 0.85 * low : 0.35);
+      var pivX = nx + dx * pivT * u, pivY = ny + dy * pivT * u, k = n % 2 * 2;
+      var limB = 0.028 * u, limH = 0.024 * u, invHalf = 1 / Math.max(half, 0.5), invS1 = 1 / (1.2 * half), invS2 = 1 / (1.2 * Math.max(half, 1.3));
+      for (var y = box.y0; y <= box.y1; y++) {
+        var py = (y + 0.5) * invMH, row = y * MW;
+        for (var x = box.x0; x <= box.x1; x++) {
+          i = row + x;
+          var mv = m[i];
+          if (mv < 0.004) { continue; }
+          var px = (x + 0.5) * invMW;
+          var qx = px - nx, qy = py - ny, t = (qx * dx + qy * dy) * invU, s = (qx * dy - qy * dx) * invU;
+          if (t > low + 0.25 || t < -4 || s > 5 || s < -5) { continue; }
+          var sf = s * (t < 0 ? invS2 : invS1); sf *= sf;
+          var far = sf * sf, env = far > 11 ? 0 : Math.exp(-far);
+          if (t <= low && env > 0) {
+            var up = env * (t < 0.3 ? 0.8 + 0.2 * ease(-0.1, 0.3, t) : 1 - ease(chest, low, t)) * 0.029 * u * mv;
+            var shOpen = ease(0.02, 0.32, t) * (1 - ease(0.60 * chest, low, t)) * 0.008 * s * u * mv;
+            var wide = env * (ease(0.1, chest, t) * (1 - ease(chest, low, t)) * 0.014 * s * u * mv + shOpen);
+            out[4 * i + k] = 127 + 127 * Math.max(-1, Math.min(1, (dx * up - dy * wide) * invMuch));
+            out[4 * i + k + 1] = 127 + 127 * Math.max(-1, Math.min(1, (dy * up + dx * wide) * invMuch));
+          }
+          if (swBuf) {
+            // 1. Жёсткий маятник корпуса и головы вокруг опоры (пояс или шея) + мягкий перекат плеч
+            var rx = px - pivX, ry = py - pivY, above = ease(-0.18 * u, 0.45 * u, -(rx * dx + ry * dy));
+            var wSw = env * above * mv, sx1 = 0, sy1 = 0;
+            if (wSw > 0.004) {
+              var angB = 0.032, vx = -ry * angB, vy = rx * angB, vl = Math.sqrt(vx * vx + vy * vy);
+              if (vl > limB) { var scB = limB / vl; vx *= scB; vy *= scB; }
+              var shRoll = ease(0.04, 0.30, t) * (1 - ease(0.65 * chest, low, t)) * Math.max(-1, Math.min(1, s * invHalf)) * 0.005 * u;
+              sx1 = (vx + dx * shRoll) * wSw; sy1 = (vy + dy * shRoll) * wSw;
+            }
+            // 2. Запаздывающий микро-наклон и кивок головы вокруг шеи (строго жёстко по лицу, без деформации черт)
+            var wHd = 0, sx2 = 0, sy2 = 0;
+            if (!h.animal && t < 0.28) {
+              var hs = s / 1.55; hs *= hs; hs *= hs;
+              if (hs <= 11) { wHd = (1 - ease(-0.12, 0.28, t)) * Math.exp(-hs) * mv; }
+            }
+            if (wHd > 0.004) {
+              var angH = 0.022, hx = -qy * angH + dx * 0.008 * u, hy = qx * angH + dy * 0.008 * u, hl = Math.sqrt(hx * hx + hy * hy);
+              if (hl > limH) { var scH = limH / hl; hx *= scH; hy *= scH; }
+              sx2 = hx * wHd; sy2 = hy * wHd;
+            }
+            if (sx1 || sy1 || sx2 || sy2) {
+              swBuf[4 * i] = 127 + 127 * Math.max(-1, Math.min(1, sx1 * invSwMuch));
+              swBuf[4 * i + 1] = 127 + 127 * Math.max(-1, Math.min(1, sy1 * invSwMuch));
+              swBuf[4 * i + 2] = 127 + 127 * Math.max(-1, Math.min(1, sx2 * invSwMuch));
+              swBuf[4 * i + 3] = 127 + 127 * Math.max(-1, Math.min(1, sy2 * invSwMuch));
+              if (wSw > 0.08 || wHd > 0.08) { swPx++; }
+            }
+          }
+        }
+      }
+      if (swBuf) { e.sways.push(swPx >= 18 ? layers.push(swBuf) - 1 : 0); }
     });
     return out;
+  }
+  // Вторичная физика тела (люди и животные): 4 раздельных слоя — грудь (выраженная 2.2x упругость), руки, бёдра/хвост, ноги/лапы
+  function bodyPhys(e, m, inner, layers, box) {
+    function ease(a, b, v) { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); }
+    var people = e.people || [];
+    if (!people.length) { e.physMuch = 0; e.phys = []; return; }
+    var maxU = Math.max.apply(null, people.map(function (h) { return h.size || 0; }));
+    if (!(maxU > 0)) { e.physMuch = 0; e.phys = []; return; }
+    box = box === undefined ? maskBox(m) : box;
+    e.physMuch = 0.088 * maxU; e.phys = [];
+    if (!box) { return; }
+    var invPM = 1 / e.physMuch, invMW = A / MW, invMH = 1 / MH;
+    people.slice(0, 2).forEach(function (h) {
+      var u = h.size, atX = h.at[0] * A, atY = h.at[1], nx = h.root[0] * A, ny = h.root[1], dx = h.down[0], dy = h.down[1];
+      var pose = h.pose, parts = h.parts, i, x, y, row;
+      var chBuf = (!parts || parts.chest !== false) ? new Uint8Array(4 * MW * MH).fill(127) : null;
+      var lmBuf = null, hpBuf = null, lgBuf = null, hasCh = false, hasLm = false, hasHp = false, hasLg = false, chPx = 0, lmPx = 0, hpPx = 0, lgPx = 0;
+
+      if (h.animal) {
+        // Животное (RTMPose-m AP-10K: 17 точек): грудь/рёбра вдоль хребта и все 4 лапы с фиксацией ступней на опоре (бёдра для животных отключены)
+        var spLen = Math.max(0.8 * u, h.body[2] * u * 0.72), tDown = [dx, dy], shAxis = [dy, -dx];
+        var tailP = [nx + tDown[0] * spLen, ny + tDown[1] * spLen];
+        if (pose && pose.length >= 17) {
+          if (pose[4][2] > 0.26) {
+            tailP = [pose[4][0] * A, pose[4][1]];
+            var tx0 = tailP[0] - nx, ty0 = tailP[1] - ny, tl0 = Math.sqrt(tx0 * tx0 + ty0 * ty0);
+            if (tl0 > 0.35 * u) { tDown = [tx0 / tl0, ty0 / tl0]; shAxis = [tDown[1], -tDown[0]]; spLen = tl0; }
+          }
+        }
+        var aLegs = [];
+        if (pose && pose.length >= 17) {
+          [[5, 6, 7, 1], [8, 9, 10, -1], [11, 12, 13, -1], [14, 15, 16, 1]].forEach(function (ch) {
+            var a0 = pose[ch[0]], a1 = pose[ch[1]], a2 = pose[ch[2]];
+            if (a0[2] < 0.26 || a1[2] < 0.26) { return; }
+            var p0 = [a0[0] * A, a0[1]], p1 = [a1[0] * A, a1[1]], abx1 = p1[0] - p0[0], aby1 = p1[1] - p0[1], l1sq = abx1 * abx1 + aby1 * aby1, l1 = Math.sqrt(l1sq);
+            if (l1 < 0.14 * u) { return; }
+            var p2 = [a2[0] * A, a2[1]], abx2 = p2[0] - p1[0], aby2 = p2[1] - p1[1], l2sq = abx2 * abx2 + aby2 * aby2, l2 = Math.sqrt(l2sq), hasP = a2[2] > 0.24 && l2 > 0.12 * u;
+            var lx = (hasP ? p2[0] : p1[0]) - p0[0], ly = (hasP ? p2[1] : p1[1]) - p0[1], ll = Math.sqrt(lx * lx + ly * ly) || 1;
+            aLegs.push({ p0: p0, p1: p1, abx1: abx1, aby1: aby1, inv1: 1 / (l1sq || 1e-6), abx2: abx2, aby2: aby2, inv2: 1 / (l2sq || 1e-6), hasP: hasP, px: -ly / ll, py: lx / ll, sgn: ch[3] });
+          });
+        }
+        if (aLegs.length) { lgBuf = new Uint8Array(4 * MW * MH).fill(127); }
+        var radA = Math.max(0.22 * u, 0.36 * spLen), rLegA = Math.max(0.14 * u, 0.22 * spLen);
+        var invRadA2 = 1 / (radA * radA), invSp32_2 = 1 / ((0.32 * spLen) * (0.32 * spLen)), invRLegA2 = 1 / (rLegA * rLegA), invRLegA2_85 = 1 / ((0.85 * rLegA) * (0.85 * rLegA));
+        var headR = 0.78 * u, headRFull2 = (0.95 * headR) * (0.95 * headR), invHeadR = 1 / headR;
+        for (y = box.y0; y <= box.y1; y++) {
+          var py = (y + 0.5) * invMH; row = y * MW;
+          for (x = box.x0; x <= box.x1; x++) {
+            i = row + x;
+            var mv = m[i];
+            if (mv < 0.004) { continue; }
+            var px = (x + 0.5) * invMW;
+            var hdx = px - atX, hdy = py - atY, hd2 = hdx * hdx + hdy * hdy;
+            var notHead = hd2 >= headRFull2 ? 1 : ease(0.55, 0.95, Math.sqrt(hd2) * invHeadR);
+            if (notHead < 0.004) { continue; }
+            var rx = px - nx, ry = py - ny, td = rx * tDown[0] + ry * tDown[1], ts = rx * shAxis[0] + ry * shAxis[1];
+            if (chBuf && inner[i] > 0.01 && td > -0.14 * spLen && td < 0.90 * spLen) {
+              var dtC = td - 0.36 * spLen, exC = dtC * dtC * invSp32_2 + ts * ts * invRadA2;
+              if (exC <= 11) {
+                var wC = Math.exp(-exC) * ease(-0.14 * spLen, 0.08 * spLen, td) * (1 - ease(0.62 * spLen, 0.90 * spLen, td)) * inner[i] * notHead;
+                if (wC > 0.005) {
+                  var expA = 0.032 * u * wC * (ts / (radA + 1e-4)), liftA = 0.030 * u * wC;
+                  chBuf[4 * i] = 127 + 127 * Math.max(-1, Math.min(1, (-shAxis[0] * expA) * invPM));
+                  chBuf[4 * i + 1] = 127 + 127 * Math.max(-1, Math.min(1, (-shAxis[1] * expA - liftA) * invPM));
+                  chBuf[4 * i + 2] = 127 + 127 * Math.max(-1, Math.min(1, (-shAxis[0] * 0.018 * u * wC) * invPM));
+                  chBuf[4 * i + 3] = 127 + 127 * Math.max(-1, Math.min(1, (-shAxis[1] * 0.018 * u * wC) * invPM));
+                  hasCh = true;
+                }
+              }
+            }
+            if (lgBuf) {
+              var lx1 = 0, ly1 = 0, lx2 = 0, ly2 = 0;
+              for (var al = 0; al < aLegs.length; al++) {
+                var lg = aLegs[al];
+                var u1 = Math.max(0, Math.min(1, ((px - lg.p0[0]) * lg.abx1 + (py - lg.p0[1]) * lg.aby1) * lg.inv1));
+                var d1x = px - (lg.p0[0] + lg.abx1 * u1), d1y = py - (lg.p0[1] + lg.aby1 * u1), e1 = (d1x * d1x + d1y * d1y) * invRLegA2;
+                var w1 = e1 > 11 ? 0 : Math.exp(-e1) * ease(0.05, 0.75, u1), w2 = 0;
+                if (lg.hasP) {
+                  var u2 = Math.max(0, Math.min(1, ((px - lg.p1[0]) * lg.abx2 + (py - lg.p1[1]) * lg.aby2) * lg.inv2));
+                  var d2x = px - (lg.p1[0] + lg.abx2 * u2), d2y = py - (lg.p1[1] + lg.aby2 * u2), e2 = (d2x * d2x + d2y * d2y) * invRLegA2_85;
+                  if (e2 <= 11) { w2 = Math.exp(-e2) * (1 - ease(0.15, 0.90, u2)); }
+                }
+                var wL = (w1 > w2 ? w1 : w2) * mv * notHead;
+                if (wL > 0.005) {
+                  lx1 += lg.px * 0.030 * u * wL; ly1 += lg.py * 0.030 * u * wL;
+                  lx2 += lg.px * 0.016 * u * wL * lg.sgn; ly2 += lg.py * 0.016 * u * wL * lg.sgn;
+                }
+              }
+              if (lx1 || ly1 || lx2 || ly2) {
+                lgBuf[4 * i] = 127 + 127 * Math.max(-1, Math.min(1, lx1 * invPM));
+                lgBuf[4 * i + 1] = 127 + 127 * Math.max(-1, Math.min(1, ly1 * invPM));
+                lgBuf[4 * i + 2] = 127 + 127 * Math.max(-1, Math.min(1, lx2 * invPM));
+                lgBuf[4 * i + 3] = 127 + 127 * Math.max(-1, Math.min(1, ly2 * invPM));
+                hasLg = true;
+              }
+            }
+          }
+        }
+        e.phys.push({ chest: hasCh ? layers.push(chBuf) - 1 : 0, limbs: 0, hips: 0, legs: hasLg ? layers.push(lgBuf) - 1 : 0 });
+        return;
+      }
+
+      // Человек (RTMPose-s 12 точек): ортогональные оси для груди и бёдер, упор рук на опору (йога/планка) и фиксация стоп на полу
+      var hasSh = pose && pose[0][2] > 0.34 && pose[1][2] > 0.34;
+      var shMid, shAxis, chDown, shW, tDown = [dx, dy], hipAxis, tLen = h.body[2] * u, hMid = null, hipW = 0;
+      if (hasSh) {
+        var lSh = [pose[0][0] * A, pose[0][1]], rSh = [pose[1][0] * A, pose[1][1]];
+        shW = Math.max(0.45 * u, Math.hypot(lSh[0] - rSh[0], lSh[1] - rSh[1]));
+        shMid = [(lSh[0] + rSh[0]) / 2, (lSh[1] + rSh[1]) / 2];
+        shAxis = [(lSh[0] - rSh[0]) / shW, (lSh[1] - rSh[1]) / shW];
+        var hipOk = pose[6][2] > 0.35 && pose[7][2] > 0.35 || Math.max(pose[6][2], pose[7][2]) > 0.42 && Math.min(pose[6][2], pose[7][2]) > 0.28;
+        if (hipOk) {
+          var lHp = [pose[6][0] * A, pose[6][1]], rHp = [pose[7][0] * A, pose[7][1]];
+          hMid = [(lHp[0] + rHp[0]) / 2, (lHp[1] + rHp[1]) / 2];
+          var hipSpan = Math.hypot(lHp[0] - rHp[0], lHp[1] - rHp[1]);
+          hipW = Math.max(0.48 * shW, Math.min(1.15 * shW, Math.max(hipSpan * 1.55, 0.56 * shW)));
+          var tx = hMid[0] - shMid[0], ty = hMid[1] - shMid[1], tl = Math.hypot(tx, ty);
+          if (tl > 0.6 * u) { tDown = [tx / tl, ty / tl]; tLen = tl; }
+        } else { tLen = Math.max(1.25 * shW, 1.75 * u); }
+      } else {
+        shMid = [nx + 0.28 * u * dx, ny + 0.28 * u * dy];
+        shW = Math.max(0.75 * u, h.body[1] * 1.35 * u);
+        shAxis = [dy, -dx];
+      }
+      chDown = [-shAxis[1], shAxis[0]]; if (chDown[0] * tDown[0] + chDown[1] * tDown[1] < 0) { chDown = [-chDown[0], -chDown[1]]; }
+      hipAxis = [-tDown[1], tDown[0]]; if (hipAxis[0] * shAxis[0] + hipAxis[1] * shAxis[1] < 0) { hipAxis = [-hipAxis[0], -hipAxis[1]]; }
+      var maxFootY = 0;
+      if (pose && pose.length >= 12) { [8, 9, 10, 11].forEach(function (k0) { if (pose[k0][2] > 0.22) { maxFootY = Math.max(maxFootY, pose[k0][1]); } }); }
+      var arms = [], legs = [];
+      if (pose) {
+        [[0, 2, 4, 1], [1, 3, 5, -1]].forEach(function (a) {
+          var sh = pose[a[0]], el = pose[a[1]], wr = pose[a[2]];
+          if (sh[2] < 0.34 || el[2] < 0.30) { return; }
+          var sp = [sh[0] * A, sh[1]], ep = [el[0] * A, el[1]], abx1 = ep[0] - sp[0], aby1 = ep[1] - sp[1], l1sq = abx1 * abx1 + aby1 * aby1, l1 = Math.sqrt(l1sq);
+          if (l1 < 0.20 * u) { return; }
+          var wp = [wr[0] * A, wr[1]], l2 = Math.hypot(wp[0] - ep[0], wp[1] - ep[1]), hasW = wr[2] > 0.28 && l2 > 0.16 * u;
+          var grounded = hasW && wp[1] > ep[1] + 0.14 * u && hMid && wp[1] > hMid[1] + 0.20 * u && (!maxFootY || wp[1] >= maxFootY - 0.10 * u);
+          var hp = hasW ? (grounded ? wp : [wp[0] + 0.38 * (wp[0] - ep[0]), wp[1] + 0.38 * (wp[1] - ep[1])]) : null;
+          var abx2 = hp ? hp[0] - ep[0] : 0, aby2 = hp ? hp[1] - ep[1] : 0, inv2 = hp ? 1 / (abx2 * abx2 + aby2 * aby2 || 1e-6) : 0;
+          var ax = (hasW ? wp[0] : ep[0]) - sp[0], ay = (hasW ? wp[1] : ep[1]) - sp[1], al = Math.hypot(ax, ay) || 1;
+          arms.push({ sp: sp, ep: ep, hp: hp, abx1: abx1, aby1: aby1, inv1: 1 / (l1sq || 1e-6), abx2: abx2, aby2: aby2, inv2: inv2, l1: l1, l2: l2, hasW: hasW, grounded: grounded, px: -ay / al, py: ax / al, sgn: a[3] });
+        });
+        if (pose.length >= 12) {
+          [[6, 8, 10, 1], [7, 9, 11, -1]].forEach(function (lg) {
+            var hp = pose[lg[0]], kn = pose[lg[1]], an = pose[lg[2]];
+            if (hp[2] < 0.34 || kn[2] < 0.32) { return; }
+            var p0 = [hp[0] * A, hp[1]], p1 = [kn[0] * A, kn[1]], abx1 = p1[0] - p0[0], aby1 = p1[1] - p0[1], l1sq = abx1 * abx1 + aby1 * aby1, l1 = Math.sqrt(l1sq);
+            if (l1 < 0.22 * u) { return; }
+            var p2 = [an[0] * A, an[1]], abx2 = p2[0] - p1[0], aby2 = p2[1] - p1[1], l2sq = abx2 * abx2 + aby2 * aby2, l2 = Math.sqrt(l2sq), hasA = an[2] > 0.28 && l2 > 0.18 * u;
+            var grounded = hasA && p2[1] > p1[1] + 0.08 * u;
+            var lx = (hasA ? p2[0] : p1[0]) - p0[0], ly = (hasA ? p2[1] : p1[1]) - p0[1], ll = Math.hypot(lx, ly) || 1;
+            legs.push({ p0: p0, p1: p1, abx1: abx1, aby1: aby1, inv1: 1 / (l1sq || 1e-6), abx2: abx2, aby2: aby2, inv2: 1 / (l2sq || 1e-6), l1: l1, l2: l2, hasA: hasA, grounded: grounded, px: -ly / ll, py: lx / ll, sgn: lg[3] });
+          });
+        }
+      }
+      if (arms.length) { lmBuf = new Uint8Array(4 * MW * MH).fill(127); }
+      if (hMid && (!parts || parts.hips !== false)) { hpBuf = new Uint8Array(4 * MW * MH).fill(127); }
+      if (legs.length) { lgBuf = new Uint8Array(4 * MW * MH).fill(127); }
+      var tBust = Math.min(0.46 * shW, 0.36 * tLen), radX = 0.26 * shW, radY = 0.24 * shW;
+      var rArm1 = Math.min(0.36 * u, Math.max(0.15 * u, 0.20 * shW)), rArm2 = Math.min(0.30 * u, Math.max(0.13 * u, 0.17 * shW));
+      var rLeg1 = Math.min(0.54 * u, Math.max(0.22 * u, 0.32 * shW)), rLeg2 = Math.min(0.42 * u, Math.max(0.16 * u, 0.24 * shW));
+      var invHeadX = 1 / (1.05 * u), invHeadY = 1 / (1.18 * u);
+      var invRA1_2 = 1 / (rArm1 * rArm1), invRA2_2 = 1 / (rArm2 * rArm2);
+      var invRA1O = 1 / ((1.05 * rArm1) * (1.05 * rArm1)), invRA1C = 1 / ((0.60 * rArm1) * (0.60 * rArm1));
+      var invRA2O = 1 / ((1.05 * rArm2) * (1.05 * rArm2)), invRA2C = 1 / ((0.62 * rArm2) * (0.62 * rArm2));
+      var invRL1_2 = 1 / (rLeg1 * rLeg1), invRL2_2 = 1 / (rLeg2 * rLeg2);
+      var invRadX2 = 1 / (radX * radX), invRadY2 = 1 / (radY * radY), invC32_2 = 1 / ((0.32 * shW) * (0.32 * shW)), invC26_2 = 1 / ((0.26 * shW) * (0.26 * shW));
+      var invHipX2 = hipW ? 1 / ((0.62 * hipW) * (0.62 * hipW)) : 0, invHipY2 = hipW ? 1 / ((0.48 * hipW) * (0.48 * hipW)) : 0;
+      var aD1 = new Float64Array(arms.length), aU1 = new Float64Array(arms.length), aD2 = new Float64Array(arms.length), aU2 = new Float64Array(arms.length);
+      for (y = box.y0; y <= box.y1; y++) {
+        var py = (y + 0.5) * invMH; row = y * MW;
+        for (x = box.x0; x <= box.x1; x++) {
+          i = row + x;
+          var mv = m[i];
+          if (mv < 0.004) { continue; }
+          var px = (x + 0.5) * invMW;
+          var hdx = (px - atX) * invHeadX, hdy = (py - atY) * invHeadY, hd2 = hdx * hdx + hdy * hdy;
+          var notHead = hd2 >= 1.8225 ? 1 : ease(0.88, 1.35, Math.sqrt(hd2));
+          if (notHead < 0.004) { continue; }
+          var rx = px - shMid[0], ry = py - shMid[1], td = rx * chDown[0] + ry * chDown[1], ts = rx * shAxis[0] + ry * shAxis[1];
+          // близость пикселя к рукам (считаем сегменты 1 раз и переиспользуем ниже в lmBuf)
+          var armOcc = 0, armCoreAll = 0;
+          for (var ak = 0; ak < arms.length; ak++) {
+            var aa = arms[ak];
+            var u1 = Math.max(0, Math.min(1, ((px - aa.sp[0]) * aa.abx1 + (py - aa.sp[1]) * aa.aby1) * aa.inv1));
+            var d1x = px - (aa.sp[0] + aa.abx1 * u1), d1y = py - (aa.sp[1] + aa.aby1 * u1), d1sq = d1x * d1x + d1y * d1y;
+            aD1[ak] = d1sq; aU1[ak] = u1;
+            var e1o = d1sq * invRA1O;
+            if (e1o <= 11) {
+              var v1o = Math.exp(-e1o) * ease(0.04, 0.22, u1);
+              if (v1o > armOcc) { armOcc = v1o; }
+              var e1c = d1sq * invRA1C;
+              if (e1c <= 11) { var v1c = Math.exp(-e1c) * ease(0.06, 0.25, u1); if (v1c > armCoreAll) { armCoreAll = v1c; } }
+            }
+            if (aa.hasW) {
+              var u2 = Math.max(0, Math.min(1, ((px - aa.ep[0]) * aa.abx2 + (py - aa.ep[1]) * aa.aby2) * aa.inv2));
+              var d2x = px - (aa.ep[0] + aa.abx2 * u2), d2y = py - (aa.ep[1] + aa.aby2 * u2), d2sq = d2x * d2x + d2y * d2y;
+              aD2[ak] = d2sq; aU2[ak] = u2;
+              var e2o = d2sq * invRA2O;
+              if (e2o <= 11) {
+                var v2o = Math.exp(-e2o);
+                if (v2o > armOcc) { armOcc = v2o; }
+                var e2c = d2sq * invRA2C;
+                if (e2c <= 11) { var v2c = Math.exp(-e2c); if (v2c > armCoreAll) { armCoreAll = v2c; } }
+              }
+            }
+          }
+          var bustGeo = 0;
+          if (td > 0.02 * shW && td < 1.15 * shW && Math.abs(ts) < 0.78 * shW) {
+            var dtd = td - tBust, dtd2 = dtd * dtd, tsL = ts + 0.22 * shW, tsR = ts - 0.22 * shW;
+            var gL = Math.exp(-tsL * tsL * invRadX2 - dtd2 * invRadY2);
+            var gR = Math.exp(-tsR * tsR * invRadX2 - dtd2 * invRadY2);
+            var gC = 0.45 * Math.exp(-ts * ts * invC32_2 - dtd2 * invC26_2);
+            bustGeo = Math.min(1, gL + gR + gC) * ease(0.05 * shW, 0.22 * shW, td) * (1 - ease(0.74 * shW, 1.12 * shW, td)) * (1 - ease(0.48 * shW, 0.76 * shW, Math.abs(ts)));
+          }
+          // 1. Выраженная (2.2x) живая упругость груди/бюста (в ортогональных осях плеч, без затекания на бицепсы)
+          if (chBuf && inner[i] > 0.01 && bustGeo > 0.005) {
+            var wB = bustGeo * (1 - 0.85 * armCoreAll * ease(0.32 * shW, 0.50 * shW, Math.abs(ts))) * inner[i] * notHead;
+            if (wB > 0.005) {
+              var lift = 0.056 * u * wB, expS = 0.026 * u * wB * (ts / (0.48 * shW + 1e-4));
+              var c1x = chDown[0] * lift - shAxis[0] * expS, c1y = chDown[1] * lift - shAxis[1] * expS;
+              var sw = 0.024 * u * wB, tilt = 0.010 * u * wB * (ts / (0.42 * shW + 1e-4));
+              var c2x = -shAxis[0] * sw + chDown[0] * tilt, c2y = -shAxis[1] * sw + chDown[1] * tilt;
+              chBuf[4 * i] = 127 + 127 * Math.max(-1, Math.min(1, c1x * invPM));
+              chBuf[4 * i + 1] = 127 + 127 * Math.max(-1, Math.min(1, c1y * invPM));
+              chBuf[4 * i + 2] = 127 + 127 * Math.max(-1, Math.min(1, c2x * invPM));
+              chBuf[4 * i + 3] = 127 + 127 * Math.max(-1, Math.min(1, c2y * invPM));
+              if (wB > 0.08) { chPx++; }
+            }
+          }
+          // 2. Руки: свободные — мягкий двухкостный маятник; с упором кистей в пол (йога/планка) — ладони приклеены к опоре
+          if (lmBuf) {
+            var torsoCut = Math.min(1, bustGeo * 1.45) * (1 - armCoreAll);
+            var u1x = 0, u1y = 0, u2x = 0, u2y = 0;
+            for (var a = 0; a < arms.length; a++) {
+              var ar = arms[a], eA1 = aD1[a] * invRA1_2, w1 = eA1 > 11 ? 0 : Math.exp(-eA1), w2 = 0;
+              if (ar.hasW) { var eA2 = aD2[a] * invRA2_2; if (eA2 <= 11) { w2 = Math.exp(-eA2); } }
+              if (!w1 && !w2) { continue; }
+              if (ar.grounded) {
+                var wG = Math.max(w1 * ease(0.06, 0.85, aU1[a]), ar.hasW ? w2 * (1 - ease(0.12, 0.85, aU2[a])) : 0) * mv * notHead * (1 - torsoCut);
+                if (wG > 0.005) {
+                  u1x += ar.px * 0.030 * u * wG; u1y += ar.py * 0.030 * u * wG;
+                  u2x += ar.px * 0.015 * u * wG * ar.sgn; u2y += ar.py * 0.015 * u * wG * ar.sgn;
+                }
+              } else {
+                var wA = Math.max(w1 * ease(0.05, 0.34, aU1[a]), ar.hasW ? w2 * ease(0.0, 0.28, aU2[a]) : 0) * mv * notHead * (1 - torsoCut);
+                if (wA > 0.005) {
+                  var vx = px - ar.sp[0], vy = py - ar.sp[1], vl = Math.sqrt(vx * vx + vy * vy), lim1 = 2.1 * ar.l1;
+                  if (vl > lim1) { var sc1 = lim1 / vl; vx *= sc1; vy *= sc1; }
+                  var ang1 = ar.sgn > 0 ? 0.052 : -0.058;
+                  u1x += ang1 * vy * wA; u1y += -ang1 * vx * wA;
+                }
+                var wF = (ar.hasW ? w2 * ease(0.0, 0.28, aU2[a]) : 0) * mv * notHead * (1 - 0.8 * torsoCut);
+                if (wF > 0.005) {
+                  var fx = px - ar.ep[0], fy = py - ar.ep[1], fl = Math.sqrt(fx * fx + fy * fy), lim2 = 1.6 * ar.l2;
+                  if (fl > lim2) { var sc2 = lim2 / fl; fx *= sc2; fy *= sc2; }
+                  var ang2 = ar.sgn > 0 ? 0.068 : -0.074;
+                  u2x += ang2 * fy * wF; u2y += -ang2 * fx * wF;
+                }
+              }
+            }
+            if (u1x || u1y || u2x || u2y) {
+              lmBuf[4 * i] = 127 + 127 * Math.max(-1, Math.min(1, u1x * invPM));
+              lmBuf[4 * i + 1] = 127 + 127 * Math.max(-1, Math.min(1, u1y * invPM));
+              lmBuf[4 * i + 2] = 127 + 127 * Math.max(-1, Math.min(1, u2x * invPM));
+              lmBuf[4 * i + 3] = 127 + 127 * Math.max(-1, Math.min(1, u2y * invPM));
+              if (Math.sqrt(u1x * u1x + u1y * u1y) + Math.sqrt(u2x * u2x + u2y * u2y) > 0.04 * e.physMuch) { lmPx++; }
+            }
+          }
+          // 3. Бёдра / таз: строго ортогональный базис (tDown, hipAxis) + вычитание рук (никогда не залезают на предплечья!)
+          if (hpBuf && inner[i] > 0.01) {
+            var hx = px - hMid[0], hy = py - hMid[1], hd = hx * tDown[0] + hy * tDown[1], hs = hx * hipAxis[0] + hy * hipAxis[1];
+            if (hd > -0.58 * hipW && hd < 0.72 * hipW && Math.abs(hs) < 0.90 * hipW) {
+              var eH = hs * hs * invHipX2 + hd * hd * invHipY2;
+              if (eH <= 11) {
+                var wH = Math.exp(-eH) * ease(-0.56 * hipW, -0.16 * hipW, hd) * (1 - ease(0.32 * hipW, 0.70 * hipW, hd)) * (1 - 0.95 * armOcc) * inner[i] * notHead;
+                if (wH > 0.005) {
+                  var swH = 0.032 * u * wH, hTilt = 0.012 * u * wH * (hs / (0.5 * hipW + 1e-4));
+                  var h1x = -hipAxis[0] * swH + tDown[0] * hTilt, h1y = -hipAxis[1] * swH + tDown[1] * hTilt;
+                  var h2x = tDown[0] * 0.014 * u * wH - hipAxis[0] * 0.010 * u * wH * (hs / (0.5 * hipW + 1e-4));
+                  var h2y = tDown[1] * 0.014 * u * wH - hipAxis[1] * 0.010 * u * wH * (hs / (0.5 * hipW + 1e-4));
+                  hpBuf[4 * i] = 127 + 127 * Math.max(-1, Math.min(1, h1x * invPM));
+                  hpBuf[4 * i + 1] = 127 + 127 * Math.max(-1, Math.min(1, h1y * invPM));
+                  hpBuf[4 * i + 2] = 127 + 127 * Math.max(-1, Math.min(1, h2x * invPM));
+                  hpBuf[4 * i + 3] = 127 + 127 * Math.max(-1, Math.min(1, h2y * invPM));
+                  if (wH > 0.08) { hpPx++; }
+                }
+              }
+            }
+          }
+          // 4. Ноги: у стоящего персонажа стопы приклеены к полу (пик сдвига в коленях и бёдрах), у сидящего/свободных ног — мягкий маятник
+          if (lgBuf) {
+            var l1x = 0, l1y = 0, l2x = 0, l2y = 0;
+            for (var g = 0; g < legs.length; g++) {
+              var lg = legs[g];
+              var lu1 = Math.max(0, Math.min(1, ((px - lg.p0[0]) * lg.abx1 + (py - lg.p0[1]) * lg.aby1) * lg.inv1));
+              var ld1x = px - (lg.p0[0] + lg.abx1 * lu1), ld1y = py - (lg.p0[1] + lg.aby1 * lu1), eL1 = (ld1x * ld1x + ld1y * ld1y) * invRL1_2;
+              var w1 = eL1 > 11 ? 0 : Math.exp(-eL1), w2 = 0, lu2 = 0;
+              if (lg.hasA) {
+                lu2 = Math.max(0, Math.min(1, ((px - lg.p1[0]) * lg.abx2 + (py - lg.p1[1]) * lg.aby2) * lg.inv2));
+                var ld2x = px - (lg.p1[0] + lg.abx2 * lu2), ld2y = py - (lg.p1[1] + lg.aby2 * lu2), eL2 = (ld2x * ld2x + ld2y * ld2y) * invRL2_2;
+                if (eL2 <= 11) { w2 = Math.exp(-eL2); }
+              }
+              if (!w1 && !w2) { continue; }
+              if (lg.grounded) {
+                var wG = Math.max(w1 * ease(0.05, 0.85, lu1), lg.hasA ? w2 * (1 - ease(0.12, 0.90, lu2)) : 0) * mv * notHead;
+                if (wG > 0.005) {
+                  l1x += lg.px * 0.032 * u * wG; l1y += lg.py * 0.032 * u * wG;
+                  l2x += lg.px * 0.015 * u * wG * lg.sgn; l2y += lg.py * 0.015 * u * wG * lg.sgn;
+                }
+              } else {
+                var wS1 = w1 * ease(0.08, 0.45, lu1) * mv * notHead;
+                if (wS1 > 0.005) {
+                  var vx1 = px - lg.p0[0], vy1 = py - lg.p0[1], vl1 = Math.sqrt(vx1 * vx1 + vy1 * vy1), lm1 = 1.9 * lg.l1;
+                  if (vl1 > lm1) { var sl1 = lm1 / vl1; vx1 *= sl1; vy1 *= sl1; }
+                  var la1 = lg.sgn * 0.038;
+                  l1x += la1 * vy1 * wS1; l1y += -la1 * vx1 * wS1;
+                }
+                var wS2 = lg.hasA ? w2 * ease(0.0, 0.30, lu2) * mv * notHead : 0;
+                if (wS2 > 0.005) {
+                  var vx2 = px - lg.p1[0], vy2 = py - lg.p1[1], vl2 = Math.sqrt(vx2 * vx2 + vy2 * vy2), lm2 = 1.5 * lg.l2;
+                  if (vl2 > lm2) { var sl2 = lm2 / vl2; vx2 *= sl2; vy2 *= sl2; }
+                  var la2 = lg.sgn * 0.048;
+                  l2x += la2 * vy2 * wS2; l2y += -la2 * vx2 * wS2;
+                }
+              }
+            }
+            if (l1x || l1y || l2x || l2y) {
+              lgBuf[4 * i] = 127 + 127 * Math.max(-1, Math.min(1, l1x * invPM));
+              lgBuf[4 * i + 1] = 127 + 127 * Math.max(-1, Math.min(1, l1y * invPM));
+              lgBuf[4 * i + 2] = 127 + 127 * Math.max(-1, Math.min(1, l2x * invPM));
+              lgBuf[4 * i + 3] = 127 + 127 * Math.max(-1, Math.min(1, l2y * invPM));
+              if (Math.sqrt(l1x * l1x + l1y * l1y) + Math.sqrt(l2x * l2x + l2y * l2y) > 0.04 * e.physMuch) { lgPx++; }
+            }
+          }
+        }
+      }
+      hasCh = chPx >= 18; hasLm = lmPx >= 18; hasHp = hpPx >= 18; hasLg = lgPx >= 18;
+      e.phys.push({ chest: hasCh ? layers.push(chBuf) - 1 : 0, limbs: hasLm ? layers.push(lmBuf) - 1 : 0, hips: hasHp ? layers.push(hpBuf) - 1 : 0, legs: hasLg ? layers.push(lgBuf) - 1 : 0 });
+    });
   }
   function growth(e, power) {                                // куда растут волосы и ткань: от ближайшей головы или от груди
     var out = new Uint8Array(4 * MW * MH), i, own = e.people.map(function (h) { return [h.from[0] * A, h.from[1], h.size]; });
@@ -410,41 +924,79 @@
   }
 
   // ---- настроение: когда вдох, куда смотрит, когда моргает. У каждого человека свои часы ----
-  var souls = [], patches = 0, mouse = null, stirred = -99, roll = 7;
+  var souls = [], patches = 0, patchTile = 32, mouse = null, stirred = -99, roll = 7;
   function dice() { roll = roll * 16807 % 2147483647; return roll / 2147483647; }
   function ease(a, b, v) { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); }
-  function lungs(t, long) { var x = t % long / long; return ease(0, 0.42, x) - ease(0.47, 0.95, x); }      // вдох короче выдоха, потом маленькая пауза
+  function lungs(t, long) {                                  // живой неровный ритм: вдох короче выдоха + мягкий глубокий вздох раз в 3–4 цикла
+    var u = t / long, p = u + 0.04 * Math.sin(u * 1.45), x = ((p % 1) + 1) % 1;
+    var sigh = 0.86 + 0.24 * Math.pow(0.5 + 0.5 * Math.sin(u * 1.75 + 0.7), 2);
+    return (ease(0, 0.42, x) - ease(0.47, 0.95, x)) * sigh;
+  }
+  function breathSway() {                                    // SWAY: [маятник0, кивок0, маятник1, кивок1] — непериодическое покачивание и запаздывающий микро-наклон головы
+    var a = [];
+    [[0, 4.4], [1.9, 5.1]].forEach(function (p) {
+      var ph = p[0], per = p[1], sw = 0.65 * Math.sin(time * 0.56 + ph) + 0.35 * Math.sin(time * 0.29 + ph * 2.1 + 1.1);
+      var nod = (lungs(time + ph - 0.32, per) - 0.35) * 0.75 + 0.25 * Math.sin(time * 0.72 + ph * 1.7);
+      a.push(sw, nod);
+    });
+    return a;
+  }
   addEventListener('mousemove', function (e) {                // место мышки на картинке, а не на экране: лишнее по краям обрезано
-    var x = e.clientX / innerWidth, y = e.clientY / innerHeight, ra = innerWidth / innerHeight; if (ra > A) { y = 0.5 + (y - 0.5) * A / ra; } else { x = 0.5 + (x - 0.5) * ra / A; } mouse = [x, y]; stirred = time;
+    var x = e.clientX / innerWidth, y = e.clientY / innerHeight, ra = innerWidth / innerHeight; if (ra > A) { y = 0.5 + (y - 0.5) * A / ra; } else { x = 0.5 + (x - 0.5) * ra / A; } mouse = [x, y]; stirred = eyeTime;
   });
   function soul(h, e) {                                      // один и тот же человек во взгляде и в моргании
     var o = souls.filter(function (o) { return Math.hypot(o.at[0] - h.at[0], o.at[1] - h.at[1]) < 0.02; })[0];
     if (!o && souls.length > 2) { return null; }
-    if (!o) { o = { n: souls.length, whose: h, see: h.eyes || [], at: h.at, turn: h.turn || 0, head: [0, 0], eyes: [0, 0], goal: [0, 0], heed: 0, until: 0, wink: 41.5 + 2.6 * dice(), shut: 0 }; souls.push(o); }
+    if (!o) { o = { n: souls.length, whose: h, see: h.eyes || [], at: h.at, turn: h.turn || 0, head: [0, 0], eyes: [0, 0], goal: [0, 0], heed: 0, until: 0, wink: 41.5 + 2.6 * dice(), dur: 1, shut: 0 }; souls.push(o); }
     h.soul = o.n; o[e.type] = e; return o;
   }
   function live(dt) {
     souls.forEach(function (o) {
-      var k = o.gaze ? force(o.gaze) : 0, often = o.blink ? Math.min(2, force(o.blink)) : 0, t, i, x, y, near = mouse && time - stirred < 6;
-      if (near) { x = (mouse[0] - o.at[0]) * A; y = mouse[1] - o.at[1]; t = Math.cos(o.turn) * x + Math.sin(o.turn) * y; y = Math.cos(o.turn) * y - Math.sin(o.turn) * x; o.goal = [Math.tanh(t * 1.5), Math.tanh(y * 2.6)]; o.until = time + 0.8; }
-      else if (time > o.until) { o.goal = dice() < 0.4 ? [0, 0] : [dice() * 1.5 - 0.75, dice() * 0.9 - 0.4]; o.until = time + 1.4 + 3 * dice(); }      // мышка стоит: иногда смотрит по сторонам
+      var k = o.gaze ? force(o.gaze) : 0, often = o.blink ? Math.min(2, force(o.blink)) : 0, t, i, x, y, near = mouse && eyeTime - stirred < 6;
+      if (near) { x = (mouse[0] - o.at[0]) * A; y = mouse[1] - o.at[1]; t = Math.cos(o.turn) * x + Math.sin(o.turn) * y; y = Math.cos(o.turn) * y - Math.sin(o.turn) * x; o.goal = [Math.tanh(t * 1.05), Math.tanh(y * 1.55)]; o.until = eyeTime + 0.8; }
+      else if (eyeTime > o.until) { o.goal = dice() < 0.4 ? [0, 0] : [dice() * 1.5 - 0.75, dice() * 0.9 - 0.4]; o.until = eyeTime + 1.4 + 3 * dice(); }      // мышка стоит: иногда смотрит по сторонам
       o.heed += ((near ? 1 : 0) - o.heed) * (1 - Math.exp(-dt * 3));
       for (i = 0; i < 2; i++) { o.eyes[i] += (o.goal[i] * k - o.eyes[i]) * (1 - Math.exp(-dt * 13)); o.head[i] += (o.goal[i] * k - o.head[i]) * (1 - Math.exp(-dt * 2.6)); }
-      t = time - o.wink; o.shut = 0; if (!often) { o.wink = time + 1; return; }
-      if (t > 0.34) { o.wink = time + (dice() < 0.18 ? 0.12 : (2.2 + 3.8 * dice()) / often); } else if (t > 0) { o.shut = t < 0.09 ? ease(0, 0.09, t) : 1 - ease(0.13, 0.32, t); }
+      t = eyeTime - o.wink; o.shut = 0; if (!often) { o.wink = eyeTime + 1; return; }
+      var cD = 0.065 * o.dur, hD = 0.014 * o.dur, oD = 0.125 * o.dur;
+      if (t > cD + hD + oD) { var dbl = dice() < 0.16; o.dur = dbl ? 0.82 : 0.88 + 0.26 * dice(); o.wink = eyeTime + (dbl ? 0.10 : (2.4 + 3.8 * dice()) / often); }
+      else if (t > 0) { o.shut = t < cD ? ease(0, 1, Math.pow(t / cD, 1.12)) : t < cD + hD ? 1 : Math.pow(1 - ease(0, 1, (t - cD - hD) / oD), 1.65); }
     });
   }
   // Сдвиг радужки: x[10] и x[11] сколько ей можно влево и вправо, x[12] насколько нарисованный взгляд уже отведён в сторону. Мышка рядом: сначала возвращаем его к середине
   function looks() {
     var a = []; souls.forEach(function (o) {
       if (!o.gaze) { a.push(0, 0, 0, 0, 0, 0, 0, 0); return; }
-      a.push(o.head[0], o.head[1], Math.min(1, force(o.gaze)) * (Math.sin(time * 0.83 + o.at[0] * 9) * 0.007 + Math.sin(time * 0.37 + 1) * 0.004) + o.head[0] * 0.014, 0);
+      var kG = Math.min(1.4, force(o.gaze)), micro = kG * (0.35 + 0.35 * Math.sin(time * 0.45 + o.at[0] * 7) + 0.30 * o.heed);
+      a.push(o.head[0], o.head[1], Math.min(1, force(o.gaze)) * (Math.sin(time * 0.83 + o.at[0] * 9) * 0.007 + Math.sin(time * 0.37 + 1) * 0.004) + o.head[0] * 0.014, micro);
       for (var n = 0; n < 2; n++) { var x = o.see[n]; if (!x) { a.push(0, 0); continue; }
-        var wide = x[2] - x[0], tall = x[4] + x[5], dx = o.eyes[0] * wide * 0.15 - o.heed * Math.min(1, force(o.gaze)) * x[12] * wide; a.push(Math.max(-x[10] * wide, Math.min(x[11] * wide, dx)), o.eyes[1] * tall * 0.11); }
+        var wide = x[2] - x[0], tall = x[4] + x[5], dx = o.eyes[0] * wide * 0.095 - o.heed * Math.min(1, force(o.gaze)) * x[12] * wide, dy = o.eyes[1] * tall * (o.eyes[1] > 0 ? 0.075 : 0.055);
+        a.push(Math.max(-x[10] * wide, Math.min(x[11] * wide, dx)), Math.max(-0.085 * tall, Math.min(0.115 * tall, dy))); }
     });
     while (a.length < 24) { a.push(0); } return a;
   }
-  function shuts() { var a = souls.map(function (o) { return o.blink ? Math.max(o.shut, Math.max(0, o.eyes[1]) * 0.14) : 0; }); while (a.length < 3) { a.push(0); } return a; }      // смотрит вниз: веко чуть опускается следом
+  function shuts() { var a = souls.map(function (o) { return o.blink ? o.shut : 0; }); while (a.length < 3) { a.push(0); } return a; }
+  function bodies() {                                        // BODY[0..1]: [грудь Y, грудь X, рука, предплечье]; BODY[2..3]: [бёдра/хвост X, бёдра Y, ноги/колено, фаза 2]
+    var a = [], b = [], bp = s.music ? bass : 0;
+    [[0, 4.4], [1.9, 5.1]].forEach(function (p) {
+      var ph = p[0], per = p[1], b0 = lungs(time + ph, per), bLag = lungs(time + ph - 0.32, per);
+      var db = (lungs(time + ph + 0.05, per) - lungs(time + ph - 0.05, per)) / 0.10;
+      var chY = (bLag - 0.36) * 0.96 - db * 0.24 + Math.sin((time + ph) * 3.2) * 0.16 * (0.45 + 0.55 * bLag) + bp * 0.42;
+      var chX = Math.sin(time * 0.82 + ph) * 0.62 + Math.sin(time * 1.64 + ph * 1.9) * 0.38;
+      var arm1 = Math.sin(time * 0.88 + ph) * 0.58 + Math.sin(time * 0.41 + ph * 2.3) * 0.27 + (b0 - 0.5) * 0.45 + bp * 0.25;
+      var arm2 = Math.sin(time * 0.88 + ph - 0.78) * 0.62 + Math.sin(time * 0.41 + ph * 2.3 - 0.52) * 0.25 + (bLag - 0.5) * 0.38 + bp * 0.20;
+      var hipX = -Math.sin(time * 0.74 + ph + 0.45) * 0.68 + Math.sin(time * 1.38 + ph * 1.3) * 0.32;
+      var hipY = (b0 - 0.42) * 0.65 + Math.sin(time * 0.95 + ph) * 0.25 + bp * 0.25;
+      var leg1 = -Math.sin(time * 0.74 + ph + 0.65) * 0.66 + Math.sin(time * 0.39 + ph * 2.1) * 0.34;
+      var leg2 = Math.sin(time * 1.12 + ph - 0.40) * 0.55 + (bLag - 0.5) * 0.40;
+      a.push(chY, chX, arm1, arm2); b.push(hipX, hipY, leg1, leg2);
+    });
+    return a.concat(b);
+  }
+  function physK() {                                         // отдельные ползунки частей тела (полностью независимы от «Дыхания»; для старых обоев без них — фолбэк на breath)
+    var b = FX.filter(function (e) { return e.type === 'breath'; })[0], fb = b ? force(b) : 0;
+    return ['chest', 'arms', 'hips', 'legs'].map(function (k) { return k in s ? s[k] : fb; });
+  }
 
   // ---- запуск ----
   // Ступени: сколько кадров в секунду и во сколько раз мельче считать то, что двигается. Неподвижное всегда в полной чёткости.
@@ -474,7 +1026,8 @@
       [MOVE, DRAW, LATE].forEach(function (kind, n) {
         var code = kind[e.type] && kind[e.type](e);
         if (!code) { return; }
-        code = '{ float k = K[' + e.i + ']; if (k > 0.) { float m = textureLod(' + e.mask + 'uv, 0.).' + e.part + '; ' + (INSIDE.indexOf(e.type) < 0 ? code : 'if (m > .004) { ' + code + ' }') + ' } }\n';      // выключенное не считаем совсем
+        var guard = e.type === 'breath' ? 'k > 0. || dot(PHYS, PHYS) > 0.' : 'k > 0.';
+        code = '{ float k = K[' + e.i + ']; if (' + guard + ') { float m = textureLod(' + e.mask + 'uv, 0.).' + e.part + '; ' + (INSIDE.indexOf(e.type) < 0 ? code : 'if (m > .004) { ' + code + ' }') + ' } }\n';      // выключенное не считаем совсем
         if (n > 1) { late += code; } else if (n) { body += code; } else { move += code; }
       });
     });
@@ -494,7 +1047,7 @@
       gl.attachShader(pr, sh);
     });
     gl.linkProgram(pr); gl.useProgram(pr);
-    ['R', 'T', 'L', 'K', 'G', 'juice', 'beat', 'stage', 'breath', 'LOOK', 'SHUT'].forEach(function (n) { u[n] = gl.getUniformLocation(pr, n); });
+    ['R', 'T', 'L', 'K', 'G', 'juice', 'beat', 'stage', 'breath', 'LOOK', 'SHUT', 'BODY', 'PHYS', 'SWAY'].forEach(function (n) { u[n] = gl.getUniformLocation(pr, n); });
     ['P', 'N', 'M0', 'M1', 'M2', 'F'].forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(pr, n), i); });
     FX.forEach(function (e) { if (e.unit) { gl.uniform1i(gl.getUniformLocation(pr, 'S' + e.i), e.unit); } }); ['Q', 'B'].forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(pr, n), 14 + i); });
     return u;
@@ -506,7 +1059,7 @@
     return t;
   }
   function start(image, ready) {                             // ready: картинка с масками, по одной под другой, готовит masks.js
-    wide = image.naturalWidth; A = wide / image.naturalHeight; MH = Math.round(MW / A); patches = 0;
+    wide = image.naturalWidth; A = wide / image.naturalHeight; MH = Math.round(MW / A); patches = 0; patchTile = 32;
     prepare();
     var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, seed = 20261225, noise = new Uint8Array(256 * 256 * 4);
     cv.width = MW; cv.height = MH; g.drawImage(image, 0, 0, MW, MH);
@@ -519,9 +1072,12 @@
       if (e.type === 'water' || e.type === 'clouds') { e.fill = layers.push(spread(px, a)) - 1; power(e.fill); }
       if (e.type === 'fire') { for (i = 0; i < a.length; i++) { var heat = Math.min(1, Math.max(0, (px[4 * i] * 0.6 + px[4 * i + 1] * 0.7) / 107 - 0.86)); m[n >> 2][4 * i + (n & 3)] *= heat * heat * (3 - 2 * heat); } }      // языки растут оттуда, где горячо
       if (e.type === 'clouds') { e.near = FX.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun'); }); e.glow = layers.push(blurred(layers[e.fill], 12)) - 1; clouds(e, e.picture, layers); }
-      if (e.type === 'breath') { e.fill = layers.push(inhale(e, a)) - 1; }
-      if ((e.type === 'gaze' || e.type === 'blink') && !patches) { var own = new Uint8Array(4 * MW * MH); for (i = 0; i < 32 * MW; i++) { own[4 * i] = d[4 * i + 1]; own[4 * i + 1] = d[4 * (i + 32 * MW) + 1]; own[4 * i + 2] = d[4 * (i + 64 * MW) + 1]; } patches = layers.push(own) - 1; }
-      if (e.type === 'sway' && e.people) { e.field = layers.push(growth(e, a.map(function (x, i) { return d[4 * i + 1]; }))) - 1; e.fill = layers.push(spread(px, a.map(function (x) { return 1 - x; }))) - 1; return; }
+      if (e.type === 'breath') { var inner = new Float32Array(MW * MH); for (i = 0; i < a.length; i++) { inner[i] = d[4 * i + 1] / 255; } var bBox = maskBox(a); e.fill = layers.push(inhale(e, a, layers, bBox)) - 1; bodyPhys(e, a, inner, layers, bBox); }
+      if ((e.type === 'gaze' || e.type === 'blink') && !patches) { var own = new Uint8Array(4 * MW * MH), ts = e.tile || 0; patchTile = ts || 32;
+        if (ts) { for (i = 0; i < ts * MW; i++) { own[4 * i] = d[4 * i + 1]; own[4 * i + 1] = d[4 * i + 2]; own[4 * i + 2] = d[4 * (i + ts * MW) + 1]; own[4 * i + 3] = 255; } }
+        else { for (i = 0; i < 32 * MW; i++) { own[4 * i] = d[4 * i + 1]; own[4 * i + 1] = d[4 * (i + 32 * MW) + 1]; own[4 * i + 2] = d[4 * (i + 64 * MW) + 1]; own[4 * i + 3] = 255; } }
+        patches = layers.push(own) - 1; }
+      if (e.type === 'sway' && e.people && e.people.length) { e.field = layers.push(growth(e, a.map(function (x, i) { return d[4 * i + 1]; }))) - 1; e.fill = layers.push(spread(px, a.map(function (x) { return 1 - x; }))) - 1; return; }
       if (e.type === 'lightning' || e.type === 'sway') { e.fill = layers.push(spread(px, a.map(function (x) { return 1 - x; }))) - 1; power(e.fill); }
       if (e.type === 'lightning') {                          // во сколько раз темнее небо рядом с ней между вспышками
         var dark = new Uint8Array(4 * MW * MH); for (i = 0; i < a.length; i++) { var y = d[4 * i + 1], z = Math.max(1, d[4 * i + 2]); dark[4 * i] = Math.min(255, y * y / z); dark[4 * i + 1] = y; dark[4 * i + 2] = z; dark[4 * i + 3] = 255; }
@@ -551,8 +1107,27 @@
     if (!clock) { STEPS = STEPS.map(function (x) { return [60, x[1]]; }).filter(function (x, i, all) { return !i || x[1] !== all[i - 1][1]; }); }
     size(); last = performance.now();
     if (soft && !clock && !window.__awStep) { rest(); canvas.style.visibility = ''; }      // и сколько это ему стоит, не узнать: один красивый кадр и свободный компьютер
+    window.__awReady = true;
     next();
   }
+  window.__awReset = function () {                           // быстрый сброс часов и состояния между ползунками при проверке (без пересборки текстур и шейдера)
+    if (!main) { return false; }
+    if (pending) { cancelAnimationFrame(pending); pending = 0; }
+    for (var k in props) { s[k] = props[k].value; }
+    heard = 0; bass = 0; paused = false; time = 40; eyeTime = 40;
+    mouse = null; stirred = -99; roll = 7;
+    souls.forEach(function (o) {
+      o.head = [0, 0]; o.eyes = [0, 0]; o.goal = [0, 0]; o.heed = 0; o.until = 0;
+      o.wink = 41.5 + 2.6 * dice(); o.dur = 1; o.shut = 0; o.asked = undefined;
+    });
+    FX.forEach(function (e) { e.gone = 0; });
+    asked = []; took = []; frames = 0; spent = 0; gap = 0; late = 0; moved = 0; heavy = 0; tried = 0;
+    resting = false; shown = null; want = 0; dim = 0; shot = null;
+    if (step) { step = 0; size(); }
+    last = performance.now();
+    next();
+    return true;
+  };
   function size() {
     var full = Math.min(window.devicePixelRatio || 1, Math.max(1920, wide) / innerWidth), w = Math.max(1, Math.round(innerWidth * full)), h = Math.max(1, Math.round(innerHeight * full)), part = STEPS[step][1];      // крупнее самой картинки рисовать незачем
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; last -= 1000; }
@@ -571,7 +1146,7 @@
   function paint(u, stage, to, w, h) {
     gl.useProgram(u.program); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h);
     gl.uniform2f(u.R, w, h); gl.uniform1f(u.T, time); gl.uniform1fv(u.K, every(force)); gl.uniform1fv(u.G, every(function (e) { return e.type === 'lightning' ? flash() : e.gone % e.lap || 0; })); gl.uniform1f(u.juice, s.juice); gl.uniform1f(u.beat, s.music ? bass : 0); gl.uniform1f(u.stage, stage);
-    if (u.breath) { gl.uniform2fv(u.breath, [lungs(time, 4.4), lungs(time + 1.9, 5.1)]); } if (u.LOOK) { gl.uniform4fv(u.LOOK, looks()); } if (u.SHUT) { gl.uniform1fv(u.SHUT, shuts()); }
+    if (u.breath) { gl.uniform2fv(u.breath, [lungs(time, 4.4), lungs(time + 1.9, 5.1)]); } if (u.SWAY) { gl.uniform4fv(u.SWAY, breathSway()); } if (u.BODY) { gl.uniform4fv(u.BODY, bodies()); } if (u.PHYS) { gl.uniform4fv(u.PHYS, physK()); } if (u.LOOK) { gl.uniform4fv(u.LOOK, looks()); } if (u.SHUT) { gl.uniform1fv(u.SHUT, shuts()); }
     gl.uniform1f(u.L, Math.max(0, Math.log2(wide / Math.max(w, h * A)) - 0.2));        // картинка крупнее экрана: берём её уменьшенную копию
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -592,9 +1167,21 @@
     fn(url);
   }
   // Окно программы показывает, где это место: всё остальное темнеет. В самих обоях этого никто не просит
-  var shown = null, want = 0, dim = 0;
+  var shown = null, want = 0, dim = 0, physSpots = {};
   window.awShow = function (n) {
-    var e = main && FX[n]; want = e ? 1 : 0; if (!e && !shown) { return; }
+    var e = null;
+    if (main && n >= 100 && n <= 103) {                      // подсветка отдельных зон физики тела: грудь (100), руки (101), бёдра (102), ноги (103)
+      var pKey = ['chest', 'limbs', 'hips', 'legs'][n - 100], br = FX.filter(function (x) { return x.type === 'breath' && x.phys; })[0];
+      var ls = br ? br.phys.map(function (ph) { return ph[pKey]; }).filter(Boolean) : [];
+      if (ls.length) {
+        if (!physSpots[n]) {
+          var body = ls.map(function (L) { return '{ vec4 v = textureLod(F, vec3(clamp(uv, .002, .998), ' + f(L) + '), 0.) * 255. / 127. - 1.; a = max(a, max(length(v.rg), length(v.ba))); }'; }).join(' ');
+          physSpots[n] = { spot: build(common() + '\nuniform float stage; void main() { vec2 uv = place(gl_FragCoord.xy / R); float a = 0.; ' + body + ' O = vec4(0., 0., 0., .72 * stage * (1. - smoothstep(.04, .26, a))); }') };
+        }
+        e = physSpots[n];
+      }
+    } else if (main) { e = FX[n]; }
+    want = e ? 1 : 0; if (!e && !shown) { return; }
     if (e) {
       shown = e;
       if (!e.spot) {
@@ -631,7 +1218,7 @@
     next();
     var real = Math.max(now - last, 0), dt = Math.min(real / 1000, 0.1), q;
     if (real < 1000 / STEPS[step][0] - 4) { return; }        // экран частый, а нам столько кадров не нужно: видеокарте легче
-    rewind(real > 1500 ? 10800 : 86400); last = now; time += dt * s.speed; if (souls.length) { live(dt * s.speed); } FX.forEach(function (e) { e.gone = (e.gone || 0) + dt * s.speed * force(e); });      // gone: сколько уже проплыло. Видеокарта получает остаток от целых кругов: за месяц без паузы число стало бы для неё слишком длинным
+    rewind(real > 1500 ? 10800 : 86400); last = now; time += dt * s.speed; var eyeDt = dt * Math.max(s.speed, 0.95); eyeTime += eyeDt; if (souls.length) { live(eyeDt); } FX.forEach(function (e) { e.gone = (e.gone || 0) + dt * s.speed * force(e); });      // gone: сколько уже проплыло; глаза и моргание не впадают в слоу-мо при низкой скорости обоев
     late = real < 200 ? 0 : late + 1;                        // один долгий кадр: компьютер был занят другим. Несколько подряд: это видеокарта не тянет
     if (!late || late > 2) { frames++; spent += real; gap = spent / frames; if (clock && frames === 600) { frames = 300; spent /= 2; } }
     bass += (heard - bass) * (1 - Math.exp(-9 * dt)); heard *= Math.exp(-3 * dt);
@@ -657,7 +1244,7 @@
   }
   addEventListener('resize', function () { if (main) { if (resting) { still(); } else { size(); if (paused) { picture(); } } } });      // новый размер стирает холст, а на паузе кадров нет: рисуем этот же миг
   // видеодрайвер перезапустился или ноутбук сменил видеокарту: пока видна картинка, потом всё собираем заново
-  canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); canvas.style.visibility = 'hidden'; cancelAnimationFrame(pending); pending = 0; main = null; });
+  canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); canvas.style.visibility = 'hidden'; cancelAnimationFrame(pending); pending = 0; main = null; window.__awReady = false; });
   canvas.addEventListener('webglcontextrestored', begin);
   begin();
 })();

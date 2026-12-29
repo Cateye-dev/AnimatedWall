@@ -17,7 +17,7 @@ from pathlib import Path
 from . import desktop, gallery, hear, lang, single
 from .lang import tr
 from .library import HOME, Library
-from .pages import FOLDER, UI, Pages
+from .pages import FOLDER, UI, WALL_HOST, Pages
 from .pair import SMALL
 from .program import Program
 from .winapi import user32
@@ -129,6 +129,8 @@ class Window:
         self.window.events.loaded += self.prepare
         self.window.events.closing += self.remember
         self.webview.start(gui='edgechromium', private_mode=False, storage_path=str(home))
+        if self.frame:
+            single.unmark(self.frame.hwnd, self.program.library.home)
         return self.code
 
     def ui(self, fn):
@@ -199,6 +201,11 @@ class Window:
             args.Cancel = not str(args.Uri).startswith(UI + '/')
         core.NavigationStarting += moving
 
+        def frame_moving(_, args):
+            uri = str(args.Uri)
+            args.Cancel = not (uri in ('about:blank', 'about:srcdoc') or bool(WALL_HOST.fullmatch(uri.partition('?')[0])))
+        core.FrameNavigationStarting += frame_moving
+
         def asking(_, args):
             args.State = CoreWebView2PermissionState.Deny
         core.PermissionRequested += asking
@@ -242,7 +249,7 @@ class Window:
         from .frame import TOP
         big, full = self.frame.state
         self.form.Padding = Padding(0, 0 if big or full else round(TOP * self.frame.scale()), 0, 0)
-        self.program.tell('window', {'big': big or bool(self.pair and self.pair.big), 'full': full})
+        self.program.tell('window', {'big': big or bool(self.pair and self.pair.big), 'full': full, 'chat': bool(self.pair and self.pair.together())})
 
     # --- разговор ---
 
