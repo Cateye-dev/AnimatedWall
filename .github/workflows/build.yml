@@ -44,7 +44,7 @@ jobs:
         run: |
           $dir = @("${env:ProgramFiles(x86)}\Inno Setup 6", "${env:ProgramFiles}\Inno Setup 6", "${env:LOCALAPPDATA}\Programs\Inno Setup 6") | Where-Object { Test-Path "$_\whatsnew.htm" } | Select-Object -First 1
           if (-not $dir -or -not (Select-String -Path "$dir\whatsnew.htm" -Pattern 'WizardBackImageFile' -Quiet)) {
-            choco upgrade innosetup -y --no-progress
+            choco upgrade innosetup --version 6.7.1 -y --no-progress
           }
       - run: python tools/build.py --check --install
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

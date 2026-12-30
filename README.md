@@ -51,7 +51,11 @@ No API keys. No coding. No GPU required.
 
 ---
 
-## What's new in 1.2.2
+## What's new in 1.2.3
+
+- **A new installer.** Dark like the program itself, with a night lake across the whole window and short, plain words in English and Russian. It still needs no administrator rights.
+
+**And in 1.2.2:**
 
 - **Livelier characters.** Eyes follow the cursor and blink cleanly, bangs stay put over them, and eyes drawn closed stay closed. Every visible part of the body has its own slider.
 - **Animals breathe too**, on a slider separate from the person next to them.
@@ -189,7 +193,7 @@ python -m venv .venv
 .venv\Scripts\python -m animated_wall
 ```
 
-- **Build & verify installer:** Install PyInstaller (and Inno Setup 6 for the `.exe` installer), then run `python tools/build.py --check`.
+- **Build & verify installer:** Install PyInstaller (and Inno Setup 6.7 or newer for the `.exe` installer), then run `python tools/build.py --check`.
 - **Run tests:** `python -m unittest discover tests` (uses headless Edge/Chrome and hidden desktop; nothing appears on screen).
 - **Architecture & design docs:** [docs/README.md](docs/README.md) (in Russian).
 

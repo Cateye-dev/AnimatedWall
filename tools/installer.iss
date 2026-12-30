@@ -83,8 +83,8 @@ en.DeleteWalls=Delete the wallpapers you made in Animated Wall, too?%n%nThe ones
 ru.DeleteWalls=Удалить и обои, которые ты сделал в Animated Wall?%n%nТе, что уже добавлены в Lively и Wallpaper Engine, там и останутся.
 en.StillOpen=Animated Wall is still open. Close it and press OK.
 ru.StillOpen=Animated Wall ещё открыта. Закрой её и нажми «ОК».
-en.InstallMeta=Windows 10/11 · 100% offline · MIT License
-ru.InstallMeta=Windows 10/11 · Без интернета · Открытый код (MIT)
+en.InstallMeta=Windows 10/11 · Free · Open source (MIT)
+ru.InstallMeta=Windows 10/11 · Бесплатно · Открытый код (MIT)
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
