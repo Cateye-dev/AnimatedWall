@@ -838,6 +838,7 @@ const menu = {
     if (on && which === $('tongue')) {
       $('lang-filter').value = '';
       this.drawLanguages();
+      $('lang-list').querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'center' });      // языков больше, чем помещается: свой должно быть видно
       $('lang-filter').focus();
     }
   },

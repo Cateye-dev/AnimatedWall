@@ -12,6 +12,7 @@ body {
 h2, p { margin: 0; font-size: inherit; font-weight: inherit; }
 h2 { font-weight: 600; }
 button, input, textarea, select { font: inherit; color: inherit; }
+:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }      /* по-корейски строка рвётся между словами, а не внутри слова */
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 [hidden] { display: none !important; }
 .defs { position: absolute; width: 0; height: 0; }
