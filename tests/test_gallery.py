@@ -617,6 +617,8 @@ class Rules(unittest.TestCase):
         self.addCleanup(lang.use, 'ru')
         lang.use('en')
         self.assertEqual(gallery.credit(lake | {'author': '', 'licence': 'CC0', 'terms': 'https://cc0'}), 'Picture: “Lake”, https://x.org/lake\nLicence: CC0, https://cc0\nMotion added in Animated Wall.')
+        lang.use('de')
+        self.assertEqual(gallery.credit(lake), 'Bild: „Lake“, Ann, https://x.org/lake\nLizenz: CC BY-SA 4.0, https://by-sa\nBewegung hinzugefügt mit Animated Wall. Der Hintergrund steht unter derselben Lizenz.')
 
 
 class Words(unittest.TestCase):
@@ -626,6 +628,11 @@ class Words(unittest.TestCase):
         for russian, words in (('озеро ночью', 'lake night'), ('красивые обои с закатом на море', 'sunset sea'), ('северное сияние', 'aurora borealis'), ('деревня в горах', 'village mountains'),
                                ('старый замок в тумане', 'old castle fog'), ('ночной город в неоне', 'city night neon'), ('маяк во время шторма', 'lighthouse storm'), ('lake at night', 'lake at night'), ('', '')):
             self.assertEqual(foreign.english(russian, silent), words, russian)
+        self.addCleanup(lang.use, 'ru')
+        lang.use('de')
+        for german, words in (('See bei Sonnenaufgang, Burg in den Bergen', 'lake sunrise castle mountains'),
+                              ('Polarlicht über einem Winterwald', 'aurora borealis winter forest')):
+            self.assertEqual(foreign.english(german, silent), words, german)
 
     def test_unknown_word_comes_from_wikipedia(self):
         asked = []

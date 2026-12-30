@@ -12,37 +12,45 @@ from dataclasses import dataclass, field
 from . import things
 
 KINDS = {name: re.compile(words, re.I) for name, words in {
-    'rain': r'\bдожд|\bлив(?:ень|н)|\bморос|\brain|\bdrizzl',
-    'snow': r'\bснег(?!у\b|ов|ир)|\bснежин|\bметел|\bвьюг|\bпург|\bsnow(?!y|m[ae]n|-?cap)|\bblizzard',
-    'stars': r'\bзв[её]зд(?!оч|опад)|\bstar(?:s|ry|lit)?\b',
-    'fog': r'\bтуман|\bдымк|\bfog|\bmist|\bhaze',
-    'glow': r'\bсветляч|\bпылин|\bfirefl|\bdust\b',
-    'water': r'\bвод[аеуыо]|\bмор[еяю]|\bозер|\bреч?к|\bрек[аеиу]|\bволн|\bприбо|\bруч(?:ей|ь)|\bводопад|\bряб(?:ь|и)|\bwater|\bsea\b|\bocean|\blake|\briver|\bwave(?!s? (?:his|her|its|their|a)\b)|\bstream',
-    'clouds': r'\bнеб[аоеу]|\bоблак|\bтуч|\bsky|\bcloud',
-    'fire': r'\bог(?:онь\b|ня|не(?!й|нн))|\bкост[её]?р|\bкамин|\bплам|\bуг(?:л(?:и|ей|ях)\b|оль)|\bлав(?:[аеуы]|ой)\b|\bfire(?!f|w)|\bflame|\blava\b',
-    'light': r'\bламп|\bсвеч|\bфонар|\bлун[аеуы]|\bсолнц|\bгирлянд|\bсвет(?:а|ом|у|ит|ят|ить)?\b|\blamp|\bcandle|\blantern|\bmoon|\bsun\b|\blight',
-    'twinkle': r'\bок(?:на|нах|ошк)|\bгород|\bwindow|\bcity',
+    'rain': r'\bдожд|\bлив(?:ень|н)|\bморос|\brain|\bdrizzl|\bregen(?!bogen)|\bregn|\bniesel',
+    'snow': r'\bснег(?!у\b|ов|ир)|\bснежин|\bметел|\bвьюг|\bпург|\bsnow(?!y|m[ae]n|-?cap)|\bblizzard|\bschnee|\bschnei',
+    'stars': r'\bзв[её]зд(?!оч|опад)|\bstar(?:s|ry|lit)?\b|\bstern(?:e|en)?(?!schnupp|enstaub|chen|lein)\b|\bsternenhimmel',
+    'fog': r'\bтуман|\bдымк|\bfog|\bmist|\bhaze|\bnebel|\bdunst',
+    'glow': r'\bсветляч|\bпылин|\bfirefl|\bdust\b|\bglühwürm|\bstaub\b',
+    'water': r'\bвод[аеуыо]|\bмор[еяю]|\bозер|\bреч?к|\bрек[аеиу]|\bволн|\bприбо|\bруч(?:ей|ь)|\bводопад|\bряб(?:ь|и)|\bwater|\bsea\b|\bocean|\blake|\briver|\bwave(?!s? (?:his|her|its|their|a)\b)|\bstream'
+             r'|\bwasser|\bmeer\b|\bozean|\bbergsee|(?-i:\bSee\b)|\bfluss|\bfl[uü]ss|\bwellen?\b|\bbach\b|\bwasserfall',
+    'clouds': r'\bнеб[аоеу]|\bоблак|\bтуч|\bsky|\bcloud|\bhimmel|\bwolke',
+    'fire': r'\bог(?:онь\b|ня|не(?!й|нн))|\bкост[её]?р|\bкамин|\bплам|\bуг(?:л(?:и|ей|ях)\b|оль)|\bлав(?:[аеуы]|ой)\b|\bfire(?!f|w)|\bflame|\blava\b'
+            r'|\bfeuer|\bflamme|\bkamin|\blagerfeuer|\bglut\b',
+    'light': r'\bламп|\bсвеч|\bфонар|\bлун[аеуы]|\bсолнц|\bгирлянд|\bсвет(?:а|ом|у|ит|ят|ить)?\b|\blamp|\bcandle|\blantern|\bmoon|\bsun\b|\blight'
+             r'|\bkerze|\blaterne|\bmond\b|\bsonne\b|\blicht(?:er|erkette)?\b',
+    'twinkle': r'\bок(?:на|нах|ошк)|\bгород|\bwindow|\bcity|\bfenster|\bstadt',
     'sway': r'\bвет(?:ер|р)|\bwind(?!ow)',
-    'branch': r'\bвет(?:к|в)|\bлист(?:ья|в)|\bтрав|\bдерев|\bфлаг|\bштор|\bзанавес|\bbranch|\bleaves|\bgrass|\btree|\bflag|\bcurtain',
-    'hair': r'\bволос|\bпряд[ьи]|\bлокон|\bч[её]лк|\bприч[её]ск|\bкос(?:а|ы|ички)\b|\bhair|\bbraid',
-    'cloth': r'\bодежд|\bплать|\bплащ|\bткан|\bюбк|\bнакидк|\bшарф|\bрукав|\bcloth|\bdress|\bcape|\bcloak|\bskirt|\bscarf|\bsleeve',
-    'breath': r'\bды[шх]|\bвздох|\bвздых|\bвдох(?!н)|\bbreath(?!tak)',
-    'blink': r'\bморг|\bblink',
+    'branch': r'\bвет(?:к|в)|\bлист(?:ья|в)|\bтрав|\bдерев|\bфлаг|\bштор|\bзанавес|\bbranch|\bleaves|\bgrass|\btree|\bflag|\bcurtain'
+              r'|\bzweig|\b[aä]ste?\b|\bbl[aä]tter\b|\bgras\b|\bbaum|\bb[aä]ume|\bflagge|\bfahne|\bvorh[aä]ng|\bgardine',
+    'hair': r'\bволос|\bпряд[ьи]|\bлокон|\bч[её]лк|\bприч[её]ск|\bкос(?:а|ы|ички)\b|\bhair|\bbraid|\bhaar|\bstr[aä]hne|\blocke|\bzopf',
+    'cloth': r'\bодежд|\bплать|\bплащ|\bткан|\bюбк|\bнакидк|\bшарф|\bрукав|\bcloth|\bdress|\bcape|\bcloak|\bskirt|\bscarf|\bsleeve'
+             r'|\bkleid|\bmantel|\bumhang|\brock\b|\bschal\b|\b[aä]rmel',
+    'breath': r'\bды[шх]|\bвздох|\bвздых|\bвдох(?!н)|\bbreath(?!tak)|\batme|\batmung|\batem\b',
+    'blink': r'\bморг|\bblink|\bblinzel',
     'gaze': r'\bвзгля[дн]|\b(?:по)?смотр(?:ит|ят|ел[аи]?|еть)\b|\bгляд(?:ит|ят|ел|я)|\bслед(?:и|ит|ят|ил[аи]?|ить|ящ\w+)\b|\bглаз\w*\W+(?:\w+\W+)?(?:двига|бега|движ)|\b(?:двига|бега|вод)\w*\W+(?:\w+\W+)?глаз'
-            r'|\bgaze|\blook(?:s|ing)?\W+at|\beyes?\W+(?:\w+\W+)?(?:follow|mov|track)|\b(?:follow|watch)\w*\W+(?:the\W+)?(?:mouse|cursor)',
-    'smoke': r'\bпар\b|\bпара\b|\bдым(?!к)|\bsteam|\bsmoke',
-    'rays': r'\bлуч|\bray|\bbeam',
-    'lightning': r'\bмолни|\bгроз[аеуы]|\blightning|\bthunder',
+            r'|\bgaze|\blook(?:s|ing)?\W+at|\beyes?\W+(?:\w+\W+)?(?:follow|mov|track)|\b(?:follow|watch)\w*\W+(?:the\W+)?(?:mouse|cursor)'
+            r'|\bblick\w*\W+(?:folgt|zur|auf)|\baugen\W+(?:\w+\W+)?(?:folgen|beweg|maus)|\bfolg\w*\W+(?:der\W+)?(?:maus|cursor)',
+    'smoke': r'\bпар\b|\bпара\b|\bдым(?!к)|\bsteam|\bsmoke|\bdampf|\brauch\b',
+    'rays': r'\bлуч|\bray|\bbeam|\bstrahl|\blichtstrahl',
+    'lightning': r'\bмолни|\bгроз[аеуы]|\blightning|\bthunder|\bblitz|\bgewitter|\bdonner',
 }.items()}
-NOT = re.compile(r'(?:\b(?:без|не|нет|убери|убрать|no|not|without|remove)\W+(?:\w+\W+)?)$', re.I)      # «без дождя», «no more rain»
+NOT = re.compile(r'(?:\b(?:без|не|нет|убери|убрать|no|not|without|remove|ohne|kein|keine|keinen|nicht|entfern\w*)\W+(?:\w+\W+)?)$', re.I)      # «без дождя», «no more rain»
 STILL = re.compile(r'\w*\W+(?:\w+\W+){0,2}?(?:не\W+(?:\w+\W+)?(?:двиг|движ|шевел|кача|колы|развев|морга|дыш|лет|пада|ид[её]т|плы|теч|мерца|гор|нуж|надо)|неподвижн|замер|застыл'
-                   r'|(?:not|(?:do|does|should)n.?t|never)\W+(?:move|sway|blink|fly|fall|flow)|(?:stay|stand|be)s?\W+still)', re.I)      # «волосы пусть не шевелятся»
-PARTS = re.compile(r'([,.;:!?\n]+|\s(?:и|а|но|and|but|with)\s)', re.I)
+                   r'|(?:not|(?:do|does|should)n.?t|never)\W+(?:move|sway|blink|fly|fall|flow)|(?:stay|stand|be)s?\W+still'
+                   r'|nicht\W+(?:\w+\W+)?(?:beweg|wehen|blinzel|flieg|fall|flie[ßs]|zieh|schwank)|still\W*bleib|unbeweglich)', re.I)      # «волосы пусть не шевелятся»
+PARTS = re.compile(r'([,.;:!?\n]+|\s(?:и|а|но|and|but|with|und|aber|mit)\s)', re.I)
 
 # «светлячки над травой», «туман по тихой реке»: трава и река здесь только место, двигать их не просили
 PLACE = ('water', 'clouds', 'stars', 'fire', 'light', 'twinkle', 'sway', 'branch')
 THERE = re.compile(r'\b(?:в|во|на|по|из|от|до|для|вокруг|возле|около|мимо|сквозь|среди|у)\W+(?:\w+(?:[оеыи]м|[оеё]й|[ую]ю|[ыи]х|[ое]го|[ое]му|[ыи]е|[ыи]й|[ое]е|ая|яя)\W+)?$'
-                   r'|\b(?:over|on|in|at|above|under|among|around|near|from|through|behind)\W+(?:(?:the|a|an|my|this)\W+)?(?:\w+\W+)?$', re.I)
+                   r'|\b(?:over|on|in|at|above|under|among|around|near|from|through|behind)\W+(?:(?:the|a|an|my|this)\W+)?(?:\w+\W+)?$'
+                   r'|\b(?:über|auf|im|ins|unter|zwischen|hinter|vor|neben|durch|beim)\W+(?:(?:dem|der|den|des|einem|einer)\W+)?(?:\w+\W+)?$', re.I)
 ABOVE = re.compile(r'\b(?:над|под|перед|за|между|рядом с)\W+(?:\w+\W+)?$', re.I)
 ABOVE_WHAT = re.compile(r'\w*(?:[оеё]м|[оеё]й|ью|[аяыи]ми)\b')      # «над водой», но «над водой туман»: туман это уже не место
 
@@ -54,22 +62,28 @@ OTHERS = re.compile(r"""\b(?:
     машин | автомоб | автобус | грузовик | трамва | поезд(?!к) | электрич | паровоз | мотоцикл | велосипед | самол[её]т | вертол[её]т | дрон(?!т) | дирижабл | воздушн\w+\ шар | ракет(?!к) | звездол[её]т |
     корабл | лодк | лодоч | яхт | парусник | катер(?:а|ом)?\b | танк(?:и|а|ом)?\b | тарелк | нло\b | робот | двер[ьи]\b | часы\b | часов\b | мельниц | карусел | качел(?:и|ь)\b | колес(?:о|а)\b |
     cats?\b | kitten | dogs?\b | pupp(?:y|ies) | wol(?:f|ves)\b | fox | bears?\b | rabbit | deer\b | horse | dragon(?!fl) | unicorn | fish(?:es)?\b | dolphin | whale | bees?\b | animal |
-    cars?\b | bus(?:es)?\b | truck | trains?\b | (?:air)?planes?\b | helicopter | rocket | space\ ?ship | ships?\b | boats?\b | robot | doors?\b | clocks?\b | windmill )""", re.I | re.X)
+    cars?\b | bus(?:es)?\b | truck | trains?\b | (?:air)?planes?\b | helicopter | rocket | space\ ?ship | ships?\b | boats?\b | robot | doors?\b | clocks?\b | windmill |
+    katzen?\b | k[aä]tzchen | hunde?\b | welpen?\b | w[oö]lfe?\b | f[uü]chse?\b | b[aä]ren?\b | hasen?\b | kaninchen | hirsche?\b | pferde?\b | drachen?\b | einhorn | fische?\b | delfine?\b | wale?\b | bienen?\b | tiere?\b |
+    autos?\b | lkw\b | z[uü]ge?\b | zug\b | flugzeuge?\b | hubschrauber | raketen?\b | raumschiff | schiffe?\b | boote?\b | roboter | t[uü]ren?\b | uhren?\b | windm[uü]hl )""", re.I | re.X)
 PEOPLE = re.compile(r"""\b(?:
     люд(?:и|ей|ям|ьми|ях)\b | человек | человеч | девуш | девоч | девчон | женщин | мужчин | мальчи | пар(?:ень|ня|ни|ню|нем)\b | реб[её]н | дет(?:и|ей|ям)\b | малыш | бабушк | дедушк | геро[йияе]\w{0,3}\b |
     персонаж | толп[аыу]\b | прохож | воин(?!а\b|ы\b) | рыцар | самура | принцесс | ведьм | демон | лиц(?:о|а|е|у)\b | глаз(?:а|ам|ами|ки)?\b |
-    people | person | (?:wo)?m[ae]n\b | girl | boys?\b | child | kids?\b | character | hero(?:es)?\b | crowd | knight | soldier | eyes?\b | faces?\b )""", re.I | re.X)
+    people | person | (?:wo)?m[ae]n\b | girl | boys?\b | child | kids?\b | character | hero(?:es)?\b | crowd | knight | soldier | eyes?\b | faces?\b |
+    mensch | leute\b | personen?\b | frauen?\b | m[aä]nner?\b | m[aä]dchen | jungen?\b | kinder?\b | figur(?:en)?\b | charakter | held(?:en|in)?\b | ritter | soldat | augen?\b | gesicht )""", re.I | re.X)
 BODY = ('breath', 'blink', 'gaze', 'hair', 'cloth')
 # LIVE: просто оживить кого-то. ALIVE: так делают только живые, и это уже не каждое из BODY
-LIVE = re.compile(r'\bожив|\bжив(?:ая|ой|ую|ым|ее)\b|\bанимир|\b(?:двига|шевел)(?:ется|ются|л[аи]?сь|лся|ится|ятся)|\balive|\bto life|\banimat|\bmov(?:es?|ing)\b(?!\W+(?:her|his|their|its|the|an?)\b)', re.I)
+LIVE = re.compile(r'\bожив|\bжив(?:ая|ой|ую|ым|ее)\b|\bанимир|\b(?:двига|шевел)(?:ется|ются|л[аи]?сь|лся|ится|ятся)|\balive|\bto life|\banimat|\bmov(?:es?|ing)\b(?!\W+(?:her|his|their|its|the|an?)\b)'
+                  r'|\bbeleb|\blebendig|\bbeweg(?:t|en)\b', re.I)
 ALIVE = re.compile(r'\bморга|\bподмиг|\bулыб|\bкива[еют]|\bвиля[еют]|\bзева[еют]|\bдыш[иа]т|\bговор[ия]т|\bоглядыв|\bповор\w+ голов|\bмаш\w+ (?:рук|хвост|лап)|\bшевел\w+ (?:ух|уш|хвост|губ|пальц)'
-                   r'|\bblink|\bsmil|\bwink|\bbreath|\bnods?\b|\bwaves? (?:his|her|its|their|a) ', re.I)
-RECOLOR = re.compile(r'\b(?:сдела|стан|стал|перекрас|покрас|раскрас|окрас|make|turn|paint|recolou?r)', re.I)      # «сделай небо зелёным»
+                   r'|\bblink|\bsmil|\bwink|\bbreath|\bnods?\b|\bwaves? (?:his|her|its|their|a) '
+                   r'|\bblinzel|\bl[aä]chel|\bzwinker|\batmet|\bnickt|\bwinkt', re.I)
+RECOLOR = re.compile(r'\b(?:сдела|стан|стал|перекрас|покрас|раскрас|окрас|make|turn|paint|recolou?r|mach|f[aä]rb|umf[aä]rb)', re.I)      # «сделай небо зелёным»
 
 # «оживи картинку», «сделай живые обои», «пусть всё двигается»: это программа и так делает
-JUST = re.compile(r'(?=.*(?:\bожив|\bжив|\bанимир|\bдвига|\bдвиж|\bшевел|\balive|\blife|\bliv(?:e|ing)\b|\banimate|\bmov))\W*(?:(?:просто|пожалуйста|пусть|сдела\w+|хочу|чтобы?|вс[её]|эт[ауио]|е[её]|его|их|она|мне|мо[йяюеёи]|ну|как|и|тут|здесь|на|в|будет|будто|был[аои]?'
+JUST = re.compile(r'(?=.*(?:\bожив|\bжив|\bанимир|\bдвига|\bдвиж|\bшевел|\balive|\blife|\bliv(?:e|ing)\b|\banimate|\bmov|\bbeleb|\blebendig|\bbeweg))\W*(?:(?:просто|пожалуйста|пусть|сдела\w+|хочу|чтобы?|вс[её]|эт[ауио]|е[её]|его|их|она|мне|мо[йяюеёи]|ну|как|и|тут|здесь|на|в|будет|будто|был[аои]?'
                   r'|картин\w*|фото\w*|рисун\w*|изображ\w*|обо(?:и|ев|ями)|фон\w*|арт\w*|сцен\w*|ожив\w*|жив\w*|анимир\w*|двига\w*|движ\w*|шевел\w*|the|this|that|it|its|my|me|please|just|make|let|everything|all|on|in|a|an|i|want|be|come|bring|to'
-                  r'|pictures?|image|photo|wallpaper|background|scene|alive|life|live|living|animated?|moves?|moving)\b\W*)+', re.I)
+                  r'|pictures?|image|photo|wallpaper|background|scene|alive|life|live|living|animated?|moves?|moving'
+                  r'|einfach|bitte|lass|mach|alles|das|dieses|den|die|es|sich|bild|foto|hintergrund|live-hintergrund|szene|beleb\w*|lebendig\w*|animier\w*|beweg\w*)\b\W*)+', re.I)
 COLORED = re.compile(r'^\W*(?:[\w-]+\W+)?[\w-]+\W*$')      # «красные и жёлтые листья»: до «и» только прилагательное
 SURE = 0.4                                             # с такой уверенностью модель почти не ошибается
 MEANS = {'waves': ('water',), 'light': ('light', 'rays', 'twinkle'), 'clouds': ('clouds', 'stars')}      # как её вещи называются у движка
@@ -79,7 +93,7 @@ def split(text):
     """Просьба по частям. Слова, оторванные от своей вещи союзом «и», возвращаем к ней: «красные и жёлтые листья», «птицы крупнее и быстрее»."""
     pieces, out = PARTS.split(text), []
     for i in range(0, len(pieces), 2):
-        part, joined = pieces[i].strip(), i and pieces[i - 1].strip().lower() in ('и', 'and')
+        part, joined = pieces[i].strip(), i and pieces[i - 1].strip().lower() in ('и', 'and', 'und')
         if not part:
             continue
         last = out[-1] if out else ''
@@ -233,19 +247,19 @@ def grant(text, effects, spares, room=12, ear=None):
 
 def instead(kind, text):
     """Чего на картинке не нашлось, иногда можно нарисовать: листья, которые нечему качать, пусть летят."""
-    if kind == 'branch' and re.search(r'\bлист(?:ья|в)|\bleaves', text, re.I):
+    if kind == 'branch' and re.search(r'\bлист(?:ья|в)|\bleaves|\bbl[aä]tter', text, re.I):
         return 'leaf'
-    if kind == 'glow' and re.search(r'\bпыл|\bdust', text, re.I):
+    if kind == 'glow' and re.search(r'\bпыл|\bdust|\bstaub', text, re.I):
         return 'dust'
     return kind
 
 
-FAST = re.compile(r'\b(?:по)?быстр|\bуско|\bживее|\bfast|\bquick|\bspeed\W+up', re.I)
-SLOW = re.compile(r'\b(?:по|за)?медл|\b(?:по)?спокойн|\b(?:по)?тише|\bслишком\W+быстр|\btoo\W+fast|\bslow|\bcalm', re.I)
-MORE = re.compile(r'\b(?:по)?(?:больше|сильн|гуще|чаще|ярче|крепче)|\bусил|\bдобав|\badd\b|\bmore\b|\bstrong|\bbright|\bheav|\bdens', re.I)
-LESS = re.compile(r'\b(?:по)?(?:меньше|слаб|реже|тусклее|бледнее)|\bослаб|\bприглуш|\bless\b|\bfewer|\bweak|\bdim|\bsoft', re.I)
-JUICE = re.compile(r'\bсоч|\bкрасоч|\bцвет(?:\b|а\b|ов\b|н|аст)|\bнасыщ|\bярч|\bярк|\bтускл|\bбледн|\bcolou?r|\bvivid|\bjuic|\bbright|\bdim', re.I)
-MUSIC = re.compile(r'\bмузык|\bmusic', re.I)
+FAST = re.compile(r'\b(?:по)?быстр|\bуско|\bживее|\bfast|\bquick|\bspeed\W+up|\bschnell|\bbeschleunig|\blebhafter', re.I)
+SLOW = re.compile(r'\b(?:по|за)?медл|\b(?:по)?спокойн|\b(?:по)?тише|\bслишком\W+быстр|\btoo\W+fast|\bslow|\bcalm|\blangsam|\bruhiger|\bzu\W+schnell', re.I)
+MORE = re.compile(r'\b(?:по)?(?:больше|сильн|гуще|чаще|ярче|крепче)|\bусил|\bдобав|\badd\b|\bmore\b|\bstrong|\bbright|\bheav|\bdens|\bmehr\b|\bst[aä]rker|\bdichter|\bhinzuf[uü]g', re.I)
+LESS = re.compile(r'\b(?:по)?(?:меньше|слаб|реже|тусклее|бледнее)|\bослаб|\bприглуш|\bless\b|\bfewer|\bweak|\bdim|\bsoft|\bweniger|\bschw[aä]cher|\bsanfter|\bdezenter', re.I)
+JUICE = re.compile(r'\bсоч|\bкрасоч|\bцвет(?:\b|а\b|ов\b|н|аст)|\bнасыщ|\bярч|\bярк|\bтускл|\bбледн|\bcolou?r|\bvivid|\bjuic|\bbright|\bdim|\bfarbkraft|\bfarb(?:en|iger)?\b|\bs[aä]ttig|\bknalliger|\bblasser', re.I)
+MUSIC = re.compile(r'\bмузык|\bmusic|\bmusik', re.I)
 STEP = 1.4                                             # во сколько раз меняет одно «больше» или «быстрее»
 PLACED = ('rain', 'snow', 'stars', 'fog', 'glow', *things.SKY)      # это бывает не везде
 

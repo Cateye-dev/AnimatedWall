@@ -133,11 +133,11 @@ class Program:
         def role(s):
             if s.name in ('speed', 'juice', 'music', *phys_place):
                 return s.name
-            if s.text in ('Взгляд за мышкой', 'Follow cursor'):
+            if s.text in (*lang.both('Взгляд за мышкой'), 'Follow cursor'):
                 return 'gaze'
-            if s.text in ('Моргание', 'Blinking'):
+            if s.text in lang.both('Моргание'):
                 return 'blink'
-            if s.text in ('Молния', 'Lightning'):
+            if s.text in lang.both('Молния'):
                 return 'lightning'
             return 'fx'
         return {'id': saved.id, 'title': saved.title, 'own': now.own, 'local': now.own and not saved.chat, 'glow': now.glow, 'looked': now.looked, 'raw': now.raw,

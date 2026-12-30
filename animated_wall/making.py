@@ -24,7 +24,8 @@ FIXES = 2                                              # сколько раз �
 GIVE_UP = 'чат не справился и после двух исправлений. Опиши обои попроще или возьми другой чат'
 GIVE_UP_MODEL = 'модель не справилась и после двух исправлений. Опиши обои попроще или возьми модель посильнее'
 NO_NAME = re.compile(r'(?:(?:whatsapp |generated |chatgpt |gemini )*(?:img|image|dsc|dscn|dcim|pxl|photo|picture|screenshot|wallpaper|download|untitled|'
-                     r'background|безымянный|снимок экрана|снимок|скриншот|изображение|картинка|фото|обои|без имени))?[\W\d_a-fx]*', re.I)      # ничего не говорит
+                     r'background|безымянный|снимок экрана|снимок|скриншот|изображение|картинка|фото|обои|без имени|'
+                     r'bild|foto|hintergrund|bildschirmfoto|unbenannt))?[\W\d_a-fx]*', re.I)      # ничего не говорит
 
 
 @dataclass

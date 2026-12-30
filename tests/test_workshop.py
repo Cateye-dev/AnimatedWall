@@ -14,7 +14,8 @@ GENRES = {
     'Снегопад ночью, под музыку сильнее.': 'Nature', 'Мягкие светящиеся волны, под музыку выше и ярче.': 'Abstract', 'Ночной город, горят окна': 'Unspecified',
     'Пиксельный лес': 'Pixel art', 'Аниме, девушка у окна': 'Anime', 'Лестница в никуда': 'Unspecified', 'Машинное масло': 'Unspecified', '': 'Unspecified',
     'Snow over a lake at night': 'Landscape', 'A sea of glowing dots': 'Abstract', 'Neon city in the rain': 'Cyberpunk', 'A cozy room with a fireplace': 'Relaxing',
-    'Cartoon carpet': 'Unspecified', 'Starry sky with a falling star': 'Nature', 'Two wolves on a hill': 'Animal'}
+    'Cartoon carpet': 'Unspecified', 'Starry sky with a falling star': 'Nature', 'Two wolves on a hill': 'Animal',
+    'Schnee über einem See bei Nacht': 'Landscape', 'Gemütliches Zimmer mit Kamin': 'Relaxing', 'Katze auf dem Dach': 'Animal'}
 
 
 class Texts(unittest.TestCase):
@@ -32,6 +33,8 @@ class Texts(unittest.TestCase):
             self.assertEqual(workshop.story(text), whole)
         lang.use('en')
         self.assertEqual(workshop.story('A lake'), 'A lake. Made with Animated Wall.')
+        lang.use('de')
+        self.assertEqual(workshop.story('Ein See'), 'Ein See. Erstellt mit Animated Wall.')
 
 
 class Ready(Home):
@@ -64,6 +67,11 @@ class Ready(Home):
         self.assertIn(('Sci-Fi', 'Научная фантастика'), found)
         lang.use('en')
         self.assertIn(('Sci-Fi', 'Sci-Fi'), workshop.genres(self.engine))
+        self.words('de-de', ui_workshop_tags_landscape='Landschaft', ui_workshop_tags_unspecified='Nicht spezifiziert')
+        lang.use('de')
+        found_de = workshop.genres(self.engine)
+        self.assertIn(('Landscape', 'Landschaft'), found_de)
+        self.assertEqual(found_de[-1], ('Unspecified', 'Nicht spezifiziert'))
 
     def test_what_the_person_wrote_goes_to_the_project(self):
         saved, picture = self.library.new('Озеро', '7K2M', description='Сделай мне ночное озеро, чтоб красиво'), Image.new('RGB', (960, 540), '#335577')

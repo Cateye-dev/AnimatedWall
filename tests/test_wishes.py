@@ -34,7 +34,9 @@ class Words(unittest.TestCase):
                            ('конфетти сыплется', 'confetti'), ('сердечки поднимаются вверх', 'heart'), ('синие бабочки', 'butterfly'), ('чайки над морем', 'bird'),
                            ('мыльные пузыри', 'bubble'), ('волшебная пыль', 'star'), ('искры от костра', 'spark'), ('оранжевые искорки', 'spark'), ('стая лебедей пролетает', 'bird'), ('дождь стучит, вода рябит', 'rain water'), ('летит пух', 'dust'),
                            ('северное сияние', 'aurora'), ('радуга после дождя', 'rainbow rain'), ('падающие звёзды', 'meteors'), ('звездопад над озером', 'meteors'),
-                           ('cherry blossoms fall', 'petal'), ('autumn leaves', 'leaf'), ('a flock of birds', 'bird'), ('shooting stars', 'meteors'), ('northern lights', 'aurora')):
+                           ('cherry blossoms fall', 'petal'), ('autumn leaves', 'leaf'), ('a flock of birds', 'bird'), ('shooting stars', 'meteors'), ('northern lights', 'aurora'),
+                           ('Blütenblätter fallen', 'petal'), ('Herbstblätter fallen', 'leaf'), ('Vogelschwarm', 'bird'), ('Sternschnuppen', 'meteors'), ('Polarlicht', 'aurora'),
+                           ('es schneit', 'snow'), ('Nebel hinzufügen', 'fog')):
             self.assertEqual(wishes.named(text), (set(want.split()), set()), text)
 
     def test_look_alikes_are_not_taken(self):
@@ -148,7 +150,9 @@ class Ready(unittest.TestCase):
     def test_steps(self):
         for text, steps in (('добавь синих бабочек', [('plant', 'butterfly', 'добавь синих бабочек')]), ('лепестков побольше', [('put', 'fx2', 1.4)]),
                             ('без лепестков', [('put', 'fx2', 0)]), ('пусть лепестки будут белые и крупнее', [('tune', 1, {'scale': 2.5, 'color': '#FFFFFF'})]),
-                            ('птицы летят медленно', [('plant', 'bird', 'птицы летят медленно')])):
+                            ('птицы летят медленно', [('plant', 'bird', 'птицы летят медленно')]),
+                            ('alles etwas langsamer', [('put', 'speed', 0.7)]), ('ohne Blütenblätter', [('put', 'fx2', 0)]),
+                            ('blaue Schmetterlinge hinzufügen', [('plant', 'butterfly', 'blaue Schmetterlinge hinzufügen')])):
             plan = self.plan(text)
             self.assertEqual((plan.steps, plan.more), (steps, False), text)
 

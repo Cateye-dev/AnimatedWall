@@ -28,7 +28,7 @@ HIDDEN = 1.5                                           # секунд ждём, 
 LATE = 150                                             # секунд ждём картинку молча, потом говорим, что её можно перетащить
 SMALL = 40                                             # знаков в поле остаётся после отправки: подсказка сайта
 SIGN_IN = re.compile(r'/(?:login|log-in|logout|auth|signin|sign-in|signup|onboarding|magic-link|verify)\b')
-SIGN_IN_TITLE = re.compile(r'\b(?:log\s*in|sign\s*in|sign\s*up|auth|account|вход|войти|авториз\w*|регистр\w*)\b', re.I)
+SIGN_IN_TITLE = re.compile(r'\b(?:log\s*in|sign\s*in|sign\s*up|auth|account|вход|войти|авториз\w*|регистр\w*|anmeld\w*|einloggen|registrier\w*|konto)\b', re.I)
 CLOSED = 'Окно чата закрыто. Открыть снова?'
 TIPS = {'copy': 'Чат ответил? Нажми «Копировать»', 'both': 'Чат ответил? Нажми «Копировать» или «Скачать»'}
 

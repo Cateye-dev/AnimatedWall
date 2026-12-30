@@ -808,11 +808,15 @@ class RealWindow(unittest.TestCase):
 
     def test_language(self):
         out = self.run_window('speaks')
-        self.assertEqual([out[k]['next'] for k in ('start', 'start_en', 'tune', 'tune_en', 'export')], ['Создать', 'Create', 'Экспорт', 'Export', 'Экспортировать в Wallpaper Engine'])
-        self.assertEqual([out[k]['head'] for k in ('start', 'start_en')], ['Настройки', 'Settings'])
+        self.assertEqual([out[k]['next'] for k in ('start', 'start_en', 'start_de', 'tune', 'tune_en', 'tune_de', 'export_de', 'export')],
+                         ['Создать', 'Create', 'Erstellen', 'Экспорт', 'Export', 'Exportieren', 'In Wallpaper Engine exportieren', 'Экспортировать в Wallpaper Engine'])
+        self.assertEqual([out[k]['head'] for k in ('start', 'start_en', 'start_de')], ['Настройки', 'Settings', 'Einstellungen'])
         self.assertEqual((out['start_en']['lang'], out['start_en']['chat']), ('en', 'Chat: ChatGPT'))
-        self.assertEqual([(out[k]['speed'], out[k]['title']) for k in ('tune', 'tune_en')], [('2,5', 'Море точек'), ('2.5', 'Море точек')])        # обои открыты те же
+        self.assertEqual((out['start_de']['lang'], out['start_de']['chat']), ('de', 'Chat: ChatGPT'))
+        self.assertEqual([(out[k]['speed'], out[k]['title']) for k in ('tune', 'tune_en', 'tune_de')], [('2,5', 'Море точек'), ('2.5', 'Море точек'), ('2,5', 'Море точек')])        # обои открыты те же
+        self.assertIn('installiert', out['export_de']['places'])
         self.assertIn('установлена', out['export']['places'])
+        self.assertEqual(out['search'], {'focused': True, 'eng': ['English'], 'ger': ['Deutsch'], 'wipeOn': True, 'empty': [0, True], 'reset': ['', 3, True], 'closed': True, 'code': 'RU'})
         self.assertEqual(out['told'], ['ru', 'ru'])
 
     def test_export(self):

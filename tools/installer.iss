@@ -43,6 +43,7 @@ OutputBaseFilename=AnimatedWall-{#Version}-setup
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 
 [Messages]
 en.WelcomeLabel1=[name/ver]
@@ -77,14 +78,33 @@ ru.FinishedHeadingLabel=Готово!
 ru.FinishedLabelNoIcons=[name] установлена и готова к работе.
 ru.FinishedLabel=[name] установлена и готова к работе.
 ru.ClickFinish=Перетащи первую картинку в окно — и она оживёт сама.
+de.WelcomeLabel1=[name/ver]
+de.WelcomeLabel2=Live-Hintergründe aus jedem Bild, offline in ca. 10 Sekunden, mit 1-Klick-Export in Wallpaper Engine und Lively.
+de.ClickNext=Wird nur für dein Konto installiert, keine Administratorrechte nötig.
+de.WizardSelectDir=Installationsordner
+de.SelectDirDesc=Wohin soll [name] installiert werden?
+de.SelectDirLabel3=[name] wird in diesem Ordner installiert.
+de.SelectDirBrowseLabel=Für einen anderen Ordner klicke auf „Durchsuchen“.
+de.WizardSelectTasks=Desktop-Verknüpfung
+de.SelectTasksDesc=Soll ein Symbol zum schnellen Starten angelegt werden?
+de.SelectTasksLabel2=Bei Bedarf anhaken und auf „Installieren“ klicken:
+de.WizardInstalling=Installation
+de.InstallingLabel=Einen Moment Geduld, [name] wird installiert...
+de.FinishedHeadingLabel=Fertig!
+de.FinishedLabelNoIcons=[name] ist installiert und einsatzbereit.
+de.FinishedLabel=[name] ist installiert und einsatzbereit.
+de.ClickFinish=Ziehe das erste Bild ins Fenster, und es wird von selbst belebt.
 
 [CustomMessages]
 en.DeleteWalls=Delete the wallpapers you made in Animated Wall, too?%n%nThe ones already added to Lively and Wallpaper Engine will stay there.
 ru.DeleteWalls=Удалить и обои, которые ты сделал в Animated Wall?%n%nТе, что уже добавлены в Lively и Wallpaper Engine, там и останутся.
+de.DeleteWalls=Auch die in Animated Wall erstellten Hintergründe löschen?%n%nDie bereits zu Lively und Wallpaper Engine hinzugefügten bleiben dort erhalten.
 en.StillOpen=Animated Wall is still open. Close it and press OK.
 ru.StillOpen=Animated Wall ещё открыта. Закрой её и нажми «ОК».
+de.StillOpen=Animated Wall ist noch geöffnet. Schließe das Programm und klicke auf „OK“.
 en.InstallMeta=Windows 10/11 · 100% offline · MIT License
 ru.InstallMeta=Windows 10/11 · Без интернета · Открытый код (MIT)
+de.InstallMeta=Windows 10/11 · 100% offline · Open Source (MIT)
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"

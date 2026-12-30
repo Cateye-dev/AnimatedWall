@@ -1,12 +1,15 @@
-"""Слова для поиска по чужим собраниям: их подписи по-английски, а человек пишет по-русски.
+"""Слова для поиска по чужим собраниям: их подписи по-английски, а человек может писать на своём языке.
 
-Обычные для обоев слова знаем сами, по корням. Незнакомое спрашиваем у русской Википедии: у её статьи есть ссылка на такую
-же английскую.
+Обычные для обоев слова знаем сами, по корням. Незнакомое спрашиваем у Википедии на этом языке: у её статьи есть ссылка
+на такую же английскую.
 """
 import re
 from urllib.parse import urlencode
 
+from . import lang
+
 WIKI = 'https://ru.wikipedia.org/w/api.php?'
+WIKI_DE = 'https://de.wikipedia.org/w/api.php?'
 RUSSIAN = re.compile('[а-яё]', re.I)
 EMPTY = re.compile(r'(?:в|во|на|над|под|с|со|и|или|а|но|у|к|ко|по|из|за|для|до|от|об|о|не|без|где|как|чтобы|был[аои]?|есть|очень|мне|мой|мо[её]|хочу|найди|покажи|покажите|дай|нужн\w+|люб\w+|какой-\w+|какие-\w+|что-\w+|врем\w+|сам\w{0,3}|'
                    r'обо[ие]\w*|картин(?:к\w+|а|у)|фон\w{0,2}|фото\w*|заставк\w+|рабоч\w+|стол\w{0,2}|красив\w+|крут\w+|классн\w+|живы?е)')
@@ -39,37 +42,88 @@ WORDS = [(re.compile(roots), english) for roots, english in (
     ('сов(?:а|ы)$', 'owl'), ('рыб', 'fish'), ('медуз', 'jellyfish'), ('дельфин', 'dolphin'), ('кит(?:ы|а)?$', 'whale'), ('черепах', 'turtle'), ('коралл|риф', 'coral reef'), ('бабоч', 'butterfly'), ('тигр', 'tiger'), ('лев$|льв', 'lion'),
     ('живопис|холст', 'painting'), ('импрессион', 'impressionism'), ('акварел', 'watercolor'), ('айвазов', 'aivazovsky'), ('левитан', 'levitan'), ('шишкин', 'shishkin'), ('моне$', 'monet'), ('ван$|гог', 'van gogh'), ('рождеств', 'christmas'), ('елочн|елка', 'christmas tree'))]
 
+DE_EMPTY = re.compile(r'(?:in|im|am|an|auf|über|unter|bei|beim|mit|ohne|und|oder|aber|für|von|vom|zu|zum|zur|aus|durch|vor|hinter|neben|der|die|das|den|dem|des|ein|eine|einem|einen|einer|eines|sehr|schön\w*|hintergrund\w*|live-hintergrund\w*|bild\w*|foto\w*|desktop)')
+DE_PHRASES = [(re.compile(rf'\b(?:{words})\b'), english) for words, english in (
+    (r'polarlicht\w*|nordlicht\w*', 'aurora borealis'), (r'milchstraße', 'milky way'), (r'sternenhimmel|sternennacht', 'starry sky'),
+    (r'fallende blätter|herbstblätter|laubfall', 'falling leaves'), (r'unterwasser\w*|unter wasser', 'underwater'), (r'stadt bei nacht|nächtliche stadt', 'city night'),
+    (r'kirschblüte\w*', 'cherry blossom'), (r'sonnenaufgang', 'sunrise'), (r'sonnenuntergang', 'sunset'), (r'vollmond', 'full moon'),
+    (r'bergsee\w*', 'mountain lake'), (r'meeresküste', 'sea coast'), (r'altstadt', 'old town'), (r'raumschiff\w*', 'spaceship'),
+    (r'blumenfeld\w*|blumenwiese\w*', 'flower field'), (r'herbstwald', 'autumn forest'), (r'winterwald', 'winter forest'), (r'sommerwiese', 'summer meadow'))]
+DE_WORDS = [(re.compile(roots), english) for roots, english in (
+    (r'see(?:n)?$', 'lake'), (r'stadt$|städte', 'city'), (r'berg(?:e|en)?$', 'mountains'), (r'meer(?:es)?$', 'sea'), (r'ozean', 'ocean'), (r'strand|strände', 'beach'), (r'küste', 'coast'), (r'insel', 'island'),
+    (r'fluss|flüsse', 'river'), (r'wasserfall|wasserfälle', 'waterfall'), (r'bach$|bäche', 'stream'), (r'teich', 'pond'), (r'wellen?', 'waves'), (r'wasser', 'water'), (r'sumpf', 'swamp'), (r'wald$|wälder', 'forest'),
+    (r'dschungel', 'jungle'), (r'dorf|dörfer', 'village'), (r'bäume|baum$', 'trees'), (r'birke', 'birch'), (r'kiefern|tannen|nadelwald', 'pine forest'), (r'feld$|felder', 'field'), (r'wiese', 'meadow'), (r'gras$', 'grass'), (r'garten|gärten', 'garden'),
+    (r'blume', 'flowers'), (r'rose(?:n)?$', 'roses'), (r'tulpe', 'tulips'), (r'lavendel', 'lavender'), (r'sonnenblume', 'sunflowers'), (r'blätter|laub$', 'leaves'), (r'morgen(?:dämmerung)?$', 'morning'), (r'abend', 'evening'), (r'nacht|nächte', 'night'),
+    (r'stern(?:e|en)?$', 'stars'), (r'himmel', 'sky'), (r'wolke', 'clouds'), (r'gewitterwolke', 'storm clouds'), (r'nebel$', 'fog'), (r'regen$', 'rain'), (r'gewitter|blitz', 'lightning'), (r'sturm|stürme', 'storm'), (r'regenbogen', 'rainbow'),
+    (r'schnee', 'snow'), (r'schneesturm', 'blizzard'), (r'eis$|eisig', 'ice'), (r'winter', 'winter'), (r'frühling', 'spring'), (r'sommer', 'summer'), (r'herbst', 'autumn'), (r'mond$', 'moon'), (r'sonne$', 'sun'), (r'weltraum|weltall', 'space'),
+    (r'galaxie', 'galaxy'), (r'nebelwolke|sternennebel', 'nebula'), (r'planet', 'planet'), (r'erde$', 'earth'), (r'komet', 'comet'), (r'rakete', 'rocket'), (r'vulkan', 'volcano'), (r'wüste', 'desert'), (r'düne', 'dunes'), (r'schlucht', 'canyon'), (r'höhle', 'cave'),
+    (r'klippe|felsen', 'cliffs'), (r'tal$|täler', 'valley'), (r'hügel', 'hills'), (r'landschaft', 'landscape'), (r'natur$', 'nature'), (r'straße', 'street'), (r'brücke', 'bridge'), (r'haus$|häuser', 'house'), (r'wolkenkratzer', 'skyscrapers'),
+    (r'burg(?:en)?$|schloss|schlösser', 'castle'), (r'leuchtturm|leuchttürme', 'lighthouse'), (r'palast|paläste', 'palace'), (r'kirche|kathedrale|dom$', 'church'), (r'turm$|türme', 'tower'), (r'hafen|häfen', 'harbor'),
+    (r'zug$|züge', 'train'), (r'auto(?:s)?$', 'car'), (r'motorrad', 'motorcycle'), (r'segelschiff|schiff(?:e)?$', 'sailing ship'), (r'boot(?:e)?$', 'boat'), (r'flugzeug', 'airplane'), (r'zimmer|innenraum', 'cozy room'), (r'kamin', 'fireplace'),
+    (r'lagerfeuer', 'campfire'), (r'lichter', 'lights'), (r'feuer$|flamme', 'fire'), (r'kerze', 'candles'), (r'laterne', 'lantern'), (r'fenster', 'window'), (r'kaffee', 'coffee'), (r'bibliothek', 'library'), (r'bücher|buch$', 'books'),
+    (r'zukunft|futuristisch', 'futuristic city'), (r'drache', 'dragon'), (r'abstrakt', 'abstract'), (r'muster', 'pattern'), (r'farbverlauf', 'gradient'), (r'schwarz', 'black'), (r'weiß', 'white'), (r'rot(?:e|es|en|er)?$', 'red'),
+    (r'blau', 'blue'), (r'grün', 'green'), (r'gelb', 'yellow'), (r'lila|violett', 'purple'), (r'rosa$', 'pink'), (r'golden', 'golden'), (r'dunkel', 'dark'), (r'alt(?:e|es|en|er)?$', 'old'), (r'verlassen', 'abandoned'), (r'ruhig', 'calm'), (r'gemütlich', 'cozy'), (r'neblig', 'foggy'),
+    (r'italien', 'italy'), (r'venedig', 'venice'), (r'frankreich', 'france'), (r'norwegen', 'norway'), (r'island$', 'iceland'), (r'schweiz', 'switzerland'), (r'alpen', 'alps'), (r'deutschland', 'germany'), (r'österreich', 'austria'),
+    (r'katze', 'cat'), (r'hund(?:e)?$', 'dog'), (r'wolf|wölfe', 'wolf'), (r'fuchs|füchse', 'fox'), (r'bär(?:en)?$', 'bear'), (r'hirsch|reh', 'deer'), (r'pferd', 'horses'), (r'vögel|vogel', 'birds'), (r'eule', 'owl'), (r'fisch', 'fish'),
+    (r'qualle', 'jellyfish'), (r'delfin', 'dolphin'), (r'wal(?:e)?$', 'whale'), (r'schildkröte', 'turtle'), (r'korallenriff', 'coral reef'), (r'schmetterling', 'butterfly'), (r'löwe', 'lion'),
+    (r'malerei|gemälde', 'painting'), (r'aquarell', 'watercolor'), (r'weihnachten', 'christmas'), (r'weihnachtsbaum|tannenbaum', 'christmas tree'))]
+
 
 def english(text, ask):
     """Эти же слова по-английски. ask(адрес): ответ Википедии, спросим её только о незнакомом слове."""
     text = ' '.join(text.split())
-    if not RUSSIAN.search(text):
-        return text
-    left, out = text.lower().replace('ё', 'е'), []
-    for words, meaning in PHRASES:
-        for m in words.finditer(left):
+    if RUSSIAN.search(text):
+        return _translate(text.lower().replace('ё', 'е'), PHRASES, WORDS, EMPTY, ask, WIKI, RUSSIAN, DESCRIBES)
+    if lang.now == 'de':
+        return _translate_de(text.lower(), ask)
+    return text
+
+
+def _translate(left, phrases, words, empty, ask, wiki_url, native, describes):
+    out = []
+    for pattern, meaning in phrases:
+        for m in pattern.finditer(left):
             out.append((m.start(), meaning))
-        left = words.sub(lambda m: ' ' * len(m[0]), left)
+        left = pattern.sub(lambda m: ' ' * len(m[0]), left)
     strange = []
     for m in re.finditer(r"[\w'-]+", left):
-        if not RUSSIAN.search(m[0]) or known(m[0]):
-            out.append((m.start(), known(m[0]) or m[0]))
-        elif not EMPTY.fullmatch(m[0]):
+        found = known(m[0], words)
+        if not native.search(m[0]) or found:
+            out.append((m.start(), found or m[0]))
+        elif not empty.fullmatch(m[0]):
             strange.append(m)
     for m in strange:                                  # прилагательное без своей статьи только собьёт поиск, но если других слов нет, спросим и о нём
-        if not DESCRIBES.search(m[0]) or not out:
-            out.append((m.start(), wiki(m[0], ask)))
+        if not describes.search(m[0]) or not out:
+            out.append((m.start(), wiki(m[0], ask, wiki_url)))
     return ' '.join(dict.fromkeys(' '.join(meaning for _, meaning in sorted(out) if meaning).split())) or ' '.join(m[0] for m in strange)      # никто их не знает: ищем как есть
 
 
-def known(word):
-    return next((meaning for roots, meaning in WORDS if roots.match(word)), '')
+def _translate_de(left, ask):
+    out = []
+    for pattern, meaning in DE_PHRASES:
+        for m in pattern.finditer(left):
+            out.append((m.start(), meaning))
+        left = pattern.sub(lambda m: ' ' * len(m[0]), left)
+    strange = []
+    for m in re.finditer(r"[\w'-]+", left):
+        found = known(m[0], DE_WORDS)
+        if found:
+            out.append((m.start(), found))
+        elif not DE_EMPTY.fullmatch(m[0]):
+            strange.append(m)
+    for m in strange:
+        out.append((m.start(), wiki(m[0], ask, WIKI_DE) or m[0]))
+    return ' '.join(dict.fromkeys(' '.join(meaning for _, meaning in sorted(out) if meaning).split())) or ' '.join(m[0] for m in strange)
 
 
-def wiki(word, ask):
+def known(word, words=WORDS):
+    return next((meaning for roots, meaning in words if roots.match(word)), '')
+
+
+def wiki(word, ask, base=WIKI):
     """Как это слово зовут в английской Википедии. Статьи с таким названием нет: ищем похожую. Не нашлось: пусто."""
     for how in ({'titles': word, 'redirects': 1}, {'generator': 'search', 'gsrsearch': word, 'gsrlimit': 1}):
-        answer = ask(WIKI + urlencode({'action': 'query', 'format': 'json', 'formatversion': 2, **how, 'prop': 'langlinks', 'lllang': 'en'}))
+        answer = ask(base + urlencode({'action': 'query', 'format': 'json', 'formatversion': 2, **how, 'prop': 'langlinks', 'lllang': 'en'}))
         for page in answer.get('query', {}).get('pages', []):
             for link in page.get('langlinks', []):
                 return re.sub(r'\s*\(.*', '', link.get('title', '')).lower()

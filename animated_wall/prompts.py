@@ -1,13 +1,13 @@
-"""Просьбы в чат: подставляем в готовый текст слова человека и номер. Сами тексты в prompts_ru.py и prompts_en.py."""
+"""Просьбы в чат: подставляем в готовый текст слова человека и номер. Сами тексты в prompts_ru.py, prompts_en.py и prompts_de.py."""
 import json
 
-from . import lang, prompts_en, prompts_ru
+from . import lang, prompts_de, prompts_en, prompts_ru
 from .wall import mark
 
 
 def words():
     """Тексты на языке программы."""
-    return prompts_en if lang.now == 'en' else prompts_ru
+    return {'en': prompts_en, 'de': prompts_de}.get(lang.now, prompts_ru)
 
 
 def rules(number):

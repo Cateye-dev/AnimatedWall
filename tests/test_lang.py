@@ -1,4 +1,4 @@
-"""Два языка: у каждого слова есть пара, и в парах совпадают места для подстановки."""
+"""Языки программы: у каждого слова есть перевод, и во всех парах совпадают места для подстановки."""
 import ast
 import re
 import shutil
@@ -6,12 +6,14 @@ import subprocess
 import unittest
 from pathlib import Path
 from string import Formatter
+from unittest import mock
 
-from animated_wall import lang, prompts, prompts_en, prompts_ru, scene, wall
+from animated_wall import lang, prompts, prompts_de, prompts_en, prompts_ru, scene, wall
 from tests import test_wall
 
 PACKAGE = Path(lang.__file__).parent
 RUSSIAN = re.compile('[а-яё]', re.I)
+PROMPT_MODULES = {'en': prompts_en, 'de': prompts_de}
 
 
 def spoken():
@@ -34,33 +36,43 @@ class Pairs(unittest.TestCase):
         from animated_wall import app, check, live, making, paste, talk
         named = [*paste.WHY.values(), talk.CLOSED, making.GIVE_UP, live.STILL, app.NO_WEBVIEW, app.BROKEN, app.PORTABLE_READONLY, *(name for name, _ in scene.KINDS.values()),
                  *(what for _, what in check.BLOCKED)]
-        for where, text in [*spoken(), *(('константа', t) for t in named)]:
-            self.assertIn(text, lang.EN, where)
-        for russian, english in lang.EN.items():
-            self.assertEqual(places(russian), places(english), russian)
-            self.assertFalse(RUSSIAN.search(english), english)
-            self.assertNotIn('\u2014', russian + english)
+        self.assertEqual(set(lang.LANGUAGES) - {'ru'}, set(lang.TRANSLATIONS))
+        for code, table in lang.TRANSLATIONS.items():
+            for where, text in [*spoken(), *(('константа', t) for t in named)]:
+                self.assertIn(text, table, (code, where))
+            self.assertEqual(set(table), set(lang.EN), code)
+            for russian, translated in table.items():
+                self.assertEqual(places(russian), places(translated), (code, russian))
+                self.assertFalse(RUSSIAN.search(translated), (code, translated))
+                self.assertNotIn('\u2014', russian + translated, (code, russian))
+                if code == 'de':
+                    self.assertEqual(russian.rstrip('\n').endswith('.'), translated.rstrip('\n').endswith('.'), (code, russian))
 
     def test_requests(self):
         names = [n for n in vars(prompts_ru) if n.isupper()]
-        self.assertEqual(names, [n for n in vars(prompts_en) if n.isupper()])
-        for n in names:
-            russian, english = getattr(prompts_ru, n), getattr(prompts_en, n)
-            self.assertEqual(places(russian), places(english), n)
-            self.assertFalse(RUSSIAN.search(english), n)
-            self.assertEqual(russian.count('\n'), english.count('\n'), n)                 # строка в строку: так видно, что ничего не потеряли
+        self.assertEqual(set(PROMPT_MODULES), set(lang.TRANSLATIONS))
+        for code, mod in PROMPT_MODULES.items():
+            self.assertEqual(names, [n for n in vars(mod) if n.isupper()], code)
+            for n in names:
+                russian, translated = getattr(prompts_ru, n), getattr(mod, n)
+                self.assertEqual(places(russian), places(translated), (code, n))
+                self.assertFalse(RUSSIAN.search(translated), (code, n))
+                self.assertNotIn('\u2014', translated, (code, n))
+                self.assertEqual(russian.count('\n'), translated.count('\n'), (code, n))      # строка в строку: так видно, что ничего не потеряли
+            for kind in scene.KINDS:
+                self.assertRegex(mod.MARKUP, rf'(?m)^{kind}: ', (code, kind))
         for kind in scene.KINDS:
-            self.assertRegex(prompts_en.MARKUP, rf'(?m)^{kind}: ')
             self.assertRegex(prompts_ru.MARKUP, rf'(?m)^{kind}: ')
 
     @unittest.skipUnless(shutil.which('node'), 'нужен Node.js')
     def test_window(self):
         """Слова окна: те же имена, ни одного пустого и ни одного забытого."""
         text = (PACKAGE / 'window' / 'words.js').read_text(encoding='utf-8')
-        node = subprocess.run(['node', '-e', text + ';process.stdout.write(JSON.stringify(WORDS))'], capture_output=True, text=True, encoding='utf-8')
+        node = subprocess.run(['node'], input=text + ';process.stdout.write(JSON.stringify(WORDS))', capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(node.returncode, 0, node.stderr)
         import json
         words = json.loads(node.stdout)
+        self.assertEqual(set(words), set(lang.LANGUAGES))
 
         def flat(x, name=''):
             if isinstance(x, (dict, list)):
@@ -68,13 +80,23 @@ class Pairs(unittest.TestCase):
                     yield from flat(v, f'{name}.{k}')
             else:
                 yield name, x
-        russian, english = dict(flat(words['ru'])), dict(flat(words['en']))
-        self.assertEqual(list(russian), list(english))
-        for name, word in english.items():
-            self.assertTrue(word and russian[name], name)
-            self.assertFalse(RUSSIAN.search(word), name)
-            self.assertEqual(re.findall(r'\{\w*\}', russian[name]), re.findall(r'\{\w*\}', word), name)
-            self.assertNotIn('\u2014', word + russian[name])
+        russian = dict(flat(words['ru']))
+        for code in lang.TRANSLATIONS:
+            translated = dict(flat(words[code]))
+            self.assertEqual(list(russian), list(translated), code)
+            for name, word in translated.items():
+                self.assertTrue(word and russian[name], (code, name))
+                self.assertFalse(RUSSIAN.search(word), (code, name))
+                self.assertEqual(re.findall(r'\{\w*\}', russian[name]), re.findall(r'\{\w*\}', word), (code, name))
+                self.assertNotIn('\u2014', word + russian[name], (code, name))
+                if code == 'de' and name != '.comma':
+                    self.assertEqual(russian[name].endswith('.'), word.endswith('.'), (code, name, russian[name], word))
+        # в немецких подсказках названия кнопок совпадают с самими кнопками буква в букву
+        de = words['de']
+        for hint, button in ((de['starts']['web'][1], de['animate']), (de['starts']['own'][1], de['animate']),
+                             (de['aliveLeft'], de['send']), (de['nothing'], de['add']),
+                             (de['bSkip'], de['offline']), (de['dTip'], de['create'])):
+            self.assertIn(f'„{button}“', hint)
 
 
 class English(unittest.TestCase):
@@ -95,6 +117,29 @@ class English(unittest.TestCase):
         self.assertEqual(lang.tr('{}: строка {}, {}', lang.tr('код обращается в интернет'), 7, 'fetch('), 'the code uses the internet: line 7, fetch(')
         self.assertEqual(lang.tr('нет такой фразы {}', 1), 'нет такой фразы 1')              # забыли перевести: лучше по-русски, чем упасть
         self.assertIn('What should move: everything that would move', prompts.markup('', 'AB12'))
+
+
+class German(unittest.TestCase):
+    def setUp(self):
+        lang.use('de')
+        self.addCleanup(lang.use, 'ru')
+
+    def test_our_own_request_is_not_an_answer(self):
+        for text in (prompts.from_scratch('Schnee', '7K2M'), prompts.from_scratch('Schnee', '7K2M', False), prompts.fix('leerer Bildschirm', '7K2M'), prompts.edit('Farbe', '7K2M'),
+                     prompts.cut('7K2M')):
+            self.assertIsNone(wall.find_answer(text, '7K2M'), text[:60])
+        for text in (prompts.markup('Regen', '7K2M'), prompts.markup_again('abgeschnitten', '7K2M'), prompts.markup_edit('stärker', '7K2M')):
+            self.assertIsNone(scene.find(text, '7K2M'), text[:60])
+        answer = wall.find_answer(prompts.from_scratch('Schnee', '7K2M') + '\n\n' + test_wall.DOTS, '7K2M')
+        self.assertTrue(answer and answer.marked)
+
+    def test_phrases_and_windows_detection(self):
+        self.assertEqual(lang.tr('{}: строка {}, {}', lang.tr('код обращается в интернет'), 7, 'fetch('), 'der Code greift auf das Internet zu: Zeile 7, fetch(')
+        self.assertIn('Was sich bewegen soll: alles, was sich auf so einem Bild von selbst bewegen würde', prompts.markup('', 'AB12'))
+        self.assertIn('Der Hintergrund steht unter derselben Lizenz.', lang.both('Обои под той же лицензией.'))
+        for lcid, expected in ((0x0419, 'ru'), (0x0407, 'de'), (0x0807, 'de'), (0x0C07, 'de'), (0x0409, 'en')):
+            with mock.patch.object(lang.ctypes.windll.kernel32, 'GetUserDefaultUILanguage', return_value=lcid):
+                self.assertEqual(lang.of_windows(), expected, hex(lcid))
 
 
 if __name__ == '__main__':

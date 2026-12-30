@@ -14,43 +14,52 @@ NAMES = {'petal': 'Лепестки', 'leaf': 'Листья', 'feather': 'Пер
 SKY = ('bird', 'aurora', 'rainbow', 'meteors')         # бывает только в небе
 STREET = ('petal', 'leaf', 'butterfly', *SKY)          # в комнате с окном всё это на улице
 WORDS = {name: re.compile(words, re.I) for name, words in {
-    'petal': r'\bлепест|\bсакур\w*(?=\W*$|\W+(?:лет|пада|сып|осып|опад|круж|цвет))|\bpetal|\bblossoms?\W+(?:fall|fly|drift)',
+    'petal': r'\bлепест|\bсакур\w*(?=\W*$|\W+(?:лет|пада|сып|осып|опад|круж|цвет))|\bpetal|\bblossoms?\W+(?:fall|fly|drift)'
+             r'|\bblütenbl[aä]tt|\bkirschblüt',
     'leaf': r'\bлистопад|\bлист(?:ья|ьев|ьями|ва|ву|вы|вой|оч\w+|ик\w*)?\W+(?:\w+\W+)?(?:пада|лет|круж|сып|осып|опад)|\b(?:пада|лет|круж|сып|осып|опад|несёт|осенн|кленов|сух|жёлт|желт|красн|рыж|золот)\w*'
-            r'\W+(?:\w+\W+)?лист|\b(?:fall|fly|autumn|maple|dry|drift)\w*\W+(?:\w+\W+)?lea(?:f|ves)\b|\blea(?:f|ves)\W+(?:\w+\W+)?(?:fall|fly|drift|blow)',
-    'feather': r'\bпер(?:о\b|ья|ьев|ышк|ышек)|\bпёрыш|\bfeather',
-    'confetti': r'\bконфетти|\bсерпантин|\bconfetti|\bstreamers?\b',
-    'heart': r'\bсерд(?:це|ца|ец|еч)|\bhearts?\b',
-    'butterfly': r'\bбабоч|\bмотыл|\bbutterfl|\bmoths?\b',
-    'bird': r'\bптиц|\bптич(?:к|ек)|\bптичь\w+ (?:ста|кли)|\bчай(?:ка|ки|ек|кам)|\bворон[аы]?\b|\bголуб(?:и|ей|ь|я)\b|\bласточ|\bжуравл|\bстрижи|\b(?:\w*лет|пар[яи]т|круж|по неб)\w*\W.*\b(?:лебед|ут(?:к|ок)|гус[иея]|ор(?:[её]л|л)|сокол|аист)\w*|\b(?:лебед|ут(?:к|ок)|гус[иея]|ор(?:[её]л|л)|сокол|аист)\w*(?=\W.*\b(?:\w*лет|пар[яи]т|круж|в неб))|\bbirds?\b|\b(?:sea)?gulls?\b|\bcrows?\b|\bdoves?\b|\bswallows?\b',
-    'bubble': r'\bпузыр|\bbubble',
-    'star': r'\bзв[её]здоч|\bбл[её]ст(?:к|оч)|\bволшебн\w+ пыл|\bsparkl|\bglitter|\bfairy dust|\bpixie dust|\bstar ?dust',
-    'spark': r'\bискр(?!ен|ит|ящ)|\bискор(?:к|ок)|\bогон(?:ьк|[её]к)|\bуголь(?:ки|ков|ками)|\bsparks?\b|\bembers?\b',
-    'dust': r'\bпыльц|\bпух\b|\bпуха\b|\bпуш(?:ин|ок)|\bодуванч|\bпесчин|\bpollen|\bfluff|\bdandelion',
-    'aurora': r'\b(?:северн|полярн)\w*\W+сияни|(?<!лунное )(?<!лунного )(?<!солнечное )\bсияни\w*\b(?!\W+(?:лун|солн|свеч|ламп|фонар|зв|город))|\bаврор|\baurora|\bnorthern lights?\b|\bpolar lights?\b',
-    'rainbow': r'\bрадуг|\brainbow',
-    'meteors': r'\bметеор|\bзвездопад|\bпада\w+ зв[её]зд|\bзв[её]зд\w* (?:пада|сып)|\bкомет|\bmeteor|\bcomets?\b|\bshooting star|\bfalling star',
+            r'\W+(?:\w+\W+)?лист|\b(?:fall|fly|autumn|maple|dry|drift)\w*\W+(?:\w+\W+)?lea(?:f|ves)\b|\blea(?:f|ves)\W+(?:\w+\W+)?(?:fall|fly|drift|blow)'
+            r'|\bherbstbl[aä]tt|\bahornbl[aä]tt|\blaub(?:fall)?\b|\b(?:fallend|fliegend|trocken|bunt|gelb|rot|golden)\w*\W+(?:\w+\W+)?bl[aä]tt|\bbl[aä]tt\w*\W+(?:\w+\W+)?(?:fall|flieg|schweb|weh|treib)',
+    'feather': r'\bпер(?:о\b|ья|ьев|ышк|ышек)|\bпёрыш|\bfeather|\bfedern?\b',
+    'confetti': r'\bконфетти|\bсерпантин|\bconfetti|\bstreamers?\b|\bkonfetti|\bluftschlang',
+    'heart': r'\bсерд(?:це|ца|ец|еч)|\bhearts?\b|\bherz(?:en|chen)?\b',
+    'butterfly': r'\bбабоч|\bмотыл|\bbutterfl|\bmoths?\b|\bschmetterling|\bfalter\b',
+    'bird': r'\bптиц|\bптич(?:к|ек)|\bптичь\w+ (?:ста|кли)|\bчай(?:ка|ки|ек|кам)|\bворон[аы]?\b|\bголуб(?:и|ей|ь|я)\b|\bласточ|\bжуравл|\bстрижи|\b(?:\w*лет|пар[яи]т|круж|по неб)\w*\W.*\b(?:лебед|ут(?:к|ок)|гус[иея]|ор(?:[её]л|л)|сокол|аист)\w*|\b(?:лебед|ут(?:к|ок)|гус[иея]|ор(?:[её]л|л)|сокол|аист)\w*(?=\W.*\b(?:\w*лет|пар[яи]т|круж|в неб))|\bbirds?\b|\b(?:sea)?gulls?\b|\bcrows?\b|\bdoves?\b|\bswallows?\b'
+            r'|\bv[oö]gel|\bvogelschwarm|\bm[oö]wen?\b|\bkr[aä]hen?\b|\btauben?\b|\bschwalben?\b',
+    'bubble': r'\bпузыр|\bbubble|\bseifenblas|\bblasen\b|\bbl[aä]schen',
+    'star': r'\bзв[её]здоч|\bбл[её]ст(?:к|оч)|\bволшебн\w+ пыл|\bsparkl|\bglitter|\bfairy dust|\bpixie dust|\bstar ?dust'
+            r'|\bglitzer|\bfeenstaub|\bsternenstaub|\bstern(?:chen|lein)',
+    'spark': r'\bискр(?!ен|ит|ящ)|\bискор(?:к|ок)|\bогон(?:ьк|[её]к)|\bуголь(?:ки|ков|ками)|\bsparks?\b|\bembers?\b'
+             r'|\bfunken?\b|\bglutfunken',
+    'dust': r'\bпыльц|\bпух\b|\bпуха\b|\bпуш(?:ин|ок)|\bодуванч|\bпесчин|\bpollen|\bfluff|\bdandelion'
+            r'|\bflaum|\bl[oö]wenzahn|\bblütenstaub',
+    'aurora': r'\b(?:северн|полярн)\w*\W+сияни|(?<!лунное )(?<!лунного )(?<!солнечное )\bсияни\w*\b(?!\W+(?:лун|солн|свеч|ламп|фонар|зв|город))|\bаврор|\baurora|\bnorthern lights?\b|\bpolar lights?\b'
+              r'|\bpolarlicht|\bnordlicht',
+    'rainbow': r'\bрадуг|\brainbow|\bregenbogen',
+    'meteors': r'\bметеор|\bзвездопад|\bпада\w+ зв[её]зд|\bзв[её]зд\w* (?:пада|сып)|\bкомет|\bmeteor|\bcomets?\b|\bshooting star|\bfalling star'
+               r'|\bsternschnupp|\bkomet',
 }.items()}
 
 COLORS = [(re.compile(words, re.I), color) for words, color in (
-    (r'\bбел(?:ы|ая|ое|ую|ого)|\bбелоснеж|\bwhite', '#FFFFFF'), (r'\bч[её]рн|\bblack', '#14161C'), (r'\bсер(?:ы|ая|ое|ую|ого|ебр)|\bgr[ae]y|\bsilver', '#C3CBD6'),
-    (r'\bкрасн|\bал(?:ы|ая|ое)|\bбагр|\bred\b|\bcrimson|\bscarlet', '#E5383B'), (r'\bоранж|\bрыж|\borange', '#FF8C2B'), (r'\bж[её]лт|\byellow', '#FFE066'),
-    (r'\bзолот|\bgold', '#FFC845'), (r'\bзел[её]н|\bизумруд|\bgreen|\bemerald', '#7BE495'), (r'\bбирюз|\bголуб(?:о|ы|ая|ую)|\bcyan|\bteal|\bturquoise|\bsky.?blue', '#6FE3F5'),
-    (r'\bсин(?:и|я|е|ю)|\bblue', '#4C86FF'), (r'\bфиолет|\bсирен|\bлилов|\bpurple|\bviolet|\blilac', '#A98BFF'), (r'\bрозов|\bpink', '#FFA9C6'),
-    (r'\bкоричн|\bбур(?:ы|ая)|\bbrown', '#8A5A34'))]
+    (r'\bбел(?:ы|ая|ое|ую|ого)|\bбелоснеж|\bwhite|\bwei[ßs]', '#FFFFFF'), (r'\bч[её]рн|\bblack|\bschwarz', '#14161C'), (r'\bсер(?:ы|ая|ое|ую|ого|ебр)|\bgr[ae]y|\bsilver|\bgrau|\bsilber', '#C3CBD6'),
+    (r'\bкрасн|\bал(?:ы|ая|ое)|\bбагр|\bred\b|\bcrimson|\bscarlet|\brot(?:e|en|es|er)?\b|\bpurpur', '#E5383B'), (r'\bоранж|\bрыж|\borange', '#FF8C2B'), (r'\bж[её]лт|\byellow|\bgelb', '#FFE066'),
+    (r'\bзолот|\bgold', '#FFC845'), (r'\bзел[её]н|\bизумруд|\bgreen|\bemerald|\bgr[uü]n|\bsmaragd', '#7BE495'), (r'\bбирюз|\bголуб(?:о|ы|ая|ую)|\bcyan|\bteal|\bturquoise|\bsky.?blue|\bt[uü]rkis|\bhellblau', '#6FE3F5'),
+    (r'\bсин(?:и|я|е|ю)|\bblue|\bblau', '#4C86FF'), (r'\bфиолет|\bсирен|\bлилов|\bpurple|\bviolet|\blilac|\blila|\bviolett', '#A98BFF'), (r'\bрозов|\bpink|\brosa', '#FFA9C6'),
+    (r'\bкоричн|\bбур(?:ы|ая)|\bbrown|\bbraun', '#8A5A34'))]
 LEAVES = {'#7BE495': '#7DA93F', '#FFE066': '#E8B83C', '#FFC845': '#D99A2B', '#E5383B': '#C23A28', '#FF8C2B': '#DE7A28'}      # настоящие листья так не светятся
 SAID = [(re.compile(words, re.I), field) for words, field in (
-    (r'\bнемно[гж]|\bчуть|\bпар[уа]\b|\bнескольк|\b(?:по)?ре(?:дк|же)|\bмало\b|\b(?:по)?меньше|\bfew|\bcouple|\bsparse|\bless\b', {'amount': 0.5}),
-    (r'\bмного|\b(?:по)?больше|\bгуст|\b(?:по)?гуще|\bобильн|\bполно\b|\bста[яи]\b|\bстаям|\blots?\b|\bmany|\bmore\b|\bdense|\bflocks?\b', {'amount': 1.7}),
-    (r'\b(?:по)?крупн|\bбольши[ехм]|\bбольш(?:ая|ое|ую)|\bогромн|\bгигантск|\bbig|\blarge|\bhuge', {'scale': 1.6}),
-    (r'\b(?:по)?мел(?:к|ьч)|\bмал(?:ень|ы)|\bкрош|\bкрохот|\bsmall|\btiny|\blittle', {'scale': 0.6}),
-    (r'\b(?:по)?быстр|\bстремит|\bпорыв|\bсильн\w+ ветр?|\bfast|\bquick|\bstrong wind', {'speed': 1.8}),
-    (r'\b(?:по)?медлен|\bплавн|\bлениво|\bспокойн|\bтихо\b|\bslow|\bgentl|\bcalm', {'speed': 0.45}),
-    (r'\bсправа налево|\b(?:в|на)лево|\bleftwards?|\bto the left|\bright to left', {'dir': [-1, 0]}),
-    (r'\bслева направо|\b(?:в|на)право|\brightwards?|\bto the right|\bleft to right', {'dir': [1, 0]}),
-    (r'\bвверх|\bподнима|\bвзлета|\bвсплыва|\bupwards?\b|\brising|\brise\b|\bfloat up', {'dir': [0, -1]}),
-    (r'\bвниз|\bпада|\bсып|\bосып|\bопуска|\bопада|\bоседа|\bdown\b|\bfall', {'dir': [0, 1]}))]
-WATER = re.compile(r'\b(?:в|во|на|под) (?:\w+ )?(?:вод|рек|озер|мор)|\b(?:in|on|under) (?:the )?(?:water|river|lake|sea)', re.I)
-INDOORS = re.compile(r'\bв комнат|\bвнутри|\bпо комнат|\binside|\bin the room|\bindoor', re.I)
+    (r'\bнемно[гж]|\bчуть|\bпар[уа]\b|\bнескольк|\b(?:по)?ре(?:дк|же)|\bмало\b|\b(?:по)?меньше|\bfew|\bcouple|\bsparse|\bless\b|\bwenig|\bpaar\b|\bselten|\bvereinzel', {'amount': 0.5}),
+    (r'\bмного|\b(?:по)?больше|\bгуст|\b(?:по)?гуще|\bобильн|\bполно\b|\bста[яи]\b|\bстаям|\blots?\b|\bmany|\bmore\b|\bdense|\bflocks?\b|\bviel|\bmehr\b|\bdicht|\bschwarm|\bschw[aä]rm', {'amount': 1.7}),
+    (r'\b(?:по)?крупн|\bбольши[ехм]|\bбольш(?:ая|ое|ую)|\bогромн|\bгигантск|\bbig|\blarge|\bhuge|\bgro[ßs]|\bgr[oö][ßs]er|\briesig', {'scale': 1.6}),
+    (r'\b(?:по)?мел(?:к|ьч)|\bмал(?:ень|ы)|\bкрош|\bкрохот|\bsmall|\btiny|\blittle|\bklein|\bwinzig', {'scale': 0.6}),
+    (r'\b(?:по)?быстр|\bстремит|\bпорыв|\bсильн\w+ ветр?|\bfast|\bquick|\bstrong wind|\bschnell|\bstark\w*\W+wind', {'speed': 1.8}),
+    (r'\b(?:по)?медлен|\bплавн|\bлениво|\bспокойн|\bтихо\b|\bslow|\bgentl|\bcalm|\blangsam|\bsanft|\bruhig', {'speed': 0.45}),
+    (r'\bсправа налево|\b(?:в|на)лево|\bleftwards?|\bto the left|\bright to left|\bnach links|\blinks\b|\bvon rechts nach links', {'dir': [-1, 0]}),
+    (r'\bслева направо|\b(?:в|на)право|\brightwards?|\bto the right|\bleft to right|\bnach rechts|\brechts\b|\bvon links nach rechts', {'dir': [1, 0]}),
+    (r'\bвверх|\bподнима|\bвзлета|\bвсплыва|\bupwards?\b|\brising|\brise\b|\bfloat up|\bnach oben|\baufw[aä]rts|\bsteig|\bhoch\b', {'dir': [0, -1]}),
+    (r'\bвниз|\bпада|\bсып|\bосып|\bопуска|\bопада|\bоседа|\bdown\b|\bfall|\bnach unten|\babw[aä]rts|\bherab|\brunterschweb', {'dir': [0, 1]}))]
+WATER = re.compile(r'\b(?:в|во|на|под) (?:\w+ )?(?:вод|рек|озер|мор)|\b(?:in|on|under) (?:the )?(?:water|river|lake|sea)'
+                   r'|\b(?:im|unter|auf dem) (?:wasser|fluss|see|meer)', re.I)
+INDOORS = re.compile(r'\bв комнат|\bвнутри|\bпо комнат|\binside|\bin the room|\bindoor|\bdrinnen|\bim zimmer|\bim raum|\binnen\b', re.I)
 
 
 def color(text):
