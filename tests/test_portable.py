@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from animated_wall import __version__, app, desktop, library, program, updates
+from animated_wall import __version__, app, desktop, lang, library, program, updates
 from animated_wall.library import Library
 from tools import build
 
@@ -35,12 +35,13 @@ class PortableMode(unittest.TestCase):
 
     def test_default_home_respects_frozen_exe_marker(self):
         with tempfile.TemporaryDirectory() as d:
-            exe = Path(d) / 'Animated Wall.exe'
+            d = Path(d).resolve()                      # на серверах GitHub папка TEMP записана коротко: RUNNER~1
+            exe = d / 'Animated Wall.exe'
             exe.write_bytes(b'')
             with mock.patch.object(sys, 'executable', str(exe)), mock.patch.object(sys, 'frozen', True, create=True):
                 self.assertEqual(library.default_home(), (library.HOME, False))
-                (Path(d) / library.PORTABLE_MARKER).write_text('', encoding='utf-8')
-                self.assertEqual(library.default_home(), (Path(d) / library.PORTABLE_DATA, True))
+                (d / library.PORTABLE_MARKER).write_text('', encoding='utf-8')
+                self.assertEqual(library.default_home(), (d / library.PORTABLE_DATA, True))
 
     def test_foreign_dpapi_pixabay_key_is_not_erased_by_other_settings(self):
         """На чужом ПК ключ Pixabay с флешки не расшифруется, но сохранение языка или окна не должно его стирать."""
@@ -61,6 +62,7 @@ class PortableMode(unittest.TestCase):
             self.assertEqual(saved2['pixabay'], '')
 
     def test_readonly_portable_folder_reports_and_exits(self):
+        self.addCleanup(lang.use, lang.now)            # main() берёт язык Windows, следующим проверкам нужен прежний
         with tempfile.TemporaryDirectory() as d:
             data = Path(d) / 'data'
             with (mock.patch.object(sys, 'argv', ['Animated Wall.exe']),
