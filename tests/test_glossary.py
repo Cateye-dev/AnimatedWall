@@ -105,6 +105,14 @@ class Wishes(unittest.TestCase):
                 plan = wishes.grant(text, [SKY, SEA], FX)
                 self.assertEqual((plan.more, plan.new, plan.later), (True, [], []), (code, text, glossary.wish(text).text))
 
+    def test_stand_still(self):
+        """«Море не двигается»: волны выключить, остальное оставить."""
+        for code, text in (('de', 'das Meer soll stillstehen'), ('es', 'el mar quieto'), ('pt-BR', 'o mar parado'), ('fr', 'la mer immobile'), ('pl', 'morze nieruchome'), ('cs', 'nehybné moře'), ('tr', 'deniz dursun'),
+                           ('id', 'laut diam'), ('vi', 'biển đứng yên'), ('ja', '海を止めて'), ('ko', '바다는 가만히'), ('zh-CN', '海静止'), ('zh-TW', '海靜止')):
+            lang.use(code)
+            plan = wishes.grant(text, [SKY, SEA], FX)
+            self.assertEqual((plan.refused, plan.more, plan.new), (['Море'], False, []), (code, glossary.wish(text).text))
+
     def test_own_words_come_back(self):
         """Что программа не сделала сама, она показывает словами человека, а не своим переводом."""
         lang.use('de')

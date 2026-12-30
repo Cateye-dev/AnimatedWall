@@ -152,7 +152,7 @@ purple: lila, violett*
 pink: rosa, pink*
 brown: braun*
 add: hinzufügen, füge, hinzu, dazu, ergänze
-no: ohne, kein, keine, keinen, nicht, entferne, entfernen, weg, ausschalten, abschalten, löschen, stoppen
+no: ohne, kein, keine, keinen, nicht, entferne, entfernen, weg, ausschalten, abschalten, löschen, stoppen, anhalten, stillsteh*, stehen still, steht still, still stehen
 move: bewegen, bewegt, bewege, bewegung
 animate: belebe, beleben, belebt, lebendig, animieren, animiere
 make: mach, mache, machen
@@ -382,7 +382,7 @@ purple: morad*, violeta*, purpura*
 pink: rosa, rosad*
 brown: marron*
 add: anade*, anadir, agrega*, pon, poner
-no: sin, no, quita*, elimina*, apaga*, ningun*, para de, deten*
+no: sin, no, quita*, elimina*, apaga*, ningun*, para de, deten*, quiet*, inmovil*
 move: mueve, mueven, mover, mueva*, movimiento
 animate: anima, animar, anima la, vida
 make: haz, hacer, haga*
@@ -582,7 +582,7 @@ purple: rox*, violeta*
 pink: rosa
 brown: marrom, marrons
 add: adicion*, acrescent*, coloque, colocar, ponha
-no: sem, nao, tire, tira, tirar, remov*, deslig*, nenhum*, pare
+no: sem, nao, tire, tira, tirar, remov*, deslig*, nenhum*, pare, parad*, imovel, imoveis
 move: move, movem, mover, mova, mexe, mexer, mexa, movimento
 animate: anima, animar, anime a, anime esta, vida
 make: faca, fazer, deixe
@@ -782,7 +782,7 @@ purple: violet*, mauve*
 pink: rose
 brown: marron*, brun*
 add: ajoute, ajoutez, ajouter, mets, mettez
-no: sans, pas, ne, n, aucun*, enleve*, enlever, retire*, supprim*, arrete*, coupe
+no: sans, pas, ne, n, aucun*, enleve*, enlever, retire*, supprim*, arrete*, coupe, immobile*
 move: bouge*, mouvement
 animate: animez, animer, anime la, anime le, anime l, anime cette, vie
 make: fais, faites, rends, rendez
@@ -984,7 +984,7 @@ purple: fiolet*
 pink: rozow*
 brown: brazow*
 add: dodaj, dodac, dorzuc
-no: bez, nie, usun*, wylacz*, zatrzymaj, zadn*
+no: bez, nie, usun*, wylacz*, zatrzymaj, zadn*, nieruchom*
 move: rusza*, porusza*, ruch
 animate: ozyw, ozywic, ozywia, animuj
 make: zrob, zrobic
@@ -1184,7 +1184,7 @@ purple: fialov*
 pink: ruzov*
 brown: hned*
 add: pridej*, pridat, dej
-no: bez, ne, zadn*, odstran*, odeber*, odebrat, vypn*, vypni, smaz*, zastav*
+no: bez, ne, zadn*, odstran*, odeber*, odebrat, vypn*, vypni, smaz*, zastav*, nehyb*
 move: hybe, hybou, hybat, pohyb*
 animate: oziv*, rozpohyb*
 make: udelej, udelat
@@ -1389,7 +1389,7 @@ purple: mor
 pink: pembe*
 brown: kahverengi*
 add: ekle, eklensin, ekler
-no: kaldir, kaldirin, olmasin, olmadan, sil, kapat, durdur, yok, degil, istemiyorum, yagmasin, hareketsiz
+no: kaldir, kaldirin, olmasin, olmadan, sil, kapat, durdur, yok, degil, istemiyorum, yagmasin, hareketsiz, dursun*
 move: hareket, kimildasin
 animate: canlandir*, canlansin
 make: yap, yapin
@@ -1585,7 +1585,7 @@ purple: ungu
 pink: merah muda, pink
 brown: cokelat, coklat
 add: tambah, tambahkan, beri
-no: tanpa, hapus, hilangkan, matikan, jangan, tidak, bukan, hentikan
+no: tanpa, hapus, hilangkan, matikan, jangan, tidak, bukan, hentikan, diam, berhenti
 move: bergerak, gerakkan, gerakan
 animate: hidupkan, hidup
 make: buat, jadikan
@@ -1785,7 +1785,7 @@ purple: tím
 pink: hồng
 brown: nâu
 add: thêm
-no: không, không có, bỏ, xóa, tắt, đừng, ngừng
+no: không, không có, bỏ, xóa, tắt, đừng, ngừng, dừng, đứng yên
 move: chuyển động, di chuyển
 animate: sống động, làm sống động
 make: làm, làm cho
@@ -2182,7 +2182,7 @@ purple: 보라*
 pink: 분홍*, 핑크*
 brown: 갈색*
 add: 추가*, 넣어*, 더해*
-no: 없이, 없애*, 없는*, 없게*, 빼, 빼고*, 빼줘*, 제거*, 지워*, 꺼*, 끄*, 말고, 멈춰*, 멈추*, 않*, 안
+no: 없이, 없애*, 없는*, 없게*, 빼, 빼고*, 빼줘*, 제거*, 지워*, 꺼*, 끄*, 말고, 멈춰*, 멈추*, 않*, 안, 가만히
 move: 움직*
 animate: 살아*
 everything: 전체*, 모두, 전부, 다
@@ -2378,7 +2378,7 @@ purple: 紫, 紫色
 pink: 粉, 粉色, 粉红, 粉紅, 粉红色, 粉紅色
 brown: 棕色, 褐色
 add: 添加, 加, 加上, 加入, 新增
-no: 不要, 没有, 沒有, 去掉, 移除, 关掉, 關掉, 关闭, 關閉, 停止, 别, 別, 不, 无, 無, 去除, 取消, 删除, 刪除
+no: 不要, 没有, 沒有, 去掉, 移除, 关掉, 關掉, 关闭, 關閉, 停止, 别, 別, 不, 无, 無, 去除, 取消, 删除, 刪除, 静止, 靜止
 move: 动, 動, 动起来, 動起來, 移动, 移動
 make: 变成, 變成, 改成
 everything: 全部, 整体, 整體, 所有, 一切
