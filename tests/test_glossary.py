@@ -172,8 +172,13 @@ class Search(unittest.TestCase):
         lang.use('pt-BR')
         foreign.english('Cristo Redentor', ask)
         self.assertTrue(asked[-1].startswith('https://pt.wikipedia.org/w/api.php?') and 'titles=Cristo+Redentor' in asked[-1], asked)
+        foreign.english('Pão de Açúcar', ask)          # «de» внутри имени не разрывает его
+        self.assertIn('titles=P%C3%A3o+de+A%C3%A7%C3%BAcar', asked[-1])
         lang.use('de')
         self.assertEqual(foreign.english('Neuschwanstein', lambda url: {}), 'Neuschwanstein')      # не знает никто: ищем как есть
+        lang.use('tr')                                 # целиком такого имени нет: спрашиваем по слову
+        alone = {'Kapadokya': 'Cappadocia', 'balonlar': 'Balloon'}
+        self.assertEqual(foreign.english('Kapadokya balonlar', lambda url: {'query': {'pages': [{'langlinks': [{'title': t}]} for word, t in alone.items() if url.count('=' + word + '&')]}}), 'cappadocia balloon')
 
     def test_genres(self):
         for code, text, genre in (('de', 'Schnee über einem See bei Nacht', 'Landscape'), ('de', 'Gemütliches Zimmer mit Kamin', 'Relaxing'), ('de', 'Katze auf dem Dach', 'Animal'),

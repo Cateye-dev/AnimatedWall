@@ -2642,17 +2642,28 @@ def english(text, ask=lambda word: ''):
     if not code() or RUSSIAN.search(text):
         return text
     text = unicodedata.normalize('NFC', text)
-    found, out, last = words(text), [], None
+    found = words(text)
     if ours(found):
         return text
+    known, out, gap = lambda w: w.known or w.text in ENGLISH, [], False
     for w in found:
-        if w.known or w.text in ENGLISH:
-            out.append(w.text if w.text not in IDLE else '')
-        elif last and not last.known and last.text not in ENGLISH and not text[last.end:w.start].strip():      # «Tour Eiffel» спрашиваем целиком
-            out[-1] = (out[-1][0], w.end)
+        if known(w):
+            gap = gap or not w.text                    # «de» и «la» внутри имени: «Pão de Açúcar»
+            if w.text not in IDLE and w.text:
+                out.append(w.text)
+                gap = False
         else:
-            out.append((w.start, w.end))
-        last = w
-    strange = [text[x[0]:x[1]] for x in out if isinstance(x, tuple)]
-    out = [ask(text[x[0]:x[1]]) if isinstance(x, tuple) else x for x in out]
+            near = out and isinstance(out[-1], list) and re.fullmatch(r'[\w\s\'’-]*', text[out[-1][-1].end:w.start])
+            if near and (gap or not text[out[-1][-1].end:w.start].strip()):
+                out[-1].append(w)
+            else:
+                out.append([w])
+            gap = False
+
+    def name(group):
+        """Несколько незнакомых слов подряд это чаще всего имя: «Tour Eiffel». Такого нет: каждое слово само по себе."""
+        whole = ask(text[group[0].start:group[-1].end])
+        return whole or (' '.join(filter(None, (ask(text[w.start:w.end]) for w in group))) if len(group) > 1 else '')
+    strange = [text[x[0].start:x[-1].end] for x in out if isinstance(x, list)]
+    out = [name(x) if isinstance(x, list) else x for x in out]
     return ' '.join(dict.fromkeys(' '.join(x for x in out if x).split())) or ' '.join(strange) or text
