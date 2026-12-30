@@ -51,9 +51,13 @@ No API keys. No coding. No GPU required.
 
 ---
 
-## What's new in 1.2.3
+## What's new in 1.2.4
 
-- **A new installer.** Dark like the program itself, with a night lake across the whole window and short, plain words in English and Russian. It still needs no administrator rights.
+- **Portable version.** Unzip it anywhere, even onto a USB drive, and run it without installing. Your wallpapers and settings stay in the same folder.
+- **Check for updates** in the chat menu, next to the version number. The program asks GitHub only when you press it.
+- **A new language list** with search, ready for more languages.
+
+**In 1.2.3:** a new installer, dark like the program itself.
 
 **And in 1.2.2:**
 

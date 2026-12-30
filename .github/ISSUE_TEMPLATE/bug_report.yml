@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Animated Wall version / Версия программы
-      placeholder: "e.g. 1.2.3"
+      placeholder: "e.g. 1.2.4"
     validations:
       required: true
 
@@ -69,7 +69,7 @@ body:
     attributes:
       label: Log excerpt (optional) / Фрагмент log.txt (если есть)
       description: >
-        Found at `%LocalAppData%\Animated Wall\log.txt`.
+        Found at `%LocalAppData%\Animated Wall\log.txt` (portable version: `data\log.txt` next to the program).
         Please skim it before pasting — it may contain your Windows account name.
-        Файл лежит в `%LocalAppData%\Animated Wall\log.txt` — просмотри его перед отправкой, там может быть имя учётной записи Windows.
+        Файл лежит в `%LocalAppData%\Animated Wall\log.txt` (у портативной версии в `data\log.txt` рядом с программой) — просмотри его перед отправкой, там может быть имя учётной записи Windows.
       render: text

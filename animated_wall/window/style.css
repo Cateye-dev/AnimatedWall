@@ -724,4 +724,4 @@ span.shot { padding-bottom: 49px; }
   #steps { gap: 10px; font-size: 14px; }
   #steps .now { font-size: 15px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .art.done i, #chats #check-updates.is-checking svg { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .art.done i { animation-play-state: paused !important; } #chats #check-updates.is-checking svg { animation: none !important; } }
