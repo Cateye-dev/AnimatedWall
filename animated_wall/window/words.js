@@ -243,6 +243,8 @@ const WORDS = {
     updNewSub: 'Открыть страницу выпуска на GitHub',
     updError: 'Не удалось проверить',
     updErrorSub: 'Нет связи с GitHub. Нажми ещё раз',
+    langSearch: 'Поиск языка…',
+    langEmpty: 'Язык не найден',
 
     // Каждый шаг: как он называется, пока до него не дошло, пока идёт и когда сделан
     steps: {
@@ -530,6 +532,8 @@ const WORDS = {
     updNewSub: 'Open the release page on GitHub',
     updError: 'Could not check',
     updErrorSub: 'Cannot reach GitHub. Click to try again',
+    langSearch: 'Search language…',
+    langEmpty: 'No language found',
 
     steps: {
       open: ['Open the file', 'Opening the file', 'Opened the file'],

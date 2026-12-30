@@ -58,6 +58,7 @@ header > i { flex: 1; }
 header b { flex: none; margin: 0 0 0 9px; font-weight: 600; }
 header .mark, header .menu, #again { flex: none; }
 #tongue > button { padding: 0 9px; }
+#tongue .lang-code { display: none; font-size: 12px; font-weight: 600; letter-spacing: .03em; }
 .mark { width: 22px; height: 22px; }
 #title { min-width: 0; margin: 0 6px 0 9px; overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
 #title:not(:empty)::before { content: "/"; margin-right: 9px; color: var(--line); }
@@ -95,8 +96,39 @@ nav svg { width: 10px; height: 10px; stroke-width: 1; stroke-linecap: butt; over
 .menu > div [aria-checked=true] svg { visibility: visible; }
 #alone { position: relative; margin-top: 11px; }
 #alone::before { content: ""; position: absolute; top: -6px; left: 0; right: 0; border-top: 1px solid var(--thin); }
-#tongue > div, #chats { max-height: calc(100vh - 60px); overflow: hidden auto; }
-#tongue svg, #tongue span { flex: none; }
+#chats { max-height: calc(100vh - 60px); overflow: hidden auto; }
+#tongue > button svg, #tongue > button span { flex: none; }
+#tongues { width: 292px; max-width: calc(100vw - 24px); padding: 6px; overflow: hidden; }
+#tongues .lang-search { position: relative; margin-bottom: 5px; }
+#tongues .lang-search > svg {
+  position: absolute; top: 9px; left: 9px; width: 15px; height: 15px;
+  color: var(--faint); visibility: visible; pointer-events: none;
+}
+#tongues #lang-filter { height: 33px; padding: 0 28px 0 30px; font-size: 13px; }
+#tongues #lang-filter::placeholder { color: var(--faint); }
+#tongues #lang-wipe {
+  position: absolute; top: 4px; right: 4px; display: grid; place-items: center;
+  width: 25px; height: 25px; min-height: 0; padding: 0; border-radius: 6px; color: var(--soft);
+}
+#tongues #lang-wipe svg { width: 14px; height: 14px; color: currentColor; visibility: visible; }
+#tongues #lang-list {
+  display: flex; flex-direction: column; gap: 1px;
+  max-height: min(296px, calc(100vh - 120px)); overflow: hidden auto;
+}
+#tongues #lang-list button {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 0 9px;
+  min-height: 36px; padding: 5px 9px;
+}
+#tongues #lang-list button[aria-checked=true] { background: var(--tint); }
+#tongues #lang-list button[aria-checked=true]:hover { background: rgb(227 200 156 / 22%); }
+#tongues #lang-list svg { width: 15px; height: 15px; }
+#tongues .l-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tongues .l-native { font-size: 13.5px; }
+#tongues [aria-checked=true] .l-native { color: var(--accent); font-weight: 600; }
+#tongues .l-main[data-sub]::after { content: attr(data-sub); margin-left: 6px; color: var(--soft); font-size: 12px; font-weight: 400; }
+#tongues .l-code::after { content: attr(data-code); color: var(--faint); font-size: 11px; font-weight: 500; letter-spacing: .04em; }
+#tongues [aria-checked=true] .l-code::after { color: var(--accent); opacity: .82; }
+#tongues .lang-empty { padding: 16px 10px; color: var(--soft); font-size: 12.5px; text-align: center; }
 .upd-wrap { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--thin); }
 #chats #check-updates {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1px 9px;
@@ -631,7 +663,8 @@ span.shot { padding-bottom: 49px; }
 @media (max-width: 900px) {
   #tools { gap: 6px; }
   #tools .plain { padding: 0 10px; }
-  #tongue > button span { display: none; }
+  #tongue .lang-full { display: none; }
+  #tongue .lang-code { display: inline; }
   #cards { gap: 8px; }
   .card { padding: 12px 11px; }
   .card b { font-size: 14px; }

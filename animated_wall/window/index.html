@@ -73,8 +73,20 @@
   </div>
   <button id="reopen-chat" class="quiet" hidden><span data-word="reopenChat"></span></button>
   <div class="menu" id="tongue">
-    <button class="quiet" aria-haspopup="menu" aria-expanded="false"><svg><use href="#i-globe"/></svg><span></span></button>
-    <div role="menu" hidden></div>
+    <button class="quiet" aria-haspopup="menu" aria-expanded="false">
+      <svg><use href="#i-globe"/></svg>
+      <span class="lang-full"></span>
+      <span class="lang-code"></span>
+    </button>
+    <div id="tongues" role="menu" hidden>
+      <div class="lang-search">
+        <svg><use href="#i-find"/></svg>
+        <input id="lang-filter" type="text" spellcheck="false" autocomplete="off">
+        <button id="lang-wipe" type="button" hidden><svg><use href="#i-cross"/></svg></button>
+      </div>
+      <div id="lang-list"></div>
+      <p id="lang-empty" class="lang-empty" hidden></p>
+    </div>
   </div>
   <div class="menu">
     <button id="chat" class="quiet" aria-haspopup="menu" aria-expanded="false"><span></span><svg><use href="#i-down"/></svg></button>

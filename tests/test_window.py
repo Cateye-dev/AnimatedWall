@@ -813,6 +813,7 @@ class RealWindow(unittest.TestCase):
         self.assertEqual((out['start_en']['lang'], out['start_en']['chat']), ('en', 'Chat: ChatGPT'))
         self.assertEqual([(out[k]['speed'], out[k]['title']) for k in ('tune', 'tune_en')], [('2,5', 'Море точек'), ('2.5', 'Море точек')])        # обои открыты те же
         self.assertIn('установлена', out['export']['places'])
+        self.assertEqual(out['search'], {'focused': True, 'eng': ['English'], 'wipeOn': True, 'empty': [0, True], 'reset': ['', 2, True], 'closed': True, 'code': 'RU'})
         self.assertEqual(out['told'], ['ru', 'ru'])
 
     def test_export(self):
