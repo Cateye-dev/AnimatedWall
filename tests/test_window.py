@@ -808,12 +808,16 @@ class RealWindow(unittest.TestCase):
 
     def test_language(self):
         out = self.run_window('speaks')
-        self.assertEqual([out[k]['next'] for k in ('start', 'start_en', 'tune', 'tune_en', 'export')], ['Создать', 'Create', 'Экспорт', 'Export', 'Экспортировать в Wallpaper Engine'])
-        self.assertEqual([out[k]['head'] for k in ('start', 'start_en')], ['Настройки', 'Settings'])
+        self.assertEqual([out[k]['next'] for k in ('start', 'start_en', 'start_de', 'start_ja', 'tune', 'tune_en', 'tune_de', 'tune_ja', 'export_de', 'export')],
+                         ['Создать', 'Create', 'Erstellen', '作成', 'Экспорт', 'Export', 'Exportieren', '書き出し', 'In Wallpaper Engine exportieren', 'Экспортировать в Wallpaper Engine'])
+        self.assertEqual([out[k]['head'] for k in ('start', 'start_en', 'start_de', 'start_ja')], ['Настройки', 'Settings', 'Einstellungen', '設定'])
         self.assertEqual((out['start_en']['lang'], out['start_en']['chat']), ('en', 'Chat: ChatGPT'))
-        self.assertEqual([(out[k]['speed'], out[k]['title']) for k in ('tune', 'tune_en')], [('2,5', 'Море точек'), ('2.5', 'Море точек')])        # обои открыты те же
+        self.assertEqual((out['start_de']['lang'], out['start_de']['chat']), ('de', 'Chat: ChatGPT'))
+        self.assertEqual((out['start_ja']['lang'], out['start_ja']['chat']), ('ja', 'チャット: ChatGPT'))
+        self.assertEqual([(out[k]['speed'], out[k]['title']) for k in ('tune', 'tune_en', 'tune_de', 'tune_ja')], [('2,5', 'Море точек'), ('2.5', 'Море точек'), ('2,5', 'Море точек'), ('2.5', 'Море точек')])        # обои открыты те же
+        self.assertIn('installiert', out['export_de']['places'])
         self.assertIn('установлена', out['export']['places'])
-        self.assertEqual(out['search'], {'focused': True, 'eng': ['English'], 'wipeOn': True, 'empty': [0, True], 'reset': ['', 2, True], 'closed': True, 'code': 'RU'})
+        self.assertEqual(out['search'], {'focused': True, 'eng': ['English'], 'ger': ['Deutsch'], 'wipeOn': True, 'empty': [0, True], 'reset': ['', 15, True], 'closed': True, 'code': 'RU'})
         self.assertEqual(out['told'], ['ru', 'ru'])
 
     def test_export(self):

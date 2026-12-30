@@ -1,10 +1,19 @@
-"""Язык программы. Русский текст стоит прямо в коде и служит ключом, английский лежит здесь.
+"""Язык программы. Русский текст стоит прямо в коде и служит ключом, английский и немецкий лежат здесь.
 
-Слова окна в window/words.js, просьбы в чат в prompts_ru.py и prompts_en.py. Новый язык: по такому же набору в трёх местах.
+Слова окна на этих трёх языках в window/words.js, просьбы в чат в prompts_ru.py, prompts_en.py и prompts_de.py. Остальные языки
+целиком в папке translations: в файле window это слова окна, messages эти же фразы. Новый язык: такой же файл, строка в LANGUAGES
+и ENGLISH и словарь в glossary.py, чтобы программа понимала на нём просьбы.
 """
 import ctypes
+import json
+from pathlib import Path
 
-LANGUAGES = {'ru': 'Русский', 'en': 'English'}
+LANGUAGES = {'ru': 'Русский', 'en': 'English', 'de': 'Deutsch', 'es': 'Español', 'fr': 'Français', 'id': 'Bahasa Indonesia', 'pl': 'Polski', 'pt-BR': 'Português (Brasil)',
+             'vi': 'Tiếng Việt', 'tr': 'Türkçe', 'cs': 'Čeština', 'ja': '日本語', 'ko': '한국어', 'zh-CN': '简体中文', 'zh-TW': '繁體中文'}
+ENGLISH = {'es': 'Spanish', 'fr': 'French', 'id': 'Indonesian', 'pl': 'Polish', 'pt-BR': 'Brazilian Portuguese', 'vi': 'Vietnamese', 'tr': 'Turkish', 'cs': 'Czech',
+           'ja': 'Japanese', 'ko': 'Korean', 'zh-CN': 'Simplified Chinese', 'zh-TW': 'Traditional Chinese'}      # языки из папки translations
+WINDOWS = {0x19: 'ru', 0x07: 'de', 0x0A: 'es', 0x0C: 'fr', 0x21: 'id', 0x15: 'pl', 0x16: 'pt-BR', 0x2A: 'vi', 0x1F: 'tr', 0x05: 'cs', 0x11: 'ja', 0x12: 'ko', 0x04: 'zh-CN'}
+TRADITIONAL = (0x0404, 0x0C04, 0x1404, 0x7C04)         # Тайвань, Гонконг и Макао пишут по-китайски традиционно
 now = 'ru'
 
 EN = {
@@ -127,10 +136,139 @@ EN = {
     'Пузыри': 'Bubbles', 'Блёстки': 'Glitter', 'Искры': 'Sparks', 'Пушинки': 'Fluff', 'Северное сияние': 'Northern lights', 'Радуга': 'Rainbow', 'Звездопад': 'Shooting stars',
 }
 
+DE = {
+    # окно не открылось
+    'Для окна нужен Microsoft Edge WebView2, а на этом компьютере его нет. Он бесплатный.\n\n'
+    'Открыть страницу Microsoft, где его скачать?':
+        'Für das Fenster wird Microsoft Edge WebView2 benötigt, ist aber auf diesem Computer nicht installiert. Es ist kostenlos.\n\n'
+        'Die Microsoft-Seite zum Herunterladen öffnen?',
+    'Animated Wall не смогла открыть своё окно. Перезагрузи компьютер и попробуй ещё раз.\n\n':
+        'Animated Wall konnte sein Fenster nicht öffnen. Starte den Computer neu und versuche es erneut.\n\n',
+    'Портативная версия не может сохранять файлы в папке:\n{}\n\n'
+    'Перенеси папку Animated Wall туда, где разрешена запись (например, на рабочий стол или флешку), и запусти снова.':
+        'Die portable Version kann in diesem Ordner keine Dateien speichern:\n{}\n\n'
+        'Verschiebe den Ordner Animated Wall an einen Ort mit Schreibrechten (zum Beispiel auf den Desktop oder einen USB-Stick) und starte das Programm erneut.',
+
+    # чат
+    'Окно чата закрыто': 'Das Chat-Fenster ist geschlossen',
+    'Окно чата закрыто. Открыть снова?': 'Das Chat-Fenster ist geschlossen. Erneut öffnen?',
+    'Окно чата не появилось. Попробовать ещё раз?': 'Das Chat-Fenster wurde nicht geöffnet. Erneut versuchen?',
+    'Не получилось вывести окно чата вперёд': 'Das Chat-Fenster ließ sich nicht in den Vordergrund bringen',
+    'Чат перекрыт, попробовать ещё раз?': 'Etwas verdeckt den Chat. Erneut versuchen?',
+    'Войди в чат справа, я подожду': 'Melde dich rechts im Chat an, das Programm wartet',
+    'Окно чата долго не отвечает': 'Das Chat-Fenster reagiert nicht',
+    'Windows не дала найти поле ввода': 'Windows hat das Eingabefeld nicht freigegeben',
+    'Буфер обмена занят другой программой': 'Die Zwischenablage wird von einem anderen Programm genutzt',
+    'В буфере обмена появилось что-то другое, вставка остановлена': 'In der Zwischenablage ist etwas anderes erschienen, das Einfügen wurde gestoppt',
+    'Не получилось записать буфер обмена': 'Die Zwischenablage konnte nicht beschrieben werden',
+    'Windows не приняла нажатие клавиш': 'Windows hat die Tasteneingabe nicht angenommen',
+    'Просьба уже в чате. Нажми Enter': 'Die Anfrage steht schon im Chat. Drücke Enter',
+    'Остановлено по Esc': 'Mit Esc gestoppt',
+    'В чате уже есть твой текст. Отправь или сотри его': 'Im Chat steht schon dein eigener Text. Sende oder lösche ihn',
+    'Вставка сорвалась': 'Einfügen fehlgeschlagen',
+    '{}. Попробовать ещё раз?': '{}. Erneut versuchen?',
+    'остановлено клавишей Esc': 'mit der Taste Esc gestoppt',
+    'нужен Edge или Chrome: чат открывается в нём': 'Edge oder Chrome wird benötigt: Der Chat öffnet sich darin',
+    'чат не справился и после двух исправлений. Опиши обои попроще или возьми другой чат':
+        'der Chat hat es auch nach zwei Korrekturen nicht geschafft. Beschreibe einen einfacheren Hintergrund oder wähle einen anderen Chat',
+    '{} не рисует картинки. Выбери ChatGPT или Gemini': '{} zeichnet keine Bilder. Wähle ChatGPT oder Gemini',
+
+    # своя модель на этом компьютере
+    'Своя модель': 'Eigenes Modell',
+    'модель по этому адресу не отвечает': 'das Modell unter dieser Adresse antwortet nicht',
+    'Модель не отвечает. Попробовать ещё раз?': 'Das Modell antwortet nicht. Erneut versuchen?',
+    'эта модель не видит картинок. Возьми ту, что их понимает': 'dieses Modell sieht keine Bilder. Wähle eines, das Bilder versteht',
+    'модель ответила ошибкой: {}': 'das Modell hat mit einem Fehler geantwortet: {}',
+    'модель не справилась и после двух исправлений. Опиши обои попроще или возьми модель посильнее':
+        'das Modell hat es auch nach zwei Korrekturen nicht geschafft. Beschreibe einen einfacheren Hintergrund oder wähle ein stärkeres Modell',
+
+    'Wallpaper Engine не нашлась': 'Wallpaper Engine wurde nicht gefunden',
+    'Запись об этих обоях в Wallpaper Engine испорчена. Если они уже в Мастерской, новая публикация создаст там второй предмет. Сделать запись заново?':
+        'Der Eintrag für diesen Hintergrund in Wallpaper Engine ist beschädigt. Wenn er schon im Workshop ist, legt eine neue Veröffentlichung dort einen zweiten Eintrag an. Eintrag neu erstellen?',
+    'запись об этих обоях в Wallpaper Engine испорчена. Вернись назад и поставь обои ещё раз':
+        'der Eintrag für diesen Hintergrund in Wallpaper Engine ist beschädigt. Gehe zurück und füge den Hintergrund erneut hinzu',
+    '1 из 2.': '1 von 2.', '2 из 2.': '2 von 2.', 'Нажми «{}»': 'Klicke auf „{}“', 'Меню «{}», «{}», потом «{}»': 'Menü „{}“, „{}“, dann „{}“',
+    'окно Wallpaper Engine не открылось. Щёлкни два раза по её значку у часов': 'das Fenster von Wallpaper Engine wurde nicht geöffnet. Doppelklicke auf das Symbol neben der Uhr',
+    'Чат ответил? Нажми «Копировать»': 'Antwort da? Klicke auf „Kopieren“',
+    'Чат ответил? Нажми «Копировать» или «Скачать»': 'Antwort da? Klicke „Kopieren“ oder „Herunterladen“',
+
+    # файлы
+    'файл больше 1 МБ': 'die Datei ist größer als 1 MB',
+    'эта картинка не открывается. Подойдут PNG, JPG и WebP': 'dieses Bild lässt sich nicht öffnen. PNG, JPG und WebP funktionieren',
+    'эта картинка слишком большая. Уменьши её до 12000 точек в ширину': 'dieses Bild ist zu groß. Verkleinere es auf höchstens 12000 Pixel Breite',
+    'не могу записать обои в папку {}: {}': 'der Hintergrund konnte nicht im Ordner {} gespeichert werden: {}',
+
+    # проверка. Эти же слова уходят в чат, когда он чинит обои
+    'для проверки нужен Edge или Chrome': 'für die Prüfung wird Edge oder Chrome benötigt',
+    'Браузер для проверки обоев не запустился. Попробовать ещё раз?': 'Der Browser zur Prüfung des Hintergrunds ist nicht gestartet. Erneut versuchen?',
+    'файл пришёл не до конца': 'die Datei wurde abgeschnitten',
+    'код обращается в интернет': 'der Code greift auf das Internet zu',
+    'код обращается к файлам на диске': 'der Code greift auf Dateien auf der Festplatte zu',
+    'код просит камеру, микрофон, геолокацию или другие права': 'der Code fragt nach Kamera, Mikrofon, Standort oder anderen Rechten',
+    'код открывает окна или уводит на другую страницу': 'der Code öffnet Fenster oder leitet auf eine andere Seite weiter',
+    'код скачивает файлы': 'der Code lädt Dateien herunter',
+    'в обои вставлена чужая страница': 'in den Hintergrund ist eine fremde Seite eingebettet',
+    '{}: строка {}, {}': '{}: Zeile {}, {}',
+    '{} или выполняет запрещённый код: {}': '{} oder führt verbotenen Code aus: {}',
+    'в файле нет блока настроек aw-settings': 'in der Datei fehlt der Einstellungsblock aw-settings',
+    'блок настроек aw-settings не читается как JSON: {}, строка {}': 'der Einstellungsblock aw-settings ist kein gültiges JSON: {}, Zeile {}',
+    'в блоке настроек aw-settings нет раздела properties': 'im Einstellungsblock aw-settings fehlt der Abschnitt properties',
+    'настройка {} неизвестного вида {}, нужны slider, color или checkbox': 'Einstellung {} hat den unbekannten Typ {}, erlaubt sind slider, color oder checkbox',
+    'имя настройки «{}» должно быть латиницей без пробелов': 'der Einstellungsname „{}“ muss aus lateinischen Buchstaben ohne Leerzeichen bestehen',
+    'у ползунка {} неверные числа value, min и max': 'Regler {} hat ungültige Zahlen für value, min und max',
+    'у цвета {} значение должно быть вида #RRGGBB': 'der Wert der Farbe {} muss im Format #RRGGBB sein',
+    'обои зависли или закрылись при проверке: {}': 'der Hintergrund hat sich bei der Prüfung aufgehängt oder geschlossen: {}',
+    'обои не загрузились за 40 секунд': 'der Hintergrund wurde innerhalb von 40 Sekunden nicht geladen',
+    'нет функции livelyPropertyListener, настройки не работают': 'die Funktion livelyPropertyListener fehlt, Einstellungen funktionieren nicht',
+    'экран пустой: через 3 секунды на нём ничего нет': 'der Bildschirm ist leer: Nach 3 Sekunden ist nichts zu sehen',
+    'ничего не движется': 'nichts bewegt sich',
+    'ошибка при настройке {}: {}': 'Fehler bei Einstellung {}: {}',
+    'ошибка при запуске: {}, строка {}': 'Fehler beim Start: {}, Zeile {}',
+    'ошибка, когда настройка «{}» ({}) равна {}: {}': 'Fehler, wenn Einstellung „{}“ ({}) den Wert {} hat: {}',
+    'ошибка на ходу: {}': 'Laufzeitfehler: {}',
+    'в ответе нет ни одного движения из списка': 'die Antwort enthält keine Bewegung aus der Liste',
+    'ответ оборван или это не JSON': 'die Antwort wurde abgeschnitten oder ist kein JSON',
+    'движение не подогналось под картинку: {}': 'die Bewegung ließ sich nicht ans Bild anpassen: {}',
+    'обои упали два раза подряд. Попробуй другую версию': 'der Hintergrund ist zweimal hintereinander abgestürzt. Probiere eine andere Version',
+
+    # подписи внутри обоев
+    'Живые обои': 'Live-Hintergrund',
+    'Живая картинка': 'Lebendiges Bild',
+    'Сделано в Animated Wall.': 'Erstellt mit Animated Wall.',
+    'Вода': 'Wasser', 'Облака': 'Wolken', 'Звёзды': 'Sterne', 'Дождь': 'Regen', 'Снег': 'Schnee', 'Огонь': 'Feuer', 'Свет': 'Licht',
+    'Пар': 'Dampf', 'Туман': 'Nebel', 'Ветки': 'Zweige', 'Лучи': 'Strahlen', 'Молнии': 'Blitze', 'Огоньки': 'Leuchten', 'Огни': 'Lichter',
+    'Скорость': 'Geschwindigkeit', 'Сочность': 'Farbkraft', 'Под музыку': 'Auf Musik reagieren',
+
+    # что программа нашла на картинке сама и что умеет добавить
+    'Небо': 'Himmel', 'Луна': 'Mond', 'Солнце': 'Sonne', 'Море': 'Meer', 'Лампа': 'Lampe', 'Свеча': 'Kerze', 'Свет в окнах': 'Beleuchtete Fenster',
+    'Деревья': 'Bäume', 'Растения': 'Pflanzen', 'Шторы': 'Vorhänge', 'Флаги': 'Flaggen', 'Лодка': 'Boot', 'Вывески': 'Schilder',
+    'Дыхание': 'Atmung', 'Дыхание человека': 'Atmung (Person)', 'Дыхание животного': 'Atmung (Tier)', 'Грудь': 'Brust', 'Руки': 'Arme', 'Бёдра': 'Hüften', 'Ноги': 'Beine', 'Взгляд за мышкой': 'Blick folgt der Maus', 'Моргание': 'Blinzeln', 'Волосы': 'Haare', 'Одежда': 'Kleidung',
+    'Дождь за окном': 'Regen draußen', 'Снег за окном': 'Schnee draußen', 'Светлячки': 'Glühwürmchen', 'Пылинки': 'Staub', 'Луч': 'Lichtstrahl', 'Молния': 'Blitz',
+    'Спросить у чата': 'Chat fragen',
+
+    # «Взять готовую» (gallery.py)
+    'картинка не скачалась. Попробуй ещё раз или возьми другую': 'das Bild konnte nicht heruntergeladen werden. Versuche es erneut oder wähle ein anderes',
+    'Без названия': 'Ohne Titel', 'права у автора': 'Alle Rechte vorbehalten', '«{}»': '„{}“',
+    'Картинка: {}': 'Bild: {}', 'Лицензия: {}': 'Lizenz: {}', 'Движение добавлено в Animated Wall.': 'Bewegung hinzugefügt mit Animated Wall.', 'Обои под той же лицензией.': 'Der Hintergrund steht unter derselben Lizenz.',
+
+    # чего на картинке не было (things.py)
+    'Лепестки': 'Blütenblätter', 'Листья': 'Blätter', 'Перья': 'Federn', 'Конфетти': 'Konfetti', 'Сердечки': 'Herzen', 'Бабочки': 'Schmetterlinge', 'Птицы': 'Vögel',
+    'Пузыри': 'Blasen', 'Блёстки': 'Glitzer', 'Искры': 'Funken', 'Пушинки': 'Pollen', 'Северное сияние': 'Polarlicht', 'Радуга': 'Regenbogen', 'Звездопад': 'Sternschnuppen',
+}
+
+FILES = {code: json.loads((Path(__file__).parent / 'translations' / f'{code}.json').read_text(encoding='utf-8')) for code in ENGLISH}
+TRANSLATIONS = {'en': EN, 'de': DE, **{code: file['messages'] for code, file in FILES.items()}}
+
 
 def of_windows():
-    """Язык самой Windows. Русский или, для всех остальных, английский."""
-    return 'ru' if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x19 else 'en'
+    """Язык самой Windows, а если на нём программа не говорит, английский."""
+    code = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+    return 'zh-TW' if code in TRADITIONAL else WINDOWS.get(code & 0x3FF, 'en')
+
+
+def window():
+    """Слова окна на этом языке. None: они и так на странице (window/words.js)."""
+    return FILES[now]['window'] if now in FILES else None
 
 
 def use(language=''):
@@ -141,11 +279,12 @@ def use(language=''):
 
 
 def both(text):
-    """Эта фраза на обоих языках."""
-    return text, EN.get(text, text)
+    """Эта фраза на всех языках программы."""
+    return (text, *(table.get(text, text) for table in TRANSLATIONS.values()))
 
 
 def tr(text, *values):
     """Этот текст на языке программы. values встают на места {}."""
-    text = EN.get(text, text) if now == 'en' else text
+    table = TRANSLATIONS.get(now)
+    text = table.get(text, text) if table else text
     return text.format(*values) if values else text

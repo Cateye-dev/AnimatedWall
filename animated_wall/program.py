@@ -133,11 +133,11 @@ class Program:
         def role(s):
             if s.name in ('speed', 'juice', 'music', *phys_place):
                 return s.name
-            if s.text in ('Взгляд за мышкой', 'Follow cursor'):
+            if s.text in (*lang.both('Взгляд за мышкой'), 'Follow cursor'):
                 return 'gaze'
-            if s.text in ('Моргание', 'Blinking'):
+            if s.text in lang.both('Моргание'):
                 return 'blink'
-            if s.text in ('Молния', 'Lightning'):
+            if s.text in lang.both('Молния'):
                 return 'lightning'
             return 'fx'
         return {'id': saved.id, 'title': saved.title, 'own': now.own, 'local': now.own and not saved.chat, 'glow': now.glow, 'looked': now.looked, 'raw': now.raw,
@@ -175,7 +175,7 @@ class Program:
     def begin(self):
         """Страница загрузилась: что ей показать. met: человек здесь уже был, знакомиться не надо."""
         choices, self.led = self.library.choices, None
-        return {'language': lang.now, 'languages': list(LANGUAGES.items()), 'met': choices['met'] or bool(self.first or self.saved),
+        return {'language': lang.now, 'words': lang.window(), 'languages': list(LANGUAGES.items()), 'met': choices['met'] or bool(self.first or self.saved),
                 'version': __version__, 'portable': self.portable,
                 'claude_sends': choices['claude_sends'], 'auto_close_chat': choices['auto_close_chat'], 'pixabay': bool(choices['pixabay']), **self.chats(), **self.sheet()}
 
@@ -286,7 +286,8 @@ class Program:
 
     @for_page
     def choose(self, name, value):
-        """Человек выбрал чат, язык или что-то ещё из library.CHOICES. Возвращает чаты: от выбора зависит, кто жмёт Enter."""
+        """Человек выбрал чат, язык или что-то ещё из library.CHOICES. Возвращает чаты: от выбора зависит, кто жмёт Enter. words: слова
+        окна на новом языке."""
         good = {'chat': lambda: value in list(CHATS) or value == OTHER and self.library.choices['other'], 'claude_sends': lambda: isinstance(value, bool),
                 'auto_close_chat': lambda: isinstance(value, bool),
                 'show_in': lambda: value in SHOW_IN, 'to': lambda: isinstance(value, list) and all(v in SHOW_IN for v in value),
@@ -295,6 +296,7 @@ class Program:
             self.library.choose(**{name: value})
             if name == 'language':
                 lang.use(value)
+                return {'words': lang.window()}
         return self.chats()
 
     @for_page

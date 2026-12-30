@@ -529,7 +529,7 @@ function tell() {                                      // какой приме�
 
 // Программа сама посмотрела картинку: говорим, что ожило. left: слова человека, с которыми справится только чат
 function found(wall, left) {
-  const spots = wall.settings.filter(s => s.place >= 0), alive = spots.filter(s => s.now > 0).map(s => s.text.toLowerCase());
+  const spots = wall.settings.filter(s => s.place >= 0), alive = spots.filter(s => s.now > 0).map(s => menu.language === 'de' ? s.text : s.text.toLocaleLowerCase(menu.language));
   if (left) { $('wish').value = left; }
   hint(alive.length ? words.alive.replace('{list}', alive.join(', ')) + ' ' + (left ? words.aliveLeft : words.aliveOff) : spots.length ? words.doubt : words.nothing);
 }
@@ -805,15 +805,15 @@ for (const name of ['minimize', 'maximize', 'close']) { $(name).onclick = () => 
 
 // Подписи и коды для поиска в списке языков (поддерживают и будущие языки без правок UI)
 const LANG_META = {
-  en: ['English', 'EN', 'английский'], ru: ['Russian', 'RU', 'русский'], uk: ['Ukrainian', 'UK', 'украинский'],
-  de: ['German', 'DE', 'немецкий'], fr: ['French', 'FR', 'французский'], es: ['Spanish', 'ES', 'испанский'],
-  pt: ['Portuguese', 'PT', 'португальский'], 'pt-BR': ['Portuguese (Brazil)', 'PT', 'португальский бразилия'],
-  it: ['Italian', 'IT', 'итальянский'], pl: ['Polish', 'PL', 'польский'], tr: ['Turkish', 'TR', 'турецкий'],
-  nl: ['Dutch', 'NL', 'нидерландский голландский'], cs: ['Czech', 'CS', 'чешский'], sv: ['Swedish', 'SV', 'шведский'],
-  vi: ['Vietnamese', 'VI', 'вьетнамский'], id: ['Indonesian', 'ID', 'индонезийский'], th: ['Thai', 'TH', 'тайский'],
-  zh: ['Chinese', 'ZH', 'китайский'], 'zh-CN': ['Chinese (Simplified)', 'ZH', 'китайский упрощённый'],
-  'zh-TW': ['Chinese (Traditional)', 'TW', 'китайский традиционный'], ja: ['Japanese', 'JA', 'японский'],
-  ko: ['Korean', 'KO', 'корейский'], ar: ['Arabic', 'AR', 'арабский'], hi: ['Hindi', 'HI', 'хинди'],
+  en: ['English', 'EN', 'английский englisch'], ru: ['Russian', 'RU', 'русский russisch'], uk: ['Ukrainian', 'UK', 'украинский ukrainisch'],
+  de: ['German', 'DE', 'немецкий'], fr: ['French', 'FR', 'французский französisch'], es: ['Spanish', 'ES', 'испанский spanisch'],
+  pt: ['Portuguese', 'PT', 'португальский portugiesisch'], 'pt-BR': ['Portuguese (Brazil)', 'PT', 'португальский бразилия portugiesisch brasilien'],
+  it: ['Italian', 'IT', 'итальянский italienisch'], pl: ['Polish', 'PL', 'польский polnisch'], tr: ['Turkish', 'TR', 'турецкий türkisch'],
+  nl: ['Dutch', 'NL', 'нидерландский голландский niederländisch holländisch'], cs: ['Czech', 'CS', 'чешский tschechisch'], sv: ['Swedish', 'SV', 'шведский schwedisch'],
+  vi: ['Vietnamese', 'VI', 'вьетнамский vietnamesisch'], id: ['Indonesian', 'ID', 'индонезийский indonesisch'], th: ['Thai', 'TH', 'тайский thailändisch'],
+  zh: ['Chinese', 'ZH', 'китайский chinesisch'], 'zh-CN': ['Chinese (Simplified)', 'ZH', 'китайский упрощённый chinesisch vereinfacht'],
+  'zh-TW': ['Chinese (Traditional)', 'TW', 'китайский традиционный chinesisch traditionell'], ja: ['Japanese', 'JA', 'японский japanisch'],
+  ko: ['Korean', 'KO', 'корейский koreanisch'], ar: ['Arabic', 'AR', 'арабский arabisch'], hi: ['Hindi', 'HI', 'хинди'],
 };
 function langInfo(entry) {
   const [id, native, enArg, codeArg] = entry;
@@ -1043,20 +1043,23 @@ function say_all(language) {                           // все постоян�
   menu.fill();
   updatesUi.draw();
 }
+const learn = (language, own) => { if (own) { WORDS[language] = own; } };      // слова этого языка лежат у программы, а не на странице
 async function speak(language) {                       // язык сменил человек: лист рисуем заново
   if (language === menu.language) { return; }
-  if (example(texts.chat)) { texts.chat = WORDS[language].ready[words.ready.findIndex(x => x.what === texts.chat)].what; }
-  await ask('choose', 'language', language);
+  const sample = words.ready.findIndex(x => x.what === texts.chat);
+  learn(language, (await ask('choose', 'language', language)).words);
+  if (sample >= 0) { texts.chat = WORDS[language].ready[sample].what; }
   say_all(language);
   if (meet.page) { meet.draw(); } else if (on('post')) { post.open(); } else if (on('find')) { find.open(); } else if (!on('work')) { const at = on('export') ? 'export' : ''; show({ ...await ask('begin'), at }); }
 }
 
 addEventListener('DOMContentLoaded', async () => {      // остальные файлы страницы уже на месте
   try {
-    const { language, languages, met, version, portable, claude_sends, auto_close_chat, pixabay, chats, chat, site, ...state } = await ask('begin');
+    const { language, words: own, languages, met, version, portable, claude_sends, auto_close_chat, pixabay, chats, chat, site, ...state } = await ask('begin');
     Object.assign(menu, { chats, chat, site, languages });
     Object.assign(updatesUi, { version: version || '', portable: !!portable });
     find.has = pixabay;
+    learn(language, own);
     say_all(language);
     document.documentElement.style.setProperty('--shape', Math.min(2.4, Math.max(1.33, screen.width / screen.height)));
     for (const box of document.querySelectorAll('.claude')) { box.checked = claude_sends; }

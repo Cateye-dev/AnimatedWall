@@ -70,7 +70,7 @@ def program():
         str(BUILD / 'start.py'), '--name', NAME, '--noconfirm', '--clean', '--windowed', '--noupx', '--log-level', 'WARN',
         '--paths', str(ROOT), '--icon', str(package / 'window' / 'icon.ico'), '--version-file', str(BUILD / 'about.txt'),
         '--add-data', f'{package / "*.js"}{os.pathsep}animated_wall',
-        *(x for name in ('window', 'model') for x in ('--add-data', f'{package / name}{os.pathsep}animated_wall/{name}')),
+        *(x for name in ('window', 'model', 'translations') for x in ('--add-data', f'{package / name}{os.pathsep}animated_wall/{name}')),
         '--distpath', str(DIST), '--workpath', str(BUILD), '--specpath', str(BUILD), *(x for name in SKIP for x in ('--exclude-module', name))])
     folder = DIST / NAME
     for name in EXTRA:

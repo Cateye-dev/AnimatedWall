@@ -51,13 +51,13 @@ No API keys. No coding. No GPU required.
 
 ---
 
-## What's new in 1.2.4
+## What's new in 1.2.5
 
-- **Portable version.** Unzip it anywhere, even onto a USB drive, and run it without installing. Your wallpapers and settings stay in the same folder.
-- **Check for updates** in the chat menu, next to the version number. The program asks GitHub only when you press it.
-- **A new language list** with search, ready for more languages.
+- **13 more languages:** Deutsch, Español, Français, Bahasa Indonesia, Polski, Português (Brasil), Tiếng Việt, Türkçe, Čeština, 日本語, 한국어, 简体中文 and 繁體中文, next to English and Russian. The program starts in the language of your Windows; the globe button changes it.
+- **Ask and search in your own language.** “Falling petals”, “slower”, “no rain” and the picture search work in all of them.
+- **The plain installer is back.** After we restyled it in 1.2.3, one antivirus (DeepInstinct) started to flag it, so it looks the usual Windows way again.
 
-**In 1.2.3:** a new installer, dark like the program itself.
+**In 1.2.4:** a portable version that needs no installing, a “Check for updates” button in the chat menu and a language list with search.
 
 **And in 1.2.2:**
 
@@ -197,7 +197,7 @@ python -m venv .venv
 .venv\Scripts\python -m animated_wall
 ```
 
-- **Build & verify installer:** Install PyInstaller (and Inno Setup 6.7 or newer for the `.exe` installer), then run `python tools/build.py --check`.
+- **Build & verify installer:** Install PyInstaller (and Inno Setup 6 for the `.exe` installer), then run `python tools/build.py --check`.
 - **Run tests:** `python -m unittest discover tests` (uses headless Edge/Chrome and hidden desktop; nothing appears on screen).
 - **Architecture & design docs:** [docs/README.md](docs/README.md) (in Russian).
 

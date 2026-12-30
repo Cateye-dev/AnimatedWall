@@ -8,7 +8,7 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import cdp, check, hear, look, prompts, scene, things, wall, wishes
+from . import cdp, check, glossary, hear, look, prompts, scene, things, wall, wishes
 from .chats import chosen, sends
 from .gallery import Silence
 from .job import Trouble, checker
@@ -24,7 +24,9 @@ FIXES = 2                                              # сколько раз �
 GIVE_UP = 'чат не справился и после двух исправлений. Опиши обои попроще или возьми другой чат'
 GIVE_UP_MODEL = 'модель не справилась и после двух исправлений. Опиши обои попроще или возьми модель посильнее'
 NO_NAME = re.compile(r'(?:(?:whatsapp |generated |chatgpt |gemini )*(?:img|image|dsc|dscn|dcim|pxl|photo|picture|screenshot|wallpaper|download|untitled|'
-                     r'background|безымянный|снимок экрана|снимок|скриншот|изображение|картинка|фото|обои|без имени))?[\W\d_a-fx]*', re.I)      # ничего не говорит
+                     r'background|безымянный|снимок экрана|снимок|скриншот|изображение|картинка|фото|обои|без имени|'
+                     r'bild|foto|hintergrund|bildschirmfoto|unbenannt|imagen|imagem|captura de (?:pantalla|tela)|capture d.écran|obraz|zrzut ekranu|obrázek|snímek obrazovky|'
+                     r'resim|ekran görüntüsü|gambar|tangkapan layar|ảnh|ảnh chụp màn hình|画像|スクリーンショット|이미지|사진|스크린샷|图片|圖片|屏幕截图|螢幕擷取畫面))?[\W\d_a-fx]*', re.I)      # ничего не говорит
 
 
 @dataclass
@@ -204,7 +206,7 @@ class Maker:
         try:
             with job.retry(lambda: cdp.Browser(checker())) as browser:
                 job.hold(browser.kill)
-                found = look.see(browser, picture, fire or 'fire' in wishes.named(what, places=True)[0])
+                found = look.see(browser, picture, fire or 'fire' in wishes.named(glossary.wish(what).text, places=True)[0])
                 log.info('на картинке: %s', found['seen'] | found['ms'])
                 with hear.Ear(browser) as ear:
                     plan = wishes.grant(what, found['effects'], found['spares'], scene.MAX_EFFECTS, ear)
@@ -293,7 +295,7 @@ class Maker:
     def animate(self, job, draft, what, way='chat'):
         """«Оживить». own: только сама, без интернета. web: место каждого движения показывает чат на копии с сеткой. chat (эту
         картинку он и нарисовал): сначала сама, а если на ней ничего не нашлось, то чат. Двигает всегда наш движок."""
-        if draft.own or not wishes.JUST.fullmatch(what):       # «оживи её» о картинке ничего не говорит: помним, какую просили нарисовать
+        if draft.own or not wishes.just(what):       # «оживи её» о картинке ничего не говорит: помним, какую просили нарисовать
             draft.what = what
         if way == 'own':
             return self.alive(job, draft, always=True) or draft

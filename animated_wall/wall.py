@@ -12,7 +12,7 @@ BACKGROUND = 'background.jpg'
 ABOUT = 300                                            # знаков в описании обоев от чата, больше не бывает
 BACKGROUND_MAX = (3840, 2160)                          # больше экрана фон не нужен: только греет компьютер
 
-SAMPLES = ('Как начинается правильный ответ:', 'How a correct answer starts:')        # после этой строки в нашей просьбе стоит образец
+SAMPLES = ('Как начинается правильный ответ:', 'How a correct answer starts:', 'So beginnt eine richtige Antwort:')        # после этой строки в нашей просьбе стоит образец
 START = r'(?:<!doctype\s+html[^>]*>|<html\b|<head\b|<meta\b|<title\b|<style\b|<body\b)'
 SETTINGS = re.compile(r'<script\b(?=[^>]*\bid\s*=\s*["\']?aw-settings\b)[^>]*>(.*?)</script\s*>', re.I | re.S)
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')

@@ -7,13 +7,15 @@ import json
 import re
 import time
 
-from . import lang, wengine
+from . import glossary, lang, wengine
 from .lang import tr
 from .tip import Tip
 
 LONGEST = {'title': 128, 'story': 8000}                # больше Steam не берёт
 SIDE, WEIGHT = 1024, 1_000_000                         # обложка квадратная, до 1024 точек и до 1 МБ
 LEAD, AWAY = 600, 20                                   # столько секунд висят подсказки и столько ждём следующее окно
+SPEAKS = {'ru': 'ru-ru', 'de': 'de-de', 'es': 'es-es', 'pt-BR': 'pt-br', 'fr': 'fr-fr', 'pl': 'pl-pl', 'cs': 'cs-cz', 'tr': 'tr-tr', 'id': 'id-id', 'vi': 'vi-vn',
+          'ja': 'ja-jp', 'ko': 'ko-kr', 'zh-CN': 'zh-chs', 'zh-TW': 'zh-cht'}      # наш язык: как его словарь называет Wallpaper Engine
 LABELS = {                                             # подпись: (ключ в словаре Wallpaper Engine, как она звучит по-английски)
     'editor': ('ui_browse_details_btn_open_in_editor', 'Open in Editor'),
     'menu': ('ui_editor_filemenu_provider', 'Workshop'),
@@ -50,6 +52,7 @@ ABOUT = {genre: re.compile(rf'\b(?:{words})\b', re.I) for genre, words in {
 
 
 def guess(text):
+    text = f'{glossary.english(text)}. {text}'
     return next((genre for genre, words in ABOUT.items() if words.search(text)), 'Unspecified')
 
 
@@ -89,7 +92,7 @@ def labels(engine):
 
 def genres(engine):
     """[(жанр, как он называется на языке нашей программы)] по алфавиту, «неопределённый» последним."""
-    own = speech(engine, {'ru': 'ru-ru'}.get(lang.now, 'en-us'))
+    own = speech(engine, SPEAKS.get(lang.now, 'en-us'))
     named = [(g, str(own.get('ui_workshop_tags_' + re.sub(r'\W', '_', g.lower())) or g)) for g in wengine.GENRES]
     return sorted(named, key=lambda x: (x[0] == 'Unspecified', x[1].lower()))
 

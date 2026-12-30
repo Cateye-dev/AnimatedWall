@@ -1,13 +1,24 @@
-"""Просьбы в чат: подставляем в готовый текст слова человека и номер. Сами тексты в prompts_ru.py и prompts_en.py."""
-import json
+"""Просьбы в чат: подставляем в готовый текст слова человека и номер. Сами тексты в prompts_ru.py, prompts_en.py и prompts_de.py.
 
-from . import lang, prompts_en, prompts_ru
+На остальных языках просьба английская: чат понимает её точнее всего, а подписи к ползункам пишет на языке человека.
+"""
+import json
+from functools import lru_cache
+from types import SimpleNamespace
+
+from . import lang, prompts_de, prompts_en, prompts_ru
 from .wall import mark
 
 
 def words():
     """Тексты на языке программы."""
-    return prompts_en if lang.now == 'en' else prompts_ru
+    return {'ru': prompts_ru, 'en': prompts_en, 'de': prompts_de}.get(lang.now) or english(lang.ENGLISH[lang.now])
+
+
+@lru_cache(maxsize=1)
+def english(language):
+    """Английские просьбы, в которых сказано, на каком языке подписать обои."""
+    return SimpleNamespace(**{name: text.replace('the language of the description', language) for name, text in vars(prompts_en).items() if name.isupper()})
 
 
 def rules(number):

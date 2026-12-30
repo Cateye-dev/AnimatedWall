@@ -9,7 +9,7 @@
 import re
 from dataclasses import dataclass, field
 
-from . import things
+from . import glossary, things
 
 KINDS = {name: re.compile(words, re.I) for name, words in {
     'rain': r'\bдожд|\bлив(?:ень|н)|\bморос|\brain|\bdrizzl',
@@ -73,6 +73,11 @@ JUST = re.compile(r'(?=.*(?:\bожив|\bжив|\bанимир|\bдвига|\bд
 COLORED = re.compile(r'^\W*(?:[\w-]+\W+)?[\w-]+\W*$')      # «красные и жёлтые листья»: до «и» только прилагательное
 SURE = 0.4                                             # с такой уверенностью модель почти не ошибается
 MEANS = {'waves': ('water',), 'light': ('light', 'rays', 'twinkle'), 'clouds': ('clouds', 'stars')}      # как её вещи называются у движка
+
+
+def just(text):
+    """Просто оживить картинку: что на ней двигать, человек не сказал."""
+    return bool(JUST.fullmatch(glossary.wish(text).text))
 
 
 def split(text):
@@ -188,7 +193,7 @@ def understand(text, ear, able, types, plain=False):
 def grant(text, effects, spares, room=12, ear=None):
     """Что из просьбы исполнить самим, пока картинку оживляем. effects: что на ней нашлось, spares: чего на ней нет, но программа
     добавит. Названное человеком место включаем, даже если модель в нём не уверена: ему виднее. От чего он отказался, выключаем."""
-    plan, want, refuse, there = Plan([], []), set(), set(), [*effects, *spares]
+    plan, want, refuse, there, said = Plan([], []), set(), set(), [*effects, *spares], glossary.wish(text)
     types = {word for e in there if not e.get('still') for word in calls(e)}
 
     def asked(e):
@@ -197,17 +202,17 @@ def grant(text, effects, spares, room=12, ear=None):
 
     def able(kind):
         return bool(types & set(MEANS.get(kind, (kind,)))) or possible(kind, '', there)
-    for part in split(text):
+    for part in split(said.text):
         if JUST.fullmatch(part):
             continue
         if simple(part) and not any(named(part, places=True)) and not others(part, set()):
-            plan.later.append(part)
+            plan.later.append(said.own(part))
             continue
-        yes, no, close, more = understand(part, ear, able, types)
+        yes, no, close, more = understand(part, said.ear(ear), able, types)
         recolor = RECOLOR.search(part) and things.color(part) and yes & types - things.NAMES.keys()      # чужую краску меняет чат
         plan.more = plan.more or more or bool(recolor)
         if close:
-            plan.doubt.append((part, close))
+            plan.doubt.append((said.own(part), close))
         for kind in yes - types:
             kind = instead(kind, part)
             if possible(kind, part, there):
@@ -259,7 +264,7 @@ def change(text, saved, ear=None):
     """Что в этих обоях поменять по просьбе без чата: Plan, у которого в steps [('put', настройка, значение), ('grow', название),
     ('plant', вещь, слова) или ('tune', номер, {поля})]. saved: library.Saved с живой картинкой."""
     v, plan = saved.version(), Plan([], [])
-    steps = plan.steps
+    steps, whole = plan.steps, glossary.wish(text)
     now = {s.name: v.value(s) for s in v.settings}
     limits = {s.name: s for s in v.settings}
     kinds, effects = {}, saved.effects()
@@ -281,9 +286,9 @@ def change(text, saved, ear=None):
         way = -1 if LESS.search(text) else 1 if MORE.search(text) else 0
         plain = simple(text)
         known = named(text)
-        want, refuse, close, more = understand(text, ear, able, {*kinds, *spares}, plain)
+        want, refuse, close, more = understand(text, whole.ear(ear), able, {*kinds, *spares}, plain)
         if close:
-            plan.doubt.append((text, close))
+            plan.doubt.append((whole.own(text), close))
         if not want and not refuse and (close or more):
             return bool(close)
         said, new = things.said(text, 'petal'), not (want | refuse).isdisjoint(things.NAMES)
@@ -315,7 +320,7 @@ def change(text, saved, ear=None):
                 done = True
             elif not pace:
                 if way >= 0 and instead(kind, text) in PLACED:
-                    plan.nowhere.append(text)
+                    plan.nowhere.append(whole.own(text))
                 return False
         if not want and not refuse and MUSIC.search(text) and 'music' in now:
             put('music', not NOT.search(text[:MUSIC.search(text).start()]))
@@ -325,7 +330,7 @@ def change(text, saved, ear=None):
             put('juice', now['juice'] + (-0.2 if down else 0.2))
             done = True
         return done
-    for piece in split(text):
+    for piece in split(whole.text):
         if not part(piece):
             plan.more = True
     return plan
