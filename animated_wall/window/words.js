@@ -234,6 +234,15 @@ const WORDS = {
 
     claudeSends: 'Отправлять в Claude самой',
     claudeRisk: 'Правила Claude этого не разрешают: аккаунт могут закрыть.',
+    version: 'Версия {v}',
+    updCheck: 'Проверить обновления',
+    updChecking: 'Проверяю обновления…',
+    updLatest: 'У тебя последняя версия',
+    updLatestSub: 'Проверено на GitHub Releases',
+    updNew: 'Вышла версия {v}',
+    updNewSub: 'Открыть страницу выпуска на GitHub',
+    updError: 'Не удалось проверить',
+    updErrorSub: 'Нет связи с GitHub. Нажми ещё раз',
 
     // Каждый шаг: как он называется, пока до него не дошло, пока идёт и когда сделан
     steps: {
@@ -512,6 +521,15 @@ const WORDS = {
 
     claudeSends: 'Send to Claude for me',
     claudeRisk: 'Claude does not allow this in its rules: your account may be closed.',
+    version: 'Version {v}',
+    updCheck: 'Check for updates',
+    updChecking: 'Checking for updates…',
+    updLatest: 'You are up to date',
+    updLatestSub: 'Checked on GitHub Releases',
+    updNew: 'Version {v} is out',
+    updNewSub: 'Open the release page on GitHub',
+    updError: 'Could not check',
+    updErrorSub: 'Cannot reach GitHub. Click to try again',
 
     steps: {
       open: ['Open the file', 'Opening the file', 'Opened the file'],

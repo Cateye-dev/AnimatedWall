@@ -15,6 +15,10 @@ EN = {
         'Open the Microsoft page where you can download it?',
     'Animated Wall не смогла открыть своё окно. Перезагрузи компьютер и попробуй ещё раз.\n\n':
         'Animated Wall could not open its window. Restart the computer and try again.\n\n',
+    'Портативная версия не может сохранять файлы в папке:\n{}\n\n'
+    'Перенеси папку Animated Wall туда, где разрешена запись (например, на рабочий стол или флешку), и запусти снова.':
+        'The portable version cannot save files in this folder:\n{}\n\n'
+        'Move the Animated Wall folder to a writable place (for example, your Desktop or a USB drive) and open it again.',
 
     # чат
     'Окно чата закрыто': 'The chat window is closed',

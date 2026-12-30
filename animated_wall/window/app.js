@@ -889,6 +889,50 @@ for (const box of document.querySelectorAll('.claude')) {
 for (const box of document.querySelectorAll('.autoclose')) {
   box.onchange = () => ask('choose', 'auto_close_chat', box.checked);
 }
+
+// Ручная проверка обновлений и текущая версия внизу меню чата
+const updatesUi = {
+  version: '', portable: false, state: { status: 'idle', latest: '', url: '' },
+
+  draw() {
+    const btn = $('check-updates');
+    if (!btn) { return; }
+    const { status, latest } = this.state;
+    const map = {
+      idle: [words.updCheck, '', '', 'reset', ''],
+      checking: [words.updChecking, '', '', 'reset', 'is-checking'],
+      latest: [words.updLatest, words.updLatestSub, '', 'check', 'is-latest'],
+      available: [words.updNew.replace('{v}', latest), words.updNewSub, '↗', 'download', 'is-new'],
+      error: [words.updError, words.updErrorSub, '', 'warn', 'is-error'],
+    };
+    const [title, sub, arrow, ic, cls] = map[status] || map.idle;
+    btn.className = cls ? `upd-btn ${cls}` : 'upd-btn';
+    btn.disabled = status === 'checking';
+    btn.querySelector('use').setAttribute('href', `#i-${ic}`);
+    btn.querySelector('.upd-title').textContent = title;
+    btn.querySelector('.upd-sub').textContent = sub;
+    btn.querySelector('.upd-arrow').textContent = arrow;
+    $('app-version').textContent = this.version ? words.version.replace('{v}', this.version) : '';
+    $('portable-badge').hidden = !this.portable;
+  },
+  apply(result) {
+    this.state = { status: result && result.status || 'error', latest: result && result.latest || '', url: result && result.url || '' };
+    this.draw();
+  },
+  click() {
+    if (this.state.status === 'checking') { return; }
+    if (this.state.status === 'available' && this.state.url) {
+      menu.open(false);
+      ask('open_updates', this.state.url);
+      return;
+    }
+    this.state = { status: 'checking', latest: '', url: '' };
+    this.draw();
+    ask('check_updates').catch(() => this.apply({ status: 'error' }));
+  },
+};
+$('check-updates').onclick = () => updatesUi.click();
+$('open-github').onclick = () => { menu.open(false); ask('open_updates'); };
 addEventListener('pointerdown', e => { if (!e.target.closest('.menu')) { menu.open(false); } });
 addEventListener('blur', () => menu.open(false));
 addEventListener('keydown', e => { if (e.key === 'Escape') { menu.open(false); wide(false); } });
@@ -917,6 +961,7 @@ news.work = work;
 news.picture = cover => { now = { ...now, wall: null, seen: find.taken && now.seen || cover }; start('own'); };      // картинка легла на место: её видно за шагами. Готовую и так видно, большая ещё не открылась
 
 news.chat = state => meet.hear(state);
+news.updates = state => updatesUi.apply(state);
 
 function say_all(language) {                           // все постоянные надписи на этом языке
   words = WORDS[language];
@@ -933,6 +978,7 @@ function say_all(language) {                           // все постоян�
   fillQuickWishes();
   preview.pause(preview.paused);
   menu.fill();
+  updatesUi.draw();
 }
 async function speak(language) {                       // язык сменил человек: лист рисуем заново
   if (language === menu.language) { return; }
@@ -944,8 +990,9 @@ async function speak(language) {                       // язык сменил 
 
 addEventListener('DOMContentLoaded', async () => {      // остальные файлы страницы уже на месте
   try {
-    const { language, languages, met, claude_sends, auto_close_chat, pixabay, chats, chat, site, ...state } = await ask('begin');
+    const { language, languages, met, version, portable, claude_sends, auto_close_chat, pixabay, chats, chat, site, ...state } = await ask('begin');
     Object.assign(menu, { chats, chat, site, languages });
+    Object.assign(updatesUi, { version: version || '', portable: !!portable });
     find.has = pixabay;
     say_all(language);
     document.documentElement.style.setProperty('--shape', Math.min(2.4, Math.max(1.33, screen.width / screen.height)));

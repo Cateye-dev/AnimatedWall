@@ -312,6 +312,12 @@ class OriginAndServerSecurity(unittest.TestCase):
                 prog.saved.source = {'page': 'https://commons.wikimedia.org/wiki/File:Lake.jpg'}
                 prog.origin()
                 opened.assert_called_once_with('https://commons.wikimedia.org/wiki/File:Lake.jpg')
+                opened.reset_mock()
+                for bad in ('https://evil.example/releases/tag/v2.0.0', 'https://github.com/other/repo/releases', 'javascript:alert(1)', 'file:///C:/calc.exe'):
+                    prog.open_updates(bad)
+                opened.assert_not_called()
+                prog.open_updates('https://github.com/Cateye-dev/AnimatedWall/releases/tag/v1.3.0')
+                opened.assert_called_once_with('https://github.com/Cateye-dev/AnimatedWall/releases/tag/v1.3.0')
             prog.finish()
 
     def test_server_caps_output_by_chars_and_line_bytes(self):

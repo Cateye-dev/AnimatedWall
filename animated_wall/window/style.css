@@ -95,8 +95,35 @@ nav svg { width: 10px; height: 10px; stroke-width: 1; stroke-linecap: butt; over
 .menu > div [aria-checked=true] svg { visibility: visible; }
 #alone { position: relative; margin-top: 11px; }
 #alone::before { content: ""; position: absolute; top: -6px; left: 0; right: 0; border-top: 1px solid var(--thin); }
-#tongue > div { max-height: calc(100vh - 60px); overflow: hidden auto; }
+#tongue > div, #chats { max-height: calc(100vh - 60px); overflow: hidden auto; }
 #tongue svg, #tongue span { flex: none; }
+.upd-wrap { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--thin); }
+#chats #check-updates {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1px 9px;
+  width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 8px; text-align: left;
+}
+#chats #check-updates:disabled { opacity: .72; }
+#chats #check-updates svg { width: 16px; height: 16px; color: var(--soft); visibility: visible; }
+#chats #check-updates .upd-title { font-size: 13.5px; color: var(--text); }
+#chats #check-updates .upd-sub { grid-column: 2 / 4; font-size: 12px; color: var(--soft); line-height: 1.3; }
+#chats #check-updates .upd-sub:empty { display: none; }
+#chats #check-updates .upd-arrow { font-size: 13px; color: var(--accent); opacity: .9; }
+#chats #check-updates.is-checking svg { color: var(--accent); animation: upd-spin 1s linear infinite; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }
+#chats #check-updates.is-latest svg, #chats #check-updates.is-latest .upd-title { color: #8ec99a; }
+#chats #check-updates.is-new { background: var(--tint); box-shadow: inset 0 0 0 1px rgb(227 200 156 / 34%); }
+#chats #check-updates.is-new:hover { background: rgb(227 200 156 / 24%); }
+#chats #check-updates.is-new svg, #chats #check-updates.is-new .upd-title { color: var(--accent); }
+#chats #check-updates.is-new .upd-title { font-weight: 600; }
+#chats #check-updates.is-error svg, #chats #check-updates.is-error .upd-title { color: var(--bad); }
+.ver-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 10px 4px; color: var(--faint); font-size: 12px; }
+.ver-left { display: inline-flex; align-items: center; gap: 6px; }
+.ver-badge { padding: 1px 6px; border: 1px solid var(--thin); border-radius: 5px; background: var(--veil); color: var(--soft); font-size: 11px; line-height: 1.35; }
+#chats #open-github {
+  display: inline-flex; width: auto; min-height: 0; padding: 0; border-radius: 4px; background: none;
+  color: var(--faint); font-size: 12px; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px;
+}
+#chats #open-github:hover, #chats #open-github:focus-visible { background: none; color: var(--soft); text-decoration-color: var(--line); }
 
 /* --- сетка --- */
 
@@ -664,4 +691,4 @@ span.shot { padding-bottom: 49px; }
   #steps { gap: 10px; font-size: 14px; }
   #steps .now { font-size: 15px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .art.done i { animation-play-state: paused !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .art.done i, #chats #check-updates.is-checking svg { animation: none !important; } }

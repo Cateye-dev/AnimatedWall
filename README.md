@@ -142,7 +142,7 @@ Animated Wall is built to plug cleanly into the wallpaper player you already use
 
 ## Install
 
-1. Download **`AnimatedWall-…-setup.exe`** from [**Releases**](https://github.com/Cateye-dev/AnimatedWall/releases/latest). No administrator rights needed.
+1. Download **`AnimatedWall-…-setup.exe`** (user-level installer, no administrator rights needed) or **`AnimatedWall-…-portable.zip`** (portable build — unzip anywhere or onto a USB drive and run `Animated Wall.exe`) from [**Releases**](https://github.com/Cateye-dev/AnimatedWall/releases/latest). While the `portable` marker file sits next to the `.exe`, all wallpapers, settings, and logs stay inside the local `data/` folder.
 2. Windows may show SmartScreen (*“Windows protected your PC”*) because this free open-source build does not have a paid code-signing certificate yet. Click **More info → Run anyway** (each release links its VirusTotal scan).
 3. Install [**Lively Wallpaper**](https://apps.microsoft.com/detail/9NTM2QC6QWS7) (free) or [**Wallpaper Engine**](https://store.steampowered.com/app/431960/Wallpaper_Engine/) if you do not have either yet.
 
@@ -154,8 +154,8 @@ Animated Wall is built to plug cleanly into the wallpaper player you already use
 
 - **Sandboxed AI code:** Any HTML/JS code written by a chat is treated as untrusted. It is scanned statically, tested in an offline headless browser, and locked inside a strict CSP + runtime sandbox (`lock.js` + `iframe sandbox`) with zero network, file, or host access. The exact same lock ships inside wallpapers exported to Lively and Wallpaper Engine.
 - **Local by default:** Your own pictures and plain-word wishes are analyzed locally on your PC. A chat sees your picture only when you explicitly ask the chat.
-- **Network transparency:** The app connects to the internet **only** when you open *Find a picture* (sending only your search query to public image APIs).
-- **Zero telemetry:** Nothing is sent to the author — no analytics, no prompts, no images. Error details stay in `%LocalAppData%\Animated Wall\log.txt`.
+- **Network transparency:** The app connects to the internet **only** when you open *Find a picture* (sending only your search query to public image APIs) or when you manually click **Check for updates** in the menu (a single `HEAD` request to GitHub Releases, never in the background).
+- **Zero telemetry:** Nothing is sent to the author — no analytics, no prompts, no images, not even your current version number in headers. Error details stay in `%LocalAppData%\Animated Wall\log.txt` (or `data\log.txt` in portable mode).
 - **Respectful clipboard & Downloads:** Watched only while waiting for a chat answer, taking only tagged responses and newly downloaded images from that chat.
 
 ### Your chat account

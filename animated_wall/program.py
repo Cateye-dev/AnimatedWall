@@ -14,7 +14,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import desktop, export, hear, lang, scene, server, single, wengine, wishes, workshop
+from . import __version__, desktop, export, hear, lang, scene, server, single, updates, wengine, wishes, workshop
 from .chats import CHATS, LOCAL, OTHER, address, other, sends
 from .gallery import Gallery, Silence, proper
 from .job import Job, Stopped, Trouble
@@ -46,9 +46,12 @@ def at_once(fn):
 
 
 class Program:
-    def __init__(self, library=None, first=None):
+    def __init__(self, library=None, first=None, portable=False):
         """first: имя обоев из библиотеки, готовые обои HTML или картинка, которые открыть сразу."""
         self.library = library or Library()
+        self.portable = bool(portable)
+        self._upd_lock = threading.Lock()
+        self._upd_busy = False
         raw_first = first if first and first.lower().endswith(HTML + IMAGES) else None
         safe_first = single.local_file(raw_first, allow_relative=True) if raw_first else None
         self.first = str(safe_first) if safe_first else None
@@ -173,6 +176,7 @@ class Program:
         """Страница загрузилась: что ей показать. met: человек здесь уже был, знакомиться не надо."""
         choices, self.led = self.library.choices, None
         return {'language': lang.now, 'languages': list(LANGUAGES.items()), 'met': choices['met'] or bool(self.first or self.saved),
+                'version': __version__, 'portable': self.portable,
                 'claude_sends': choices['claude_sends'], 'auto_close_chat': choices['auto_close_chat'], 'pixabay': bool(choices['pixabay']), **self.chats(), **self.sheet()}
 
     def _saved_talk(self, saved):
@@ -724,6 +728,39 @@ class Program:
         if not safe or not str(safe).lower().endswith(HTML + IMAGES):
             return
         self.jobs.put((0, self._open_given, [safe]))
+
+    # --- обновления ---
+
+    @at_once
+    def check_updates(self):
+        """Проверить последнюю версию на GitHub Releases вручную (в отдельном потоке, чтобы не тормозить окно)."""
+        if self.closed:
+            return False
+        with self._upd_lock:
+            if self._upd_busy:
+                return False
+            self._upd_busy = True
+
+        def run():
+            try:
+                result = updates.check(__version__)
+            except Exception:
+                log.exception('проверка обновлений сорвалась')
+                result = {'status': 'error', 'current': __version__, 'url': updates.RELEASES_URL}
+            finally:
+                with self._upd_lock:
+                    self._upd_busy = False
+            if not self.closed:
+                self.tell('updates', result)
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+    @for_page
+    def open_updates(self, url=''):
+        """Открыть страницу релизов AnimatedWall в браузере (строго проверенный адрес GitHub)."""
+        target = updates.RELEASES_URL if not url else updates.safe_release_url(url)
+        if target:
+            webbrowser.open(target)
 
     # --- окно ---
 

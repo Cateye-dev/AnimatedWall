@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import shutil
+import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -29,7 +30,30 @@ from .walls import Wall
 
 log = logging.getLogger(__name__)
 HOME = Path(os.environ.get('LOCALAPPDATA', '.')) / 'Animated Wall'
+PORTABLE_MARKER = 'portable'
+PORTABLE_DATA = 'data'
 NAME = re.compile(r'[\w-]+', re.ASCII)                 # имя папки обоев: такие даёт files.folder_name
+
+
+def app_dir():
+    """Папка с запущенным exe (для собранной программы) или None при запуске из исходников."""
+    return Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else None
+
+
+def portable_home(base=None):
+    """Папка данных рядом с программой, если рядом лежит файл-маркер portable (или portable.txt). None: обычный режим."""
+    folder = Path(base) if base is not None else app_dir()
+    if not folder:
+        return None
+    if any((folder / marker).is_file() for marker in (PORTABLE_MARKER, f'{PORTABLE_MARKER}.txt')):
+        return folder / PORTABLE_DATA
+    return None
+
+
+def default_home():
+    """Папка данных по умолчанию и признак портативного режима: (Path, bool)."""
+    port = portable_home()
+    return (port, True) if port else (HOME, False)
 BROKEN = (ValueError, KeyError, TypeError, AttributeError)                     # запись об обоях есть, но в ней не то
 COVER = (960, 540)
 CHOICES = {
@@ -403,6 +427,7 @@ class Library:
         self.home, self.alone = Path(home), alone
         self.walls = self.home / 'walls'
         self.choices, self.writing = dict(CHOICES), threading.Lock()
+        self._foreign_pixabay = ''                     # DPAPI-ключ с другого ПК (портативная папка на флешке): не затираем случайно
         migrate_key = False
         try:
             saved = json.loads((self.home / 'settings.json').read_text(encoding='utf-8'))
@@ -410,7 +435,10 @@ class Library:
             raw_key = self.choices['pixabay']
             if raw_key:
                 migrate_key = not raw_key.startswith(desktop.DPAPI_PREFIX)
-                self.choices['pixabay'] = desktop.unprotect_secret(raw_key)
+                decoded = desktop.unprotect_secret(raw_key)
+                if not decoded and raw_key.startswith(desktop.DPAPI_PREFIX):
+                    self._foreign_pixabay = raw_key
+                self.choices['pixabay'] = decoded
         except (OSError, ValueError, AttributeError):
             pass                                       # первого запуска ещё не было или файл испорчен: берём обычное
         if migrate_key and self.choices['pixabay'] and self.alone:
@@ -421,11 +449,15 @@ class Library:
 
     def choose(self, **changed):
         with self.writing:                             # место окна записывает поток окна, всё остальное поток просьб
+            if 'pixabay' in changed:
+                self._foreign_pixabay = ''             # человек сам задал или явно убрал ключ
             self.choices.update(changed)
             self.home.mkdir(parents=True, exist_ok=True)
             disk = dict(self.choices)
             if disk['pixabay']:
                 disk['pixabay'] = desktop.protect_secret(disk['pixabay'])
+            elif self._foreign_pixabay:
+                disk['pixabay'] = self._foreign_pixabay
             write_json(self.home / 'settings.json', disk)
 
     def new(self, *what, **about):
