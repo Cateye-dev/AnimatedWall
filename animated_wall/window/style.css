@@ -670,6 +670,12 @@ span.shot { padding-bottom: 49px; }
   .card b { font-size: 14px; }
   .card span { font-size: 13px; }
 }
+/* Самое узкое окно: «Из картинки» здесь две, и отличаются они вторым словом, поэтому оно идёт под первым, а не прячется */
+@media (max-width: 800px) {
+  .tabs button { height: 44px; padding: 0 8px; line-height: 18px; }
+  .tabs b, .tabs span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  #ready::after { display: none; }
+}
 /* Высокое окно, обычно рядом с чатом: просмотр во всю ширину, настройки под ним в несколько столбцов, поле просьбы в строку */
 @media (max-aspect-ratio: 27/20) and (min-width: 800px) {
   body { --beside: var(--edge-gap); }
