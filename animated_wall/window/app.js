@@ -803,6 +803,27 @@ $('full').onclick = () => wide(true);
 $('shield').onclick = () => wide(false);
 for (const name of ['minimize', 'maximize', 'close']) { $(name).onclick = () => ask(name); }
 
+// Подписи и коды для поиска в списке языков (поддерживают и будущие языки без правок UI)
+const LANG_META = {
+  en: ['English', 'EN', 'английский'], ru: ['Russian', 'RU', 'русский'], uk: ['Ukrainian', 'UK', 'украинский'],
+  de: ['German', 'DE', 'немецкий'], fr: ['French', 'FR', 'французский'], es: ['Spanish', 'ES', 'испанский'],
+  pt: ['Portuguese', 'PT', 'португальский'], 'pt-BR': ['Portuguese (Brazil)', 'PT', 'португальский бразилия'],
+  it: ['Italian', 'IT', 'итальянский'], pl: ['Polish', 'PL', 'польский'], tr: ['Turkish', 'TR', 'турецкий'],
+  nl: ['Dutch', 'NL', 'нидерландский голландский'], cs: ['Czech', 'CS', 'чешский'], sv: ['Swedish', 'SV', 'шведский'],
+  vi: ['Vietnamese', 'VI', 'вьетнамский'], id: ['Indonesian', 'ID', 'индонезийский'], th: ['Thai', 'TH', 'тайский'],
+  zh: ['Chinese', 'ZH', 'китайский'], 'zh-CN': ['Chinese (Simplified)', 'ZH', 'китайский упрощённый'],
+  'zh-TW': ['Chinese (Traditional)', 'TW', 'китайский традиционный'], ja: ['Japanese', 'JA', 'японский'],
+  ko: ['Korean', 'KO', 'корейский'], ar: ['Arabic', 'AR', 'арабский'], hi: ['Hindi', 'HI', 'хинди'],
+};
+function langInfo(entry) {
+  const [id, native, enArg, codeArg] = entry;
+  const known = LANG_META[id] || LANG_META[id.split('-')[0]] || [];
+  const en = enArg || known[0] || '';
+  const code = codeArg || known[1] || id.split('-')[0].toUpperCase().slice(0, 3);
+  const extra = known[2] || '';
+  return { id, native, en, code, hay: `${id} ${native} ${en} ${code} ${extra}`.toLowerCase() };
+}
+
 // Списки в шапке: язык и чат
 const menu = {
   chats: [], chat: '', site: '', languages: [], language: '',
@@ -813,6 +834,11 @@ const menu = {
       const now = on && box === which;
       box.lastElementChild.hidden = !now;
       box.firstElementChild.setAttribute('aria-expanded', now);
+    }
+    if (on && which === $('tongue')) {
+      $('lang-filter').value = '';
+      this.drawLanguages();
+      $('lang-filter').focus();
     }
   },
   name() { return this.chats.find(c => c.id === this.chat).name; },
@@ -826,12 +852,32 @@ const menu = {
     button.onclick = press;
     return button;
   },
+  langItem(info) {
+    // Английская подпись и код выводятся через CSS ::after, поэтому textContent кнопки остаётся чистым родным именем
+    const main = make('span', { className: 'l-main' }, make('span', { className: 'l-native', textContent: info.native }));
+    if (info.en && info.en !== info.native) { main.dataset.sub = info.en; }
+    const code = make('span', { className: 'l-code' });
+    code.dataset.code = info.code;
+    const button = make('button', { type: 'button', role: 'menuitemradio' }, icon('check'), main, code);
+    button.setAttribute('aria-checked', info.id === this.language);
+    button.dataset.lang = info.id;
+    button.onclick = () => { this.open(false); speak(info.id); };
+    return button;
+  },
+  drawLanguages() {
+    const q = $('lang-filter').value.trim().toLowerCase();
+    $('lang-wipe').hidden = !q;
+    const items = this.languages.map(langInfo).filter(info => !q || info.hay.includes(q));
+    $('lang-list').replaceChildren(...items.map(info => this.langItem(info)));
+    $('lang-empty').hidden = items.length > 0;
+  },
   take({ chats, chat, site }) {                        // чаты и какой из них выбран
     Object.assign(this, { chats, chat, site });
     this.fill();
   },
   fill() {
-    const own = this.chats.find(c => c.id === 'other'), tongue = this.languages.find(l => l[0] === this.language)[1];
+    const own = this.chats.find(c => c.id === 'other');
+    const currentLang = langInfo(this.languages.find(l => l[0] === this.language) || this.languages[0] || [this.language, this.language]);
     $('chat').querySelector('span').textContent = this.local ? words.offline : words.chat + this.name();
     for (const by of document.querySelectorAll('.by')) { by.textContent = words.by.replace('{name}', this.name()); }
     const alone = this.item(words.offline, this.local, () => this.leave(), words.offlineMore);
@@ -841,9 +887,13 @@ const menu = {
       this.open(false);
       ask('choose', 'chat', c.id).then(chats => { this.take(chats); this.back(); });
     })), this.address(own), alone);
-    $('tongue').lastElementChild.replaceChildren(...this.languages.map(([id, name]) => this.item(name, id === this.language, () => { this.open(false); speak(id); })));
-    $('tongue').querySelector('span').textContent = tongue;
+    $('tongue').querySelector('.lang-full').textContent = currentLang.native;
+    $('tongue').querySelector('.lang-code').textContent = currentLang.code;
     $('tongue').firstElementChild.title = words.language;
+    $('lang-filter').placeholder = $('lang-filter').ariaLabel = words.langSearch;
+    $('lang-wipe').title = $('lang-wipe').ariaLabel = words.fWipe;
+    $('lang-empty').textContent = words.langEmpty;
+    this.drawLanguages();
     $('wish').placeholder = this.local ? words.wishPlain : words.wish;
     const chip = $('mode-chip');
     chip.hidden = !now.wall || !now.wall.own;
@@ -879,6 +929,19 @@ const menu = {
 for (const box of document.querySelectorAll('.menu')) {
   box.firstElementChild.onclick = () => { const on = box.lastElementChild.hidden; menu.fill(); menu.open(on, box); };
 }
+$('lang-filter').oninput = () => menu.drawLanguages();
+$('lang-filter').onkeydown = e => {
+  const first = $('lang-list').querySelector('[role=menuitemradio]');
+  if (e.key === 'Enter' && first) { e.preventDefault(); first.click(); } else if (e.key === 'ArrowDown' && first) { e.preventDefault(); first.focus(); }
+};
+$('lang-wipe').onclick = () => { $('lang-filter').value = ''; menu.drawLanguages(); $('lang-filter').focus(); };
+$('lang-list').onkeydown = e => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') { return; }
+  const items = [...$('lang-list').querySelectorAll('[role=menuitemradio]')], i = items.indexOf(document.activeElement);
+  if (i < 0) { return; }
+  e.preventDefault();
+  if (e.key === 'ArrowDown' && i + 1 < items.length) { items[i + 1].focus(); } else if (e.key === 'ArrowUp') { (i > 0 ? items[i - 1] : $('lang-filter')).focus(); }
+};
 for (const box of document.querySelectorAll('.claude')) {
   box.onchange = () => ask('choose', 'claude_sends', box.checked).then(chats => {
     for (const other of document.querySelectorAll('.claude')) { other.checked = box.checked; }
@@ -889,6 +952,50 @@ for (const box of document.querySelectorAll('.claude')) {
 for (const box of document.querySelectorAll('.autoclose')) {
   box.onchange = () => ask('choose', 'auto_close_chat', box.checked);
 }
+
+// Ручная проверка обновлений и текущая версия внизу меню чата
+const updatesUi = {
+  version: '', portable: false, state: { status: 'idle', latest: '', url: '' },
+
+  draw() {
+    const btn = $('check-updates');
+    if (!btn) { return; }
+    const { status, latest } = this.state;
+    const map = {
+      idle: [words.updCheck, '', '', 'reset', ''],
+      checking: [words.updChecking, '', '', 'reset', 'is-checking'],
+      latest: [words.updLatest, words.updLatestSub, '', 'check', 'is-latest'],
+      available: [words.updNew.replace('{v}', latest), words.updNewSub, '↗', 'download', 'is-new'],
+      error: [words.updError, words.updErrorSub, '', 'warn', 'is-error'],
+    };
+    const [title, sub, arrow, ic, cls] = map[status] || map.idle;
+    btn.className = cls ? `upd-btn ${cls}` : 'upd-btn';
+    btn.disabled = status === 'checking';
+    btn.querySelector('use').setAttribute('href', `#i-${ic}`);
+    btn.querySelector('.upd-title').textContent = title;
+    btn.querySelector('.upd-sub').textContent = sub;
+    btn.querySelector('.upd-arrow').textContent = arrow;
+    $('app-version').textContent = this.version ? words.version.replace('{v}', this.version) : '';
+    $('portable-badge').hidden = !this.portable;
+  },
+  apply(result) {
+    this.state = { status: result && result.status || 'error', latest: result && result.latest || '', url: result && result.url || '' };
+    this.draw();
+  },
+  click() {
+    if (this.state.status === 'checking') { return; }
+    if (this.state.status === 'available' && this.state.url) {
+      menu.open(false);
+      ask('open_updates', this.state.url);
+      return;
+    }
+    this.state = { status: 'checking', latest: '', url: '' };
+    this.draw();
+    ask('check_updates').catch(() => this.apply({ status: 'error' }));
+  },
+};
+$('check-updates').onclick = () => updatesUi.click();
+$('open-github').onclick = () => { menu.open(false); ask('open_updates'); };
 addEventListener('pointerdown', e => { if (!e.target.closest('.menu')) { menu.open(false); } });
 addEventListener('blur', () => menu.open(false));
 addEventListener('keydown', e => { if (e.key === 'Escape') { menu.open(false); wide(false); } });
@@ -917,6 +1024,7 @@ news.work = work;
 news.picture = cover => { now = { ...now, wall: null, seen: find.taken && now.seen || cover }; start('own'); };      // картинка легла на место: её видно за шагами. Готовую и так видно, большая ещё не открылась
 
 news.chat = state => meet.hear(state);
+news.updates = state => updatesUi.apply(state);
 
 function say_all(language) {                           // все постоянные надписи на этом языке
   words = WORDS[language];
@@ -933,6 +1041,7 @@ function say_all(language) {                           // все постоян�
   fillQuickWishes();
   preview.pause(preview.paused);
   menu.fill();
+  updatesUi.draw();
 }
 async function speak(language) {                       // язык сменил человек: лист рисуем заново
   if (language === menu.language) { return; }
@@ -944,8 +1053,9 @@ async function speak(language) {                       // язык сменил 
 
 addEventListener('DOMContentLoaded', async () => {      // остальные файлы страницы уже на месте
   try {
-    const { language, languages, met, claude_sends, auto_close_chat, pixabay, chats, chat, site, ...state } = await ask('begin');
+    const { language, languages, met, version, portable, claude_sends, auto_close_chat, pixabay, chats, chat, site, ...state } = await ask('begin');
     Object.assign(menu, { chats, chat, site, languages });
+    Object.assign(updatesUi, { version: version || '', portable: !!portable });
     find.has = pixabay;
     say_all(language);
     document.documentElement.style.setProperty('--shape', Math.min(2.4, Math.max(1.33, screen.width / screen.height)));

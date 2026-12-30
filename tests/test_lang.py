@@ -32,7 +32,7 @@ def places(text):
 class Pairs(unittest.TestCase):
     def test_every_phrase_of_the_program_has_a_pair(self):
         from animated_wall import app, check, live, making, paste, talk
-        named = [*paste.WHY.values(), talk.CLOSED, making.GIVE_UP, live.STILL, app.NO_WEBVIEW, app.BROKEN, *(name for name, _ in scene.KINDS.values()),
+        named = [*paste.WHY.values(), talk.CLOSED, making.GIVE_UP, live.STILL, app.NO_WEBVIEW, app.BROKEN, app.PORTABLE_READONLY, *(name for name, _ in scene.KINDS.values()),
                  *(what for _, what in check.BLOCKED)]
         for where, text in [*spoken(), *(('константа', t) for t in named)]:
             self.assertIn(text, lang.EN, where)

@@ -16,14 +16,31 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from animated_wall import __version__, single                                                  # noqa: E402
+from animated_wall.library import PORTABLE_DATA, PORTABLE_MARKER                               # noqa: E402
 
 NAME = 'Animated Wall'
+PORTABLE_NOTE = (
+    'Animated Wall portable mode marker.\n'
+    'While this file is next to "Animated Wall.exe", wallpapers, settings, and logs stay in the local "data" folder.\n'
+    'Delete this file to use %LocalAppData%\\Animated Wall instead.\n'
+)
+# При распаковке скачанного ZIP встроенным Проводником Windows ставит Zone.Identifier на все файлы.
+# Без этой настройки .NET Framework (pythonnet / WebView2) отказывается загружать Python.Runtime.dll.
+DOTNET_CONFIG = (
+    '<?xml version="1.0" encoding="utf-8"?>\n'
+    '<configuration>\n'
+    '  <runtime>\n'
+    '    <loadFromRemoteSources enabled="true"/>\n'
+    '  </runtime>\n'
+    '</configuration>\n'
+)
 BUILD, DIST = ROOT / 'build', ROOT / 'dist'
 SKIP = ['numpy', 'tkinter', 'PIL.ImageTk', 'PIL.ImageQt', 'PIL._avif', 'PIL.AvifImagePlugin', 'lxml', 'webview.platforms.android', 'webview.platforms.cocoa',
         'webview.platforms.gtk', 'webview.platforms.qt', 'webview.platforms.cef', 'webview.platforms.mshtml', 'unittest', 'pydoc', 'sqlite3', 'curses',
@@ -59,6 +76,7 @@ def program():
     for name in EXTRA:
         path = folder / '_internal' / name
         shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+    (folder / f'{NAME}.exe.config').write_text(DOTNET_CONFIG, encoding='utf-8')
     known()
     licenses(folder / 'licenses')
     return folder
@@ -94,6 +112,17 @@ def licenses(folder):
         raise SystemExit('Тексты лицензий не сходятся с THIRD-PARTY.md: ' + ', '.join(sorted(wrong)))
 
 
+def portable(folder):
+    """Портативный архив ZIP: та же папка программы с файлом-маркером portable, чтобы данные лежали рядом в data/."""
+    archive = DIST / f'AnimatedWall-{__version__}-portable.zip'
+    with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as out:
+        for path in sorted(folder.rglob('*')):
+            if path.is_file():
+                out.write(path, (Path(NAME) / path.relative_to(folder)).as_posix())
+        out.writestr(f'{NAME}/{PORTABLE_MARKER}', PORTABLE_NOTE)
+    return archive
+
+
 def installer():
     """Установщик. None: Inno Setup на этом компьютере нет."""
     iscc = next((p for p in ISCC if p.exists()), None) or shutil.which('iscc')
@@ -118,6 +147,31 @@ def check(exe):
                 raise SystemExit(f'Собранная программа не работает: {sample}, код {code}, обоев {len(walls)}, движение нашлось: {found}\n' + (log.read_text(encoding='utf-8') if log.exists() else ''))
         finally:
             shutil.rmtree(home, ignore_errors=True)
+
+
+def check_portable(archive):
+    """Портативный ZIP распаковывается (в том числе с меткой скачивания Windows Zone.Identifier) и без --home сам
+    складывает обои в соседнюю папку data/."""
+    from tests import hidden
+    os.environ['__COMPAT_LAYER'] = 'DetectorsAppHealth'
+    box = Path(tempfile.mkdtemp(prefix='aw-portable-'))
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            zf.extractall(box)
+        app_folder = box / NAME
+        for path in app_folder.rglob('*'):
+            if path.is_file() and path.suffix.lower() in ('.exe', '.dll', '.pyd', '.config'):
+                try:
+                    Path(str(path) + ':Zone.Identifier').write_text('[ZoneTransfer]\r\nZoneId=3\r\n', encoding='ascii')
+                except OSError:
+                    pass
+        exe, home = app_folder / f'{NAME}.exe', app_folder / PORTABLE_DATA
+        code, _ = hidden.run([str(exe), '--smoke', str(ROOT / 'tests' / 'samples' / 'dots.html')], 150, app_folder)
+        walls, log = list((home / 'walls').glob('*/wall.json')), home / 'log.txt'
+        if code or not walls or log.exists():
+            raise SystemExit(f'Портативная сборка не работает: код {code}, обоев {len(walls)}\n' + (log.read_text(encoding='utf-8') if log.exists() else ''))
+    finally:
+        shutil.rmtree(box, ignore_errors=True)
 
 
 def installed(setup):
@@ -155,6 +209,11 @@ def main():
     if a.check:
         check(folder / f'{NAME}.exe')
         print('проверено: окно открылось, готовые обои приняты, картинка ожила, персонаж моргает, просьбу слышно')
+    archive = portable(folder)
+    print(f'портативная: {archive.relative_to(ROOT)}, {archive.stat().st_size / 1e6:.0f} МБ')
+    if a.check:
+        check_portable(archive)
+        print('проверено: портативный архив сам хранит данные рядом в data/')
     setup = installer()
     print(f'установщик: {setup.relative_to(ROOT)}, {setup.stat().st_size / 1e6:.0f} МБ' if setup else 'установщик не собран: нет Inno Setup')
     if a.install and setup:

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import desktop, gallery, hear, lang, single
 from .lang import tr
-from .library import HOME, Library
+from .library import HOME, Library, default_home
 from .pages import FOLDER, UI, WALL_HOST, Pages
 from .pair import SMALL
 from .program import Program
@@ -32,6 +32,8 @@ NO_WEBVIEW = ('Для окна нужен Microsoft Edge WebView2, а на эт�
               'Открыть страницу Microsoft, где его скачать?')
 WEBVIEW = 'https://developer.microsoft.com/microsoft-edge/webview2/consumer/'
 BROKEN = 'Animated Wall не смогла открыть своё окно. Перезагрузи компьютер и попробуй ещё раз.\n\n'
+PORTABLE_READONLY = ('Портативная версия не может сохранять файлы в папке:\n{}\n\n'
+                     'Перенеси папку Animated Wall туда, где разрешена запись (например, на рабочий стол или флешку), и запусти снова.')
 
 log = logging.getLogger(__name__)
 
@@ -310,6 +312,19 @@ def unmark():
     os.environ.pop('__COMPAT_LAYER', None)
 
 
+def writable(folder):
+    """Можно ли создавать файлы в папке данных (портативная версия могла оказаться в Program Files или внутри архива)."""
+    try:
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        probe = folder / f'.write-test-{os.getpid()}'
+        probe.write_bytes(b'')
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
 def keep_log(home):
     """Ошибки складываем в log.txt рядом с обоями: консоли у собранной программы нет. Сама она его никуда не отправляет."""
     Path(home).mkdir(parents=True, exist_ok=True)
@@ -334,22 +349,28 @@ def smoke(window):
 
 def main():
     p = argparse.ArgumentParser(prog='animated_wall', description='Animated Wall: живые обои через обычный чат с ИИ')
-    p.add_argument('--home', default=str(HOME), help='папка с обоями, если не обычная')
+    p.add_argument('--home', default=None, help='папка с обоями, если не обычная')
     p.add_argument('--smoke', action='store_true', help='для проверки сборки: сделать обои из файла и закрыться')
     p.add_argument('open', nargs='?', help='картинка, готовый файл HTML или имя обоев, которые открыть сразу')
     a = p.parse_args()
     unmark()
-    keep_log(a.home)
-    held, shown = single.enter(a.home, a.open)
+    home, is_portable = (Path(a.home), False) if a.home else default_home()
+    if is_portable and not writable(home):
+        lang.use('')
+        if not a.smoke:
+            say(tr(PORTABLE_READONLY, home.parent))
+        return 1
+    keep_log(home)
+    held, shown = single.enter(home, a.open)
     if shown:
         return 0
-    library = Library(a.home, alone=bool(held))
+    library = Library(home, alone=bool(held))
     lang.use(library.choices['language'])
     if not has_webview():
         if say(tr(NO_WEBVIEW), ask=True):
             webbrowser.open(WEBVIEW)
         return 1
-    window, since = Window(Program(library, a.open)), time.monotonic()
+    window, since = Window(Program(library, a.open, portable=is_portable)), time.monotonic()
     code = window.run(smoke if a.smoke else None)
     window.program.finish()
     if a.smoke:
@@ -361,7 +382,7 @@ def main():
         single.release(held)
         saved = window.program.saved
         me = [sys.executable] if getattr(sys, 'frozen', False) else [sys.executable, '-m', 'animated_wall']
-        subprocess.Popen([*me, '--home', a.home, *([saved.id] if saved else [])])
+        subprocess.Popen([*me, *(['--home', str(home)] if a.home else []), *([saved.id] if saved else [])])
     return code
 
 

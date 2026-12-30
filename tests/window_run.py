@@ -575,6 +575,22 @@ def speaks(h):
     speak('Русский')
     h.wait('on("export") && $("next").textContent.startsWith("Экспортировать в ")')      # share.found какое-то время ещё прежний, английский
     out['export'] = look()
+    # Поиск в списке языков: фокус при открытии, фильтр по английскому названию, пустое состояние, очистка и Enter
+    out['search'] = h.js('''
+        $("tongue").firstElementChild.click();
+        const focused = document.activeElement === $("lang-filter");
+        const set = q => { $("lang-filter").value = q; $("lang-filter").dispatchEvent(new Event("input")); };
+        set("eng");
+        const eng = [...$("lang-list").querySelectorAll("[role=menuitemradio]")].map(b => b.textContent);
+        const wipeOn = !$("lang-wipe").hidden;
+        set("zzzzz");
+        const empty = [$("lang-list").children.length, !$("lang-empty").hidden];
+        $("lang-wipe").click();
+        const reset = [$("lang-filter").value, $("lang-list").children.length, $("lang-wipe").hidden];
+        set("rus");
+        $("lang-filter").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+        return { focused, eng, wipeOn, empty, reset, closed: $("tongues").hidden, code: $("tongue").querySelector(".lang-code").textContent };
+    ''')
     out['told'] = [lang.now, h.program.library.choices['language']]
     return out
 
