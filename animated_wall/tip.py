@@ -7,14 +7,17 @@ Wallpaper Engine.
 """
 import ctypes
 import functools
+import re
 import threading
 from ctypes import wintypes as W
 
-from . import desktop
+from . import desktop, lang
 from .winapi import gdi32, user32
 
 BACK, EDGE, TEXT, ACCENT, INK = '#211b16', '#e3c89c', '#f1e8da', '#e3c89c', '#21180c'            # те же, что в window/colors.css
 BOLD, USUAL = ('seguisb.ttf', 'segoeuib.ttf', 'arialbd.ttf'), ('segoeui.ttf', 'arial.ttf')
+ASIA = {'ja': {BOLD: ('YuGothB.ttc', 'meiryob.ttc'), USUAL: ('YuGothM.ttc', 'meiryo.ttc')}, 'ko': {BOLD: ('malgunbd.ttf',), USUAL: ('malgun.ttf',)},      # в Segoe UI этих букв нет
+        'zh-CN': {BOLD: ('msyhbd.ttc',), USUAL: ('msyh.ttc',)}, 'zh-TW': {BOLD: ('msjhbd.ttc',), USUAL: ('msjh.ttc',)}}
 TITLE, BUTTONS = 31, 200                               # высота заголовка окна чата и сколько места в нём справа занимают кнопки браузера
 LOW = 56                                               # отступ от низа окна для подсказки посередине
 MENU, BAR = 424, 10                                    # справа от меню редактора Wallpaper Engine: отступы слева и сверху
@@ -31,9 +34,11 @@ class BITMAPINFOHEADER(ctypes.Structure):
                 ('biClrUsed', W.DWORD), ('biClrImportant', W.DWORD)]
 
 
-def font(names, size):
+def font(names, size, words=''):
+    """Шрифт для этих слов. Кнопки Wallpaper Engine подписаны на её языке, а он бывает не таким, как у нас."""
     from PIL import ImageFont
-    for name in names:
+    asia = lang.now if lang.now in ASIA else 'ko' if re.search('[가-힣]', words) else 'ja' if re.search('[ぁ-ヿ]', words) else 'zh-CN' if re.search('[一-鿿]', words) else ''
+    for name in (*(ASIA[asia][names] if asia else ()), *names):
         try:
             return ImageFont.truetype(name, round(size))
         except OSError:
@@ -54,7 +59,7 @@ def rounded(wide, tall, radius, edge=0):
 def label(words, k, tall, size):
     """Подсказка на заголовке окна (PIL.Image, RGBA). Она маленькая, поэтому вся цвета главной кнопки: иначе её не заметить."""
     from PIL import Image, ImageDraw
-    bold, pad = font(BOLD, size * k), round(12 * k)
+    bold, pad = font(BOLD, size * k, words), round(12 * k)
     out = Image.new('RGBA', (round(bold.getlength(words)) + 2 * pad, tall), ACCENT)
     ImageDraw.Draw(out).text((pad, tall // 2 - round(k)), words, font=bold, fill=INK, anchor='lm')
     out.putalpha(rounded(*out.size, 8 * k))
@@ -64,7 +69,7 @@ def label(words, k, tall, size):
 def draw(count, text, k=1.0):
     """Подсказка с рамкой и тенью. count: «2 из 2.», text: что сделать, k: масштаб экрана."""
     from PIL import Image, ImageDraw, ImageFilter
-    bold, usual = font(BOLD, 16 * k), font(USUAL, 16 * k)
+    bold, usual = font(BOLD, 16 * k, count), font(USUAL, 16 * k, text)
     gap, pad, tall, room = round(7 * k), round(18 * k), round(46 * k), round(22 * k)
     first = bold.getlength(count)
     wide = round(first + gap + usual.getlength(text)) + 2 * pad

@@ -58,6 +58,22 @@ class Pairs(unittest.TestCase):
                 width = sum(2 if ord(c) > 0x2E80 else 1 for c in translated)      # иероглиф вдвое шире буквы
                 self.assertLessEqual(width, WIDEST, translated)
 
+    def test_tips_have_all_the_letters(self):
+        """Подсказку рисуем сами: буква, которой нет в шрифте, вышла бы пустым квадратом."""
+        from animated_wall import talk, tip
+        self.addCleanup(lang.use, 'ru')
+        for code in lang.LANGUAGES:
+            lang.use(code)
+            for names in (tip.BOLD, tip.USUAL):
+                font = tip.font(names, 32)
+                if code in tip.ASIA and font.path not in tip.ASIA[code][names] and not font.path.endswith(tip.ASIA[code][names]):
+                    continue                           # на серверах GitHub этих шрифтов нет, в обычной Windows есть
+                none = bytes(font.getmask('\uffff'))
+                for letter in set(''.join(lang.tr(text) for text in talk.TIPS.values())) - {' ', '\u00a0'}:
+                    self.assertNotEqual(bytes(font.getmask(letter)), none, (code, font.path, letter))
+        lang.use('en')                                 # программа английская, а кнопки Wallpaper Engine японские
+        self.assertEqual([tip.font(tip.BOLD, 32, words).path for words in ('エディタで開く', 'Open')], [tip.font((*tip.ASIA['ja'][tip.BOLD], *tip.BOLD), 32).path, tip.font(tip.BOLD, 32).path])
+
     def test_requests(self):
         names = [n for n in vars(prompts_ru) if n.isupper()]
         self.assertEqual(set(PROMPT_MODULES) | set(lang.ENGLISH), set(lang.TRANSLATIONS))
