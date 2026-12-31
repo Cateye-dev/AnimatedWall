@@ -213,7 +213,8 @@ class Maker:
                     return None
                 job.step('fit')
                 pairs = [(m, e) for m in [*marks[:scene.MAX_EFFECTS], *spares] for e in scene.clean({'effects': [m]})[1]]
-                baked, masks = scene.fit(browser, [e for _, e in pairs], picture, found.get('who')) if pairs else ([], '')
+                meta = {}
+                baked, masks = scene.fit(browser, [e for _, e in pairs], picture, found.get('who'), depth=found.get('depth'), meta=meta) if pairs else ([], '')
         except (cdp.CdpError, OSError) as e:           # мало памяти или браузер упал: чат справится и без нас
             job.go_on()
             log.warning('сама не посмотрела: %s', e)
@@ -239,7 +240,7 @@ class Maker:
             for e in (*effects, *own):
                 if e['name'] in plan.refused:          # не «не уверена», а выключено по просьбе, как галочкой
                     e.pop('off', None)
-            answer = wall.Answer(scene.page(title, effects, masks), own=True)
+            answer = wall.Answer(scene.page(title, effects, masks, depth=meta.get('depth')), own=True)
             _, settings = check.check_text(answer)
             saved.add(answer.html, settings.items, cover, True, markup={'title': title, 'effects': own}, spares=left, looked=True, raw=True)
         for name in mute:
@@ -402,13 +403,14 @@ class Maker:
                 problem = tr('в ответе нет ни одного движения из списка') if got.answer else tr('ответ оборван или это не JSON')
             else:
                 job.step('fit')
+                meta = {}
                 try:
-                    baked = job.retry(lambda: scene.bake(checker(), effects, background, lambda b: job.hold(b.kill)))
+                    baked = job.retry(lambda: scene.bake(checker(), effects, background, lambda b: job.hold(b.kill), with_depth=True, meta=meta))
                 except (cdp.CdpError, OSError) as e:
                     job.go_on()
                     raise Trouble(tr('движение не подогналось под картинку: {}', e)) from e
                 about = wall.line(got.answer.get('about'), wall.ABOUT)
-                answer = wall.Answer(scene.page(title or tr('Живая картинка'), *baked, about=about), own=True)
+                answer = wall.Answer(scene.page(title or tr('Живая картинка'), *baked, about=about, depth=meta.get('depth')), own=True)
                 job.step('try')
                 report, settings, cover = job.check(answer, background)
                 if report.ok:

@@ -112,7 +112,7 @@
   window.awFillSky = function (image, b, poly, near, mask, power, glow, MW, MH) {
     var wide = image.naturalWidth, A = wide / image.naturalHeight, w = Math.min(1920, wide), h = Math.round(w / A), g = board(w, h), small = board(MW, MH), data = small.createImageData(MW, MH);
     var x0 = Math.max(0, Math.floor((b[0] - 0.01) * w)), y0 = Math.max(0, Math.floor((b[1] - 0.01) * h)), W = Math.min(w, Math.ceil((b[2] + 0.01) * w)) - x0, H = Math.min(h, Math.ceil((b[3] + 0.01) * h)) - y0;
-    var out = new Float32Array(4 * W * H), good = new Uint8Array(W * H), open = new Uint8Array(W * H), D = 4, v = [0, 0, 0], x, y, i, c;
+    var out = new Float32Array(4 * W * H), good = new Uint8Array(W * H), open = new Uint8Array(W * H), D = Math.max(5, Math.round(W * 0.005)), v = [0, 0, 0], x, y, i, c;
     function read(src) { g.clearRect(0, 0, w, h); g.drawImage(src, 0, 0, w, h); return g.getImageData(x0, y0, W, H).data; }
     function sheet(fields) { for (i = 0; i < MW * MH; i++) { for (c = 0; c < 3; c++) { data.data[4 * i + c] = fields[c][i] * 255 + 0.5; } data.data[4 * i + 3] = 255; } small.putImageData(data, 0, 0); return read(small.canvas); }
     function calm(x, y, light, j) {                          // чистое небо в этой точке: гладкая поверхность, а вокруг луны её сияние
@@ -125,8 +125,41 @@
     for (y = 0, i = 0; y < H; y++) { for (x = 0; x < W; x++, i++) {      // у самой луны небо светится: это сияние остаётся у неё, с облаками не уплывает
       open[i] = where[4 * i] > 215 && where[4 * i + 1] > 90 && !near.some(function (l) { var dx = ((x + x0) / w - l.at[0]) * A, dy = (y + y0) / h - l.at[1], r = l.size * 1.7 + 0.01; return dx * dx + dy * dy < r * r; }) ? 1 : 0;
     } }
-    for (y = 0, i = 0; y < H; y++) { for (x = 0; x < W; x++, i++) {      // у самых краёв скал цвет смешан с камнем: там небо тоже дорисовываем
-      if (!(open[i] && (x < D || open[i - D]) && (x >= W - D || open[i + D]) && (y < D || open[i - D * W]) && (y >= H - D || open[i + D * W]))) { continue; }
+    // Отбрасываем торчащие кончики веток/иголок/проводов вокруг объектов (!open): в поясе до 2.6% ширины ищем тёмные/чужеродные выступы
+    var maxReach = Math.max(14, Math.round(W * 0.026)), dist = new Int16Array(W * H).fill(-1), q = new Int32Array(W * H), qh = 0, qt = 0;
+    for (y = 0, i = 0; y < H; y++) { for (x = 0; x < W; x++, i++) {
+      if (!open[i] && ((x > 0 && open[i - 1]) || (x < W - 1 && open[i + 1]) || (y > 0 && open[i - W]) || (y < H - 1 && open[i + W]))) { dist[i] = 0; q[qt++] = i; }
+    } }
+    while (qh < qt) {
+      i = q[qh++]; var d0 = dist[i]; if (d0 >= maxReach) { continue; }
+      x = i % W; y = i / W | 0;
+      var nbs = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1];
+      for (c = 0; c < 4; c++) {
+        var j = nbs[c];
+        if (j >= 0 && open[j] && dist[j] < 0) { dist[j] = d0 + 1; q[qt++] = j; }
+      }
+    }
+    var spike = new Uint8Array(W * H), hasSpike = false;
+    for (y = 0, i = 0; y < H; y++) { for (x = 0; x < W; x++, i++) {
+      if (!open[i] || dist[i] <= 0) { continue; }
+      if (dist[i] <= D) { spike[i] = 1; continue; }
+      calm(x, y, light, 4 * i);
+      var pr = px[4 * i] / 255, pg = px[4 * i + 1] / 255, pb = px[4 * i + 2] / 255;
+      var vLum = 0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2], pLum = 0.3 * pr + 0.59 * pg + 0.11 * pb;
+      var cDiff = Math.max(Math.abs(pr - v[0]), Math.abs(pg - v[1]), Math.abs(pb - v[2]));
+      // тёмная иголка/ветка на более светлом небе или резкий цветовой выброс у края объекта (например зелёная хвоя или красная игрушка на синем небе)
+      if (vLum - pLum > 0.105 || (cDiff > 0.24 && pLum < vLum + 0.04)) { spike[i] = 2; hasSpike = true; }
+    } }
+    if (hasSpike) {
+      var pad = Math.max(5, Math.round(W * 0.004)), sx, sy, ex, ey;
+      for (y = 0, i = 0; y < H; y++) { for (x = 0; x < W; x++, i++) {
+        if (spike[i] !== 2) { continue; }
+        ey = Math.min(H - 1, y + pad); ex = Math.min(W - 1, x + pad);
+        for (sy = Math.max(0, y - pad); sy <= ey; sy++) { for (sx = Math.max(0, x - pad); sx <= ex; sx++) { if (!spike[sy * W + sx]) { spike[sy * W + sx] = 1; } } }
+      } }
+    }
+    for (y = 0, i = 0; y < H; y++) { for (x = 0; x < W; x++, i++) {      // у самых краёв скал и торчащих иголок небо дорисовываем
+      if (!open[i] || spike[i]) { continue; }
       var k = calm(x, y, light, 4 * i); good[i] = 1; for (c = 0; c < 3; c++) { out[4 * i + c] = (px[4 * i + c] / 255 - v[c]) * k; }
     } }
     hidden(out, good, W, H);
@@ -137,5 +170,101 @@
     } }
     ready.putImageData(d, 0, 0);
     return { sky: ready.canvas.toDataURL('image/jpeg', 0.92), cut: [x0 / w, y0 / h, (x0 + W) / w, (y0 + H) / h] };
+  };
+
+  // Умный inpainting узкой каймы за краями веток, волос, одежды и разрывов глубины:
+  // копирует ближайшие похожие куски известного фона и бесшовно сводит их тем же решателем Пуассона settle().
+  // Возвращает { url: dataURL JPEG, cut: [x0, y0, x1, y1] } или null, если дорисовывать нечего.
+  window.awInpaint = function (px, hole, W, H, maxBand, box) {
+    var N = W * H, dist = new Int16Array(N).fill(-1), q = new Int32Array(N), qh = 0, qt = 0, i, x, y, c;
+    var band = maxBand || 16, x0 = W, y0 = H, x1 = -1, y1 = -1;
+    var limX0 = box ? Math.max(0, Math.floor((box[0] - 0.03) * W)) : 0;
+    var limY0 = box ? Math.max(0, Math.floor((box[1] - 0.03) * H)) : 0;
+    var limX1 = box ? Math.min(W - 1, Math.ceil((box[2] + 0.03) * W)) : W - 1;
+    var limY1 = box ? Math.min(H - 1, Math.ceil((box[3] + 0.03) * H)) : H - 1;
+    for (y = limY0; y <= limY1; y++) {
+      for (x = limX0; x <= limX1; x++) {
+        i = y * W + x;
+        if (!hole[i]) {
+          if ((x > 0 && hole[i - 1]) || (x < W - 1 && hole[i + 1]) || (y > 0 && hole[i - W]) || (y < H - 1 && hole[i + W])) {
+            dist[i] = 0; q[qt++] = i;
+          }
+        }
+      }
+    }
+    if (!qt) { return null; }
+    var nearSrc = new Int32Array(N).fill(-1);
+    for (i = 0; i < qt; i++) { nearSrc[q[i]] = q[i]; }
+    while (qh < qt) {
+      i = q[qh++]; var d0 = dist[i]; if (d0 >= band) { continue; }
+      x = i % W; y = i / W | 0;
+      var nb = [x > limX0 ? i - 1 : -1, x < limX1 ? i + 1 : -1, y > limY0 ? i - W : -1, y < limY1 ? i + W : -1];
+      for (c = 0; c < 4; c++) {
+        var j = nb[c];
+        if (j >= 0 && hole[j] && dist[j] < 0) {
+          dist[j] = d0 + 1; nearSrc[j] = nearSrc[i]; q[qt++] = j;
+          var jx = j % W, jy = j / W | 0;
+          if (jx < x0) { x0 = jx; } if (jx > x1) { x1 = jx; } if (jy < y0) { y0 = jy; } if (jy > y1) { y1 = jy; }
+        }
+      }
+    }
+    if (x1 < x0) { return null; }
+    // расширяем рабочее окно на 6px, чтобы граница Пуассона имела опорные известные пиксели со всех сторон
+    var bx0 = Math.max(0, x0 - 6), by0 = Math.max(0, y0 - 6), bx1 = Math.min(W - 1, x1 + 6), by1 = Math.min(H - 1, y1 + 6);
+    var bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, bn = bw * bh;
+    var out = new Float32Array(3 * bn), state = new Uint8Array(bn).fill(2);
+    var v = new Float32Array(3 * bn), X = new Float32Array(3 * bn), Y = new Float32Array(3 * bn);
+    var fromId = new Int32Array(bn).fill(-1);
+    // копируем со смещением от ближайшей граничной точки (отступаем на 3px вглубь известного фона, чтобы не тянуть размытый край объекта)
+    for (y = 0; y < bh; y++) {
+      for (x = 0; x < bw; x++) {
+        var gx = bx0 + x, gy = by0 + y, gi = gy * W + gx, li = y * bw + x;
+        if (!hole[gi]) {
+          state[li] = 1;
+          for (c = 0; c < 3; c++) { out[3 * li + c] = px[4 * gi + c] / 255; }
+        } else if (dist[gi] > 0) {
+          state[li] = 0;
+          var src = nearSrc[gi], sx = src % W, sy = src / W | 0;
+          var dx = sx - gx, dy = sy - gy, dl = Math.hypot(dx, dy) || 1;
+          // шаг внутрь известного фона вдоль вектора от дыры к фону (текстура фона продолжается вглубь дыры зеркально-направленно)
+          var step = Math.min(band, dist[gi] + 2);
+          var tx = Math.min(W - 1, Math.max(0, Math.round(sx + (dx / dl) * step)));
+          var ty = Math.min(H - 1, Math.max(0, Math.round(sy + (dy / dl) * step)));
+          var ti = ty * W + tx;
+          if (hole[ti]) { ti = src; }
+          fromId[li] = ti;
+          for (c = 0; c < 3; c++) { out[3 * li + c] = px[4 * ti + c] / 255; }
+        }
+      }
+    }
+    // Пуассон-сведение поправки v: граница известного фона v=0 (state=1), внутри дыры гладкое слияние градиентов перенесённой текстуры
+    for (y = 0; y < bh; y++) {
+      for (x = 0; x < bw; x++) {
+        var li = y * bw + x;
+        if (state[li] === 2) { continue; }
+        if (x < bw - 1 && state[li + 1] < 2) {
+          var same = state[li] === 0 && state[li + 1] === 0;
+          for (c = 0; c < 3; c++) { X[3 * li + c] = same ? (out[3 * li + c] - out[3 * (li + 1) + c]) * 0.65 : 0; }
+        }
+        if (y < bh - 1 && state[li + bw] < 2) {
+          var sameY = state[li] === 0 && state[li + bw] === 0;
+          for (c = 0; c < 3; c++) { Y[3 * li + c] = sameY ? (out[3 * li + c] - out[3 * (li + bw) + c]) * 0.65 : 0; }
+        }
+        if (state[li] === 1) {
+          for (c = 0; c < 3; c++) { v[3 * li + c] = out[3 * li + c]; }
+        }
+      }
+    }
+    settle(v, state, X, Y, bw, bh);
+    var ready = board(bw, bh), d = ready.createImageData(bw, bh);
+    for (i = 0; i < bn; i++) {
+      for (c = 0; c < 3; c++) {
+        var val = state[i] === 0 ? v[3 * i + c] : state[i] === 1 ? out[3 * i + c] : px[4 * ((by0 + (i / bw | 0)) * W + bx0 + (i % bw)) + c] / 255;
+        d.data[4 * i + c] = Math.min(255, Math.max(0, Math.round(val * 255)));
+      }
+      d.data[4 * i + 3] = 255;
+    }
+    ready.putImageData(d, 0, 0);
+    return { url: ready.canvas.toDataURL('image/jpeg', 0.86), cut: [bx0 / W, by0 / H, (bx1 + 1) / W, (by1 + 1) / H] };
   };
 })();

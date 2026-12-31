@@ -299,7 +299,8 @@ class Saved:
     def redo(self, title, effects, marks, masks, spares=None):
         """Собрать нынешнюю версию заново из этих движений. marks: разметка новых, spares: что ещё можно добавить, если это изменилось."""
         v = self.version()
-        html = scene.page(title, effects, masks, about=v.about)
+        depth = scene.read_depth(self.html()) if (self.place(v.n) / 'index.html').is_file() else None
+        html = scene.page(title, effects, masks, about=v.about, depth=depth)
         _, settings = check.check_text(wall.Answer(html, own=True))
         markup, place = self.markup(), self.place(v.n)
         if markup and marks:

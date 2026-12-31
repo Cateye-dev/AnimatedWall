@@ -150,6 +150,44 @@ def clear():
     return day
 
 
+def christmas_tree():
+    """Тёмная уютная комната с новогодней ёлкой и разноцветной гирляндой (вкл. пересвеченные белые центры)."""
+    room = Image.new('RGB', (1920, 1080), '#11131a')
+    draw = ImageDraw.Draw(room)
+    draw.rectangle((0, 860, 1920, 1080), fill='#1b1512')
+    for y0, y1, half in ((130, 420, 170), (310, 640, 270), (500, 890, 370)):
+        draw.polygon([(960, y0), (960 - half, y1), (960 + half, y1)], fill='#163d24')
+    bulbs = [
+        (960, 200, (255, 220, 110)), (910, 285, (255, 70, 60)), (1015, 295, (70, 195, 255)),
+        (865, 375, (255, 210, 95)), (960, 365, (85, 245, 130)), (1055, 385, (255, 85, 140)),
+        (820, 475, (80, 185, 255)), (915, 465, (255, 220, 110)), (1005, 475, (255, 70, 55)),
+        (1100, 490, (255, 205, 95)), (770, 580, (255, 75, 65)), (870, 570, (75, 225, 255)),
+        (965, 585, (255, 225, 125)), (1065, 575, (90, 245, 135)), (1155, 595, (255, 90, 150)),
+        (730, 695, (255, 215, 100)), (835, 685, (255, 70, 60)), (940, 705, (80, 190, 255)),
+        (1045, 690, (255, 220, 110)), (1145, 705, (255, 80, 65)), (1225, 720, (85, 235, 145)),
+        (790, 800, (80, 195, 255)), (955, 810, (255, 215, 100)), (1120, 805, (255, 75, 65)),
+    ]
+    halo = ImageOps.invert(Image.radial_gradient('L').resize((72, 72))).point(lambda v: min(255, int(v * v / 150)))
+    core = ImageOps.invert(Image.radial_gradient('L').resize((24, 24))).point(lambda v: min(255, int(v * 1.4)))
+    for x, y, col in bulbs:
+        room.paste(col, (x - 36, y - 36), halo)
+        room.paste((255, 255, 255), (x - 12, y - 12), core)
+    return room
+
+
+def colored_lamp():
+    """Тёмная комната: слева голубая лампа с белым ядром на (35%, 45%), рядом белая стена-помеха."""
+    room = Image.new('RGB', (1920, 1080), '#10141c')
+    draw = ImageDraw.Draw(room)
+    draw.rectangle((910, 240, 1280, 720), fill='#b8bec8')
+    halo = ImageOps.invert(Image.radial_gradient('L').resize((260, 260))).point(lambda v: min(255, int(v * v / 145)))
+    core = ImageOps.invert(Image.radial_gradient('L').resize((70, 70))).point(lambda v: min(255, int(v * 1.5)))
+    cx, cy = round(0.35 * 1920), round(0.45 * 1080)
+    room.paste((65, 200, 255), (cx - 130, cy - 130), halo)
+    room.paste((255, 255, 255), (cx - 35, cy - 35), core)
+    return room
+
+
 @unittest.skipUnless(EDGE, 'нужен Edge')
 class Looking(unittest.TestCase):
     @classmethod
@@ -177,8 +215,14 @@ class Looking(unittest.TestCase):
             clear().save(cls.home / 'clear.jpg', quality=92)
             cls.clear = look.see(b, cls.home / 'clear.jpg')
             cls.free = scene.fit(b, scene.clean({'effects': cls.clear['spares']})[1], cls.home / 'clear.jpg')
+            christmas_tree().save(cls.home / 'tree.jpg', quality=94)
+            cls.tree = look.see(b, cls.home / 'tree.jpg')
+            colored_lamp().save(cls.home / 'lamp.jpg', quality=94)
+            cls.lamp = look.see(b, cls.home / 'lamp.jpg')
+            cls.lamp_baked = scene.fit(b, scene.clean({'effects': cls.lamp['effects']})[1], cls.home / 'lamp.jpg')
             pairs = [(m, e) for m in [*cls.found['effects'], *cls.found['spares']] for e in scene.clean({'effects': [m]})[1]]
-            cls.marks, cls.baked = [m for m, _ in pairs], scene.fit(b, [e for _, e in pairs], LAKE)
+            cls.meta = {}
+            cls.marks, cls.baked = [m for m, _ in pairs], scene.fit(b, [e for _, e in pairs], LAKE, depth=cls.found.get('depth'), meta=cls.meta)
 
     def test_finds_what_moves(self):
         stars, moon, sea = self.found['effects']
@@ -275,6 +319,46 @@ class Looking(unittest.TestCase):
         self.assertEqual(json.dumps(kept[:n], sort_keys=True), json.dumps(scene.read(html)[1], sort_keys=True))
         with self.assertRaises(KeyError):
             saved.grow('Снег')
+
+    def test_garland_colored_lamp_depth_and_procedural_lightning(self):
+        """Гирлянда на ёлке 2.0, точная цветная лампа, карта глубины и добавление процедурных молний."""
+        garlands = [e for e in self.tree['effects'] if e['type'] == 'twinkle' and e.get('kind') == 'garland']
+        self.assertTrue(garlands, self.tree['effects'])
+        self.assertEqual(garlands[0]['name'], 'Гирлянда')
+        self.assertFalse(garlands[0].get('off'))
+        for sw in self.tree['effects']:
+            if sw['type'] == 'sway':
+                self.assertTrue(sw.get('off'), sw)                                     # ёлка с гирляндой в комнате не шатается
+        self.assertTrue((self.tree.get('depth') or '').startswith('data:image/png;base64,'))
+        self.assertTrue((self.meta.get('depth') or {}).get('map', '').startswith('data:image/png;base64,'))
+        self.assertEqual(wishes.grant('убери гирлянду', self.tree['effects'], []).refused, ['Гирлянда'])
+
+        lamps = [e for e in self.lamp_baked[0] if e['type'] == 'light']
+        self.assertTrue(lamps, self.lamp['effects'])
+        self.assertAlmostEqual(lamps[0]['at'][0], 0.35, delta=0.04)
+        self.assertAlmostEqual(lamps[0]['at'][1], 0.45, delta=0.05)
+        col = lamps[0].get('color', '')
+        self.assertTrue(col.startswith('#') and len(col) == 7, col)
+        r_c, g_c, b_c = int(col[1:3], 16), int(col[3:5], 16), int(col[5:7], 16)
+        self.assertGreater(b_c, r_c + 30, col)                                         # реальный холодный цвет ореола, а не жёсткий #FFC98A
+
+        # Глубина сохраняется при «Добавить» (в т.ч. процедурных молний)
+        n, (effects, masks) = len(self.found['effects']), self.baked
+        rest, ours = {'effects': effects, 'marks': self.marks, 'masks': masks}, range(n)
+        now = scene.only(rest, ours)
+        html = scene.page('Озеро 3D', now['effects'], now['masks'], depth=self.meta['depth'])
+        _, settings = check.check_text(wall.Answer(html, own=True))
+        self.assertIn('depth', [s.name for s in settings.items])
+        saved = Library(self.home).new('Озеро 3D', '8L3N', LAKE)
+        with Image.open(LAKE) as cover:
+            saved.add(html, settings.items, cover, True, markup={'title': 'Озеро 3D', 'effects': self.marks[:n]},
+                      spares=scene.only(rest, range(n, len(effects))), looked=True, raw=True)
+        self.assertIn('Молнии', saved.offers())
+        saved.grow('Молнии')
+        again_html = Library(self.home).open(saved.id).html()
+        _, again_fx, _ = scene.read(again_html)
+        self.assertTrue(any(e['type'] == 'lightning' and e.get('fresh') for e in again_fx), again_fx)
+        self.assertEqual(scene.read_depth(again_html), self.meta['depth'])
 
 
 if __name__ == '__main__':

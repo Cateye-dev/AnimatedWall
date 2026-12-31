@@ -10,8 +10,8 @@ from .lang import tr
 
 NAMES = {'petal': 'Лепестки', 'leaf': 'Листья', 'feather': 'Перья', 'confetti': 'Конфетти', 'heart': 'Сердечки', 'butterfly': 'Бабочки',
          'bird': 'Птицы', 'bubble': 'Пузыри', 'star': 'Блёстки', 'spark': 'Искры', 'dust': 'Пушинки', 'aurora': 'Северное сияние',
-         'rainbow': 'Радуга', 'meteors': 'Звездопад'}
-SKY = ('bird', 'aurora', 'rainbow', 'meteors')         # бывает только в небе
+         'rainbow': 'Радуга', 'meteors': 'Звездопад', 'lightning': 'Молнии'}
+SKY = ('bird', 'aurora', 'rainbow', 'meteors', 'lightning')         # бывает только в небе
 STREET = ('petal', 'leaf', 'butterfly', *SKY)          # в комнате с окном всё это на улице
 WORDS = {name: re.compile(words, re.I) for name, words in {
     'petal': r'\bлепест|\bсакур\w*(?=\W*$|\W+(?:лет|пада|сып|осып|опад|круж|цвет))|\bpetal|\bblossoms?\W+(?:fall|fly|drift)',
@@ -29,6 +29,7 @@ WORDS = {name: re.compile(words, re.I) for name, words in {
     'aurora': r'\b(?:северн|полярн)\w*\W+сияни|(?<!лунное )(?<!лунного )(?<!солнечное )\bсияни\w*\b(?!\W+(?:лун|солн|свеч|ламп|фонар|зв|город))|\bаврор|\baurora|\bnorthern lights?\b|\bpolar lights?\b',
     'rainbow': r'\bрадуг|\brainbow',
     'meteors': r'\bметеор|\bзвездопад|\bпада\w+ зв[её]зд|\bзв[её]зд\w* (?:пада|сып)|\bкомет|\bmeteor|\bcomets?\b|\bshooting star|\bfalling star',
+    'lightning': r'\bмолни|\bгроз[аеуы]|\blightning|\bthunder',
 }.items()}
 
 COLORS = [(re.compile(words, re.I), color) for words, color in (
@@ -65,7 +66,7 @@ def said(text, kind):
     for words, field in SAID:
         if words.search(text) and not out.keys() & field.keys():
             out |= field
-    if kind == 'bird' and out.get('dir', [1])[0] == 0 or kind in ('aurora', 'rainbow'):
+    if kind == 'bird' and out.get('dir', [1])[0] == 0 or kind in ('aurora', 'rainbow', 'lightning'):
         out.pop('dir', None)                           # птицы летят вбок, даже когда поднимаются
     if (value := color(text)) and kind not in ('rainbow', 'meteors'):
         out['color'] = LEAVES.get(value, value) if kind == 'leaf' else value
@@ -86,7 +87,8 @@ def make(kind, text='', taken=()):
     """Новое движение по словам человека. taken: какие подписи уже заняты."""
     name = tr(NAMES[kind])
     n = next(n for n in range(1, 99) if (name if n == 1 else f'{name} {n}') not in taken)
-    return {'type': kind, 'name': name if n == 1 else f'{name} {n}', **said(text, kind)}
+    extra = {'fresh': True} if kind == 'lightning' else {}
+    return {'type': kind, 'name': name if n == 1 else f'{name} {n}', **extra, **said(text, kind)}
 
 
 def offers(effects):
