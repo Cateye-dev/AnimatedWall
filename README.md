@@ -51,7 +51,11 @@ No API keys. No coding. No GPU required.
 
 ---
 
-## What's new in 1.2.6
+## What's new in 1.2.7
+
+- **60 frames again with snow and fog together.** In 1.2.6 such wallpapers dropped to 30.
+
+**In 1.2.6:**
 
 - **Fairy lights.** The bulbs on a Christmas tree twinkle one by one, each in its own colour.
 - **Lamps and candles in their real colour**, with a soft glow around everything bright.
