@@ -1,4 +1,5 @@
-# Проверки и сборка программы на чистой Windows. Метка вида v1.1.0 ещё и готовит черновик выпуска: опубликовать его решает человек.
+# Проверки и сборка программы на чистой Windows. Метка вида v1.1.0 ничего не собирает заново: она берёт файлы, собранные и проверенные
+# на main на том же коммите, и готовит черновик выпуска. Опубликовать его решает человек.
 name: build
 
 on:
@@ -13,6 +14,7 @@ permissions:
 
 jobs:
   test:
+    if: github.ref_type != 'tag'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -32,6 +34,7 @@ jobs:
         run: python -W ignore -m unittest tests.test_window.RealWindow tests.test_window.ReadyFile -v
 
   build:
+    if: github.ref_type != 'tag'
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -50,14 +53,25 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with: { name: AnimatedWall }
+      - name: Файлы, собранные и проверенные на main на этом коммите
+        run: |
+          run=$(gh run list --workflow build.yml --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then
+            echo "::error::На main нет успешной сборки коммита $GITHUB_SHA. Дождись её и запусти метку ещё раз."
+            exit 1
+          fi
+          gh run download "$run" --name AnimatedWall --dir files
+          ls -l files
+          test -f "files/AnimatedWall-${GITHUB_REF_NAME#v}-setup.exe"
+          test -f "files/AnimatedWall-${GITHUB_REF_NAME#v}-portable.zip"
       - name: Черновик выпуска
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes *.exe *.zip
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes files/*.exe files/*.zip

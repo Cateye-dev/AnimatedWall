@@ -1,4 +1,6 @@
 """Программа сама видит, что на картинке движется, без чата и без сети. Окно с этим проверяет tests/chat_run.py, сценарий alive."""
+import base64
+import io
 import json
 import tempfile
 import time
@@ -140,6 +142,13 @@ def bonfire():
     return burn(dark, (380, 240))
 
 
+def relief():
+    """Карта глубины, какую считала первая сборка 1.2.6: внизу близко, вверху далеко. data URL."""
+    keep = io.BytesIO()
+    Image.linear_gradient('L').convert('RGB').save(keep, 'PNG')
+    return 'data:image/png;base64,' + base64.b64encode(keep.getvalue()).decode()
+
+
 def embers():
     """Костёр крупно: пламя на полкадра, а вокруг угольки и искры."""
     dark = burn(burn(burn(Image.new('RGB', (1920, 1080), '#0c0d12'), (250, 40)), (640, 0)), (1050, 60))
@@ -235,7 +244,7 @@ class Looking(unittest.TestCase):
             cls.lamp_baked = scene.fit(b, scene.clean({'effects': cls.lamp['effects']})[1], cls.home / 'lamp.jpg')
             pairs = [(m, e) for m in [*cls.found['effects'], *cls.found['spares']] for e in scene.clean({'effects': [m]})[1]]
             cls.meta = {}
-            cls.marks, cls.baked = [m for m, _ in pairs], scene.fit(b, [e for _, e in pairs], LAKE, depth=cls.found.get('depth'), meta=cls.meta)
+            cls.marks, cls.baked = [m for m, _ in pairs], scene.fit(b, [e for _, e in pairs], LAKE, depth=relief(), meta=cls.meta)
 
     def test_finds_what_moves(self):
         stars, moon, sea = self.found['effects']
@@ -336,8 +345,8 @@ class Looking(unittest.TestCase):
         with self.assertRaises(KeyError):
             saved.grow('Снег')
 
-    def test_garland_colored_lamp_depth_and_procedural_lightning(self):
-        """Гирлянда на ёлке 2.0, точная цветная лампа, карта глубины и добавление процедурных молний."""
+    def test_garland_colored_lamp_and_procedural_lightning(self):
+        """Гирлянда на ёлке, точная цветная лампа и добавление молний, в том числе у обоев с глубиной из первой сборки 1.2.6."""
         garlands = [e for e in self.tree['effects'] if e['type'] == 'twinkle' and e.get('kind') == 'garland']
         self.assertTrue(garlands, self.tree['effects'])
         self.assertEqual(garlands[0]['name'], 'Гирлянда')
@@ -345,7 +354,7 @@ class Looking(unittest.TestCase):
         for sw in self.tree['effects']:
             if sw['type'] == 'sway':
                 self.assertTrue(sw.get('off'), sw)                                     # ёлка с гирляндой в комнате не шатается
-        self.assertTrue((self.tree.get('depth') or '').startswith('data:image/png;base64,'))
+        self.assertNotIn('depth', self.tree)                                           # модели глубины в программе нет
         self.assertTrue((self.meta.get('depth') or {}).get('map', '').startswith('data:image/png;base64,'))
         self.assertEqual(wishes.grant('убери гирлянду', self.tree['effects'], []).refused, ['Гирлянда'])
 

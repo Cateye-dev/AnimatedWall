@@ -626,45 +626,6 @@
     if (face || seen.some(function (h) { return h.hair; })) { out.push({ type: 'sway', kind: 'cloth', name: 'Одежда' }); }      // нет свободной ткани: движение уберёт scene.py
     return out;
   }
-  // ---- глубина сцены (Depth Anything V2 Small INT8): последовательно, сразу освобождает память ----
-  async function runDepth(image, urls) {
-    if (!urls || !urls.depth) { return ''; }
-    var sess = null;
-    try {
-      var cores = navigator.hardwareConcurrency || 4;
-      var side = cores >= 8 ? 392 : cores >= 5 ? 336 : 280;  // адаптивный размер входа: быстрые ПК точнее, слабые 2-4 ядра укладываются в 1-3 с
-      var r = image.naturalWidth / image.naturalHeight;
-      var dw = Math.max(14, Math.round((r >= 1 ? side * r : side) / 14) * 14);
-      var dh = Math.max(14, Math.round((r >= 1 ? side : side / r) / 14) * 14);
-      var x = input(image, dw, dh, false);
-      sess = await ort.InferenceSession.create(urls.depth, { executionProviders: ['wasm'] });
-      var feed = {}; feed[sess.inputNames[0]] = new ort.Tensor('float32', x, [1, 3, dh, dw]);
-      var res = await sess.run(feed), o = res[sess.outputNames[0]], arr = o.data;
-      var ow = o.dims[o.dims.length - 1], oh = o.dims[o.dims.length - 2];
-      var sample = [], step = Math.max(1, arr.length / 4096 | 0), i;
-      for (i = 0; i < arr.length; i += step) { sample.push(arr[i]); }
-      sample.sort(function (a, b) { return a - b; });
-      var lo = sample[Math.floor(sample.length * 0.01)] || 0, hi = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.99))] || 1, span = hi - lo;
-      if (span < 1e-4) { return ''; }
-      var norm = new Float32Array(arr.length);
-      for (i = 0; i < arr.length; i++) { norm[i] = Math.min(1, Math.max(0, (arr[i] - lo) / span)); }
-      var full = grow(norm, ow, oh);
-      var cv = document.createElement('canvas'), g = cv.getContext('2d'), d;
-      cv.width = W; cv.height = H; d = g.createImageData(W, H);
-      for (i = 0; i < N; i++) { var v = Math.round(full[i] * 255); d.data[4 * i] = d.data[4 * i + 1] = d.data[4 * i + 2] = v; d.data[4 * i + 3] = 255; }
-      g.putImageData(d, 0, 0);
-      return cv.toDataURL('image/png');
-    } catch (e) {
-      return '';
-    } finally {
-      if (sess) { try { await sess.release(); } catch (e) {} }
-    }
-  }
-  window.awDepth = async function (image, urls) {
-    ready();
-    H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H;
-    return await runDepth(image, urls);
-  };
   window.awWho = async function (image, urls, hints) {       // только люди: когда где что движется, сказал чат
     ready();
     var session = await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), a;
@@ -676,7 +637,7 @@
   // effects: то же, что ответ чата. off: место похоже, но уверенности нет, поэтому оно стоит. spares: что можно добавить.
   // seen и ms для журнала: доля места, уверенность, время
   var kept = null;
-  // urls: где лежат модели, { scene, parts, points, depth }. keep: смотрим подряд много маленьких картинок. Модель держим в памяти, людей и глубину не ищем.
+  // urls: где лежат модели, { scene, parts, points }. keep: смотрим подряд много маленьких картинок. Модель держим в памяти, людей и глубину не ищем.
   // told: что известно об огне, см. flames
   window.awLook = async function (image, urls, keep, told) {
     ready();
@@ -685,7 +646,6 @@
     H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H;
     var a = await look(session, image, false), b = await look(session, image, true), t2 = performance.now(), sure = [], unsure = [];
     if (!keep) { await session.release(); }
-    var depthUrl = keep ? '' : await runDepth(image, urls), tD = performance.now();
     var who = keep ? null : await people(image, a, b, urls), t3 = performance.now();
     var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), px, i, mean = 0; cv.width = W; cv.height = H; g.drawImage(image, 0, 0, W, H); px = g.getImageData(0, 0, W, H).data;
     for (i = 0; i < N; i++) { mean += (0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]) / N; }
@@ -781,8 +741,8 @@
     if (sky && !up && !more.list.some(function (e) { return e.type === 'stars'; })) { more.list.push({ type: 'clouds', name: 'Небо', still: true, area: sky.area, except: sky.except.concat(sky.thin) }); }      // чистое небо: плыть нечему, зато птицам есть где летать
     function about(p) { return p && { share: +p.share.toFixed(3), sure: +p.sure.toFixed(3), argue: +p.argue.toFixed(3) }; }
     lively(who).reverse().forEach(function (e) { (e.off ? unsure : sure).unshift(e); });      // человек на картинке главный: его ползунки первые
-    return { effects: sure.concat(unsure), spares: more.list, who: who && who.people.length ? { people: who.people, maps: who.maps } : null, depth: depthUrl,
-      seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean), depth: !!depthUrl, people: who ? who.people.map(function (h) { return [+(h.sure || 0).toFixed(2), +h.size.toFixed(3), h.eyes.length]; }) : [], trouble: who && who.trouble || '' },
-      ms: { load: Math.round(t1 - t0), look: Math.round(t2 - t1), depth: Math.round(tD - t2), people: Math.round(t3 - tD), rest: Math.round(performance.now() - t3) } };
+    return { effects: sure.concat(unsure), spares: more.list, who: who && who.people.length ? { people: who.people, maps: who.maps } : null,
+      seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean), people: who ? who.people.map(function (h) { return [+(h.sure || 0).toFixed(2), +h.size.toFixed(3), h.eyes.length]; }) : [], trouble: who && who.trouble || '' },
+      ms: { load: Math.round(t1 - t0), look: Math.round(t2 - t1), people: Math.round(t3 - t2), rest: Math.round(performance.now() - t3) } };
   };
 })();

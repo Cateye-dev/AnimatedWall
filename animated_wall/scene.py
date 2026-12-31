@@ -278,7 +278,7 @@ def alive(e):
     return e['type'] in ('breath', 'gaze', 'blink') or e['type'] == 'sway' and e.get('kind') in WORN
 
 
-def bake(exe, effects, background, watch=lambda browser: None, with_depth=False, meta=None):
+def bake(exe, effects, background, watch=lambda browser: None):
     """Подогнать разметку под настоящие края на картинке, один раз, в невидимом браузере. Возвращает уточнённые движения и
     маски для page(). watch(браузер): кто захочет, сможет его прервать."""
     from . import cdp, look
@@ -287,8 +287,7 @@ def bake(exe, effects, background, watch=lambda browser: None, with_depth=False,
         who = look.people(browser, background, [box for e in effects if alive(e) for box in boxes(e)]) if any(map(alive, effects)) else None
         if not who:                                       # никого не нашли: волосы качнём там, где их показал чат, а остальное убираем
             effects = [e for e in effects if not alive(e) or e['type'] == 'sway' and e.get('area')]
-        depth_url = look.depth(browser, background) if with_depth else None
-        better, masks = fit(browser, effects, background, who, depth=depth_url, meta=meta)
+        better, masks = fit(browser, effects, background, who)
         rest = found({'effects': better, 'marks': better, 'masks': masks})
         return rest.get('effects', []), rest.get('masks', '')
 
@@ -305,7 +304,8 @@ def found(rest):
 
 
 def fit(browser, effects, background, who=None, depth=None, meta=None):
-    """То же самое в уже открытом браузере. who: люди на картинке, от look.py. depth: карта глубины (data URL) или None.
+    """То же самое в уже открытом браузере. who: люди на картинке, от look.py. depth: карта глубины (data URL) или None:
+    сама программа её не считает, модели для этого в ней нет, но обои с глубиной уже есть у людей, и проверки рисуют её сами.
     meta: необязательный dict, куда складывается запечённая глубина (meta['depth'])."""
     from . import cdp
     html = f'''<!doctype html><meta charset="utf-8"><script>{''.join(path.read_text(encoding='utf-8') for path in MASKS)}</script>

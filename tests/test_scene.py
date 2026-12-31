@@ -501,9 +501,8 @@ class Engine(unittest.TestCase):
         self.assertGreater(blink, 12)
         self.assertLess(around, 5)
 
-    def test_depth_parallax_garland_bloom_and_procedural_lightning(self):
-        """Полный конвейер 2.0: Depth Anything V2 + 2.5D параллакс + гирлянда + Dual Kawase Bloom + процедурная молния + умный Inpainting."""
-        from animated_wall import look
+    def test_garland_bloom_and_procedural_lightning_with_and_without_depth(self):
+        """Гирлянда, свечение, молния и снег вместе. Глубины у новых обоев нет, но у сделанных первой сборкой 1.2.6 она есть."""
         img = Image.new('RGB', (W, H), (14, 22, 46))
         d = ImageDraw.Draw(img)
         d.rectangle((0, int(0.62 * H), W, H), fill=(18, 28, 36))
@@ -529,19 +528,24 @@ class Engine(unittest.TestCase):
                 {'type': 'light', 'name': 'Лампа', 'kind': 'lamp', 'exact': True, 'at': [80, 42], 'size': 4},
                 {'type': 'snow', 'name': 'Снег', 'area': [[0, 0], [100, 0], [100, 100], [0, 100]]},
             ]}
-            meta = {}
-            baked, masks = scene.bake(EDGE, scene.clean(data)[1], background, with_depth=True, meta=meta)
-            self.assertTrue((meta.get('depth') or {}).get('map', '').startswith('data:image/png;base64,'))
-            tw_row = scene.rows(masks, len(baked))[0]
-            self.assertGreater(tw_row.getextrema()[1][1], 50)                          # запечены уникальные ID огоньков в G-канале
-            html = scene.page('Зима 2.0', baked, masks, depth=meta['depth'])
-            self.assertEqual(scene.read_depth(html), meta['depth'])
-            r, s = check.check_text(wall.Answer(html, own=True))
-            self.assertIn('depth', [x.name for x in s.items])
-            live.check_live(EDGE, html, s, r, background, own=True)
-        self.assertEqual(r.block, [])
-        self.assertEqual(r.facts['dead'], [])
-        self.assertTrue(all(r.facts[k] for k in ('alive', 'moves', 'pause', 'fits', 'exact', 'music')), r.facts)
+            near = Image.linear_gradient('L').resize((W, H))
+            ImageDraw.Draw(near).polygon([(int(0.5 * W), int(0.24 * H)), (int(0.32 * W), int(0.88 * H)), (int(0.68 * W), int(0.88 * H))], fill=235)
+            near.convert('RGB').save(Path(folder, 'near.png'))
+            drawn = 'data:image/png;base64,' + base64.b64encode(Path(folder, 'near.png').read_bytes()).decode()
+            for depth in (None, drawn):
+                with self.subTest(depth=bool(depth)):
+                    meta = {}
+                    with cdp.Browser(EDGE) as browser:
+                        baked, masks = scene.fit(browser, scene.clean(data)[1], background, depth=depth, meta=meta)
+                    self.assertGreater(scene.rows(masks, len(baked))[0].getextrema()[1][1], 50)          # запечены уникальные ID огоньков в G-канале
+                    html = scene.page('Зима 2.0', baked, masks, depth=meta.get('depth'))
+                    self.assertEqual(scene.read_depth(html), meta.get('depth'))
+                    r, s = check.check_text(wall.Answer(html, own=True))
+                    self.assertEqual('depth' in [x.name for x in s.items], bool(depth))
+                    live.check_live(EDGE, html, s, r, background, own=True)
+                    self.assertEqual(r.block, [])
+                    self.assertEqual(r.facts['dead'], [])
+                    self.assertTrue(all(r.facts[k] for k in ('alive', 'moves', 'pause', 'fits', 'exact', 'music')), r.facts)
 
 
 if __name__ == '__main__':

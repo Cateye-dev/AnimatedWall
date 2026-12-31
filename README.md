@@ -53,7 +53,6 @@ No API keys. No coding. No GPU required.
 
 ## What's new in 1.2.6
 
-- **Depth.** The program works out what is near and what is far, offline. Move the new **Depth** slider and the near things shift a little against the far ones, following the mouse. It starts at zero.
 - **Fairy lights.** The bulbs on a Christmas tree twinkle one by one, each in its own colour.
 - **Lamps and candles in their real colour**, with a soft glow around everything bright.
 - **Lightning on any sky.** Press **Add** or write “lightning” in your own language.

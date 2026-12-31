@@ -14,11 +14,11 @@ MODEL = HERE / 'model'                                 # откуда что в�
 KINDS = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream'}
 WAIT = 300                                             # секунд: здесь две-три, на старом ноутбуке намного дольше
 PAGE = '''<!doctype html><meta charset="utf-8"><script src="/ort.wasm.min.js"></script><script src="/grid.js"></script><script src="/people.js"></script><script src="/look.js"></script>
-<script>var urls = { scene: '/model.onnx', depth: '/depth.onnx', parts: '/parts.onnx', points: '/points.onnx', face: '/face.onnx', iris: '/iris.onnx', pose: '/pose.onnx', animal: '/animal.onnx' }, i = new Image();
+<script>var urls = { scene: '/model.onnx', parts: '/parts.onnx', points: '/points.onnx', face: '/face.onnx', iris: '/iris.onnx', pose: '/pose.onnx', animal: '/animal.onnx' }, i = new Image();
 i.onload = function () { %s.then(function (r) { window.done = { found: r }; }, function (e) { window.failed = String(e && e.stack || e); }); }; i.src = '/background.jpg';</script>'''
 
 
-PEOPLE = ('people.js', 'depth.onnx', 'parts.onnx', 'points.onnx', 'face.onnx', 'iris.onnx', 'pose.onnx', 'animal.onnx')
+PEOPLE = ('people.js', 'parts.onnx', 'points.onnx', 'face.onnx', 'iris.onnx', 'pose.onnx', 'animal.onnx')
 
 
 def files(*skip):
@@ -73,11 +73,6 @@ def see(browser, background, fire=0):
 def people(browser, background, hints=()):
     """Только люди, когда всё остальное уже разметил чат. hints: где он их показал, [x0, y0, x1, y1] в долях. None: никого."""
     return ask(browser, background, f'awWho(i, urls, {json.dumps([list(box) for box in hints])})')
-
-
-def depth(browser, background):
-    """Карта глубины сцены (Depth Anything V2 Small), data URL PNG или ''."""
-    return ask(browser, background, 'awDepth(i, urls)') or ''
 
 
 def ask(browser, background, call):
