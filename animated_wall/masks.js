@@ -411,6 +411,12 @@
         m = guided(m, step < 3 ? 6 : 4, 0.0012);
       }
       m = map(each(guided(behind(each(m, 0.4, 0.8), area, cut, true), 14, 0.002), 0.35, 0.95), creep(lab, m, cut), Math.max);      // светлое облако посреди неба тоже небо. Где края не видно, маска сходит на нет широко
+      if (polys(e.except).length) {                          // тонкие тёмные ветки/иголки, торчащие из-за грубого except, не замазываем облаками
+        var skyLum = mean(guide, 16), nearObj = mean(m.map(function (v) { return v < 0.35 ? 1 : 0; }), 8);
+        for (i = 0; i < N; i++) {
+          if (m[i] > 0.08 && nearObj[i] > 0.04 && guide[i] < skyLum[i] - 0.13) { m[i] = 0; }
+        }
+      }
       return map(m, mean(m, 1), Math.min);
     }
     for (step = 0; step < 3; step++) {
@@ -451,19 +457,154 @@
     }
     return { at: [found[0] / W, found[1] / H], size: found[2] / H };
   }
-  function snap(lab, e) {
+  function snapColor(px, cx, cy, r) {
+    var r0 = Math.max(2, r * 1.15), r1 = Math.max(r0 + 3, r * 2.4), x, y, sr = 0, sg = 0, sb = 0, sw = 0;
+    for (y = Math.max(0, Math.floor(cy - r1)); y <= Math.min(H - 1, Math.ceil(cy + r1)); y++) {
+      for (x = Math.max(0, Math.floor(cx - r1)); x <= Math.min(W - 1, Math.ceil(cx + r1)); x++) {
+        var d = Math.hypot(x - cx, y - cy), j = y * W + x, pr = px[4 * j], pg = px[4 * j + 1], pb = px[4 * j + 2], mx = Math.max(pr, pg, pb), mn = Math.min(pr, pg, pb), sat = mx > 1 ? (mx - mn) / mx : 0;
+        if (d >= r0 && d <= r1 && mx > 75) { var w = (mx / 255) * (0.25 + 1.8 * sat); sr += pr * w; sg += pg * w; sb += pb * w; sw += w; }
+      }
+    }
+    if (sw < 1.5) { return null; }
+    var mr = sr / sw, mg = sg / sw, mb = sb / sw, m = Math.max(mr, mg, mb, 1), k = m < 230 ? Math.min(245 / m, 1.8) : 1;
+    return '#' + [mr, mg, mb].map(function (v) { var z = Math.min(255, Math.max(0, Math.round(v * k))); return (z < 16 ? '0' : '') + z.toString(16).toUpperCase(); }).join('');
+  }
+  function snap(lab, px, e) {
     if (!e.at || e.size > 0.1) { return null; }
     if (e.kind === 'moon' || e.kind === 'sun') { return moon(lab[0], e); }
-    var cx = e.at[0] * W, cy = e.at[1] * H, R = Math.max(0.07, (e.size || 0) * 1.5) * H, L = lab[0], best = -99, from = -1, sum = 0, n = 0, x, y, i, far, seen = new Uint8Array(N), stack, area = 0, sx = 0, sy = 0;
+    var cx = e.at[0] * W, cy = e.at[1] * H;
+    var R = e.exact ? Math.min(0.03 * H, Math.max(4, (e.size || 0.015) * H * 1.15)) : Math.max(0.055, (e.size || 0) * 1.4) * H;
+    var E = new Float32Array(N), i, x, y;
+    var x0 = Math.max(0, Math.floor(cx - R * 2.4)), x1 = Math.min(W - 1, Math.ceil(cx + R * 2.4));
+    var y0 = Math.max(0, Math.floor(cy - R * 2.4)), y1 = Math.min(H - 1, Math.ceil(cy + R * 2.4));
+    for (y = y0; y <= y1; y++) { for (x = x0; x <= x1; x++) { i = y * W + x; E[i] = Math.max(px[4 * i], px[4 * i + 1], px[4 * i + 2]) / 255 * 100; } }
+    var best = -99, from = -1, sum = 0, n = 0, far, ring = [];
     for (y = Math.max(0, Math.ceil(cy - R)); y < Math.min(H, cy + R); y++) { for (x = Math.max(0, Math.ceil(cx - R)); x < Math.min(W, cx + R); x++) {
       far = Math.hypot(x - cx, y - cy) / R; if (far > 1) { continue; }
-      i = y * W + x; sum += L[i]; n++; if (L[i] - 18 * far * far > best) { best = L[i] - 18 * far * far; from = i; } } }
-    if (from < 0 || L[from] < sum / n + 12) { return null; }   // ничего яркого рядом нет: верим чату
-    stack = [from]; seen[from] = 1;
-    while (stack.length) { i = stack.pop(); x = i % W; y = i / W | 0; area++; sx += x; sy += y;
-      [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y ? i - W : -1, y < H - 1 ? i + W : -1].forEach(function (j) { if (j >= 0 && !seen[j] && L[j] > L[from] - 12 && Math.hypot(j % W - cx, (j / W | 0) - cy) < R * 2.2) { seen[j] = 1; stack.push(j); } }); }
-    if (area > 5 * R * R) { return null; }                     // светло везде: это не лампа, а день
-    return { at: [(sx / area + 0.5) / W, (sy / area + 0.5) / H], size: Math.max(0.006, Math.sqrt(area / Math.PI) * 1.2 / H) };
+      i = y * W + x; sum += E[i]; n++;
+      var score = E[i] - (e.exact ? 28 : 34) * far * far;
+      if (score > best) { best = score; from = i; }
+    } }
+    if (from < 0 || E[from] < sum / (n || 1) + 10) { return null; }
+    var px0 = from % W, py0 = from / W | 0;
+    for (y = y0; y <= y1; y++) { for (x = x0; x <= x1; x++) {
+      var d0 = Math.hypot(x - px0, y - py0);
+      if (d0 >= R * 1.2 && d0 <= R * 2.2) { ring.push(E[y * W + x]); }
+    } }
+    ring.sort(function (a, b) { return a - b; });
+    var bg = ring.length ? ring[ring.length >> 2] : sum / (n || 1);
+    var peak = E[from], cut = bg + 0.55 * (peak - bg), maxDist = Math.max(6, R * 1.5);
+    var seen = new Uint8Array(N), stack = [from], area = 0, sx = 0, sy = 0, sw = 0; seen[from] = 1;
+    while (stack.length) {
+      i = stack.pop(); x = i % W; y = i / W | 0;
+      var wt = Math.max(0.5, E[i] - bg); wt *= wt;
+      area++; sx += x * wt; sy += y * wt; sw += wt;
+      [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y ? i - W : -1, y < H - 1 ? i + W : -1].forEach(function (j) {
+        if (j >= 0 && !seen[j] && E[j] >= cut && Math.hypot(j % W - px0, (j / W | 0) - py0) <= maxDist) { seen[j] = 1; stack.push(j); }
+      });
+    }
+    if (area > 4 * R * R) { return null; }                     // светло везде: это не лампа, а день
+    var fx = sx / sw, fy = sy / sw, rad = Math.max(0.006, Math.sqrt(area / Math.PI) * 1.25 / H);
+    var out = { at: [(fx + 0.5) / W, (fy + 0.5) / H], size: rad };
+    if (!e.color) { var col = snapColor(px, fx, fy, rad * H); if (col) { out.color = col; } }
+    return out;
+  }
+
+  // Запечённая карта огоньков для twinkle (гирлянды, огни города, окна, вывески):
+  // R = область/огоньки, G (power) = уникальный ID каждого связного огонька (0..1), B (tint) = ядро + мягкий ореол.
+  function twinkleMap(e, m, px) {
+    var E = new Float32Array(N), i, x, y;
+    for (i = 0; i < N; i++) { E[i] = Math.max(px[4 * i], px[4 * i + 1], px[4 * i + 2]); }
+    var bgS = mean(E, 4), bgM = mean(E, 12), bgL = mean(E, 22), peaks = new Uint8Array(N);
+    for (i = 0; i < N; i++) {
+      if (m[i] < 0.08) { continue; }
+      var hp = Math.max(E[i] - bgS[i], E[i] - bgM[i], 0.85 * (E[i] - bgL[i]));
+      if ((E[i] > 152 && hp > 24) || (E[i] > 212 && hp > 14)) { peaks[i] = 1; }
+    }
+    var list = awPieces(peaks, W, H).filter(function (s) { return s.list.length >= 1 && s.list.length <= 0.015 * N; });
+    if (!list.length) { return m; }
+    var idMap = new Float32Array(N), halo = new Float32Array(N), dist = new Int16Array(N).fill(-1), ownRad = new Float32Array(N);
+    var q = new Int32Array(N), qh = 0, qt = 0, maxR = 14;
+    list.forEach(function (s, idx) {
+      var cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2;
+      var id = 0.06 + 0.90 * (((idx + 1) * 0.6180339887 + cx * 0.0137 + cy * 0.0293) % 1);
+      var rad = Math.max(2.2, Math.min(9, Math.sqrt(s.list.length / Math.PI) * 1.65));
+      s.list.forEach(function (j) {
+        idMap[j] = id; halo[j] = 1; dist[j] = 0; ownRad[j] = rad; q[qt++] = j;
+      });
+    });
+    while (qh < qt) {
+      i = q[qh++]; var d0 = dist[i]; if (d0 >= maxR) { continue; }
+      x = i % W; y = i / W | 0;
+      var nb = [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y ? i - W : -1, y < H - 1 ? i + W : -1];
+      for (var k = 0; k < 4; k++) {
+        var j = nb[k];
+        if (j >= 0 && dist[j] < 0) {
+          dist[j] = d0 + 1; idMap[j] = idMap[i]; ownRad[j] = ownRad[i];
+          var sigma = ownRad[i];
+          halo[j] = Math.exp(-((d0 + 1) * (d0 + 1)) / (2 * sigma * sigma)) * 0.85;
+          q[qt++] = j;
+        }
+      }
+    }
+    var outM = new Float32Array(N);
+    for (i = 0; i < N; i++) {
+      var region = Math.min(1, m[i] * 1.6);
+      outM[i] = Math.max(m[i] * 0.45, Math.min(1, halo[i] * region));
+      halo[i] *= region;
+      if (region < 0.05) { idMap[i] = 0; }
+    }
+    e.power = idMap; e.tint = halo;
+    return outM;
+  }
+
+  // Уточнение карты глубины (guided filter по цвету картинки), запекание псевдо-3D нормалей (G=Nx, B=Ny) и inpainting разрывов глубины
+  function bakeDepth(depthImg, px) {
+    if (!depthImg) { return null; }
+    var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, x, y;
+    cv.width = W; cv.height = H; g.drawImage(depthImg, 0, 0, W, H);
+    var raw = g.getImageData(0, 0, W, H).data, d0 = new Float32Array(N);
+    for (i = 0; i < N; i++) { d0[i] = raw[4 * i] / 255; }
+    var dRef = guided(d0, 4, 0.0012), dSm = mean(dRef, 2);
+    var out = g.createImageData(W, H), hole = new Uint8Array(N), cliff = 0;
+    for (y = 0; y < H; y++) {
+      for (x = 0; x < W; x++) {
+        i = y * W + x;
+        var xl = x ? i - 1 : i, xr = x < W - 1 ? i + 1 : i, yu = y ? i - W : i, yd = y < H - 1 ? i + W : i;
+        var gx = (dSm[xr] - dSm[xl]) * 4.5, gy = (dSm[yd] - dSm[yu]) * 4.5, nz = 0.32, nl = Math.hypot(gx, gy, nz) || 1;
+        out.data[4 * i] = Math.min(255, Math.max(0, Math.round(dRef[i] * 255)));
+        out.data[4 * i + 1] = Math.min(255, Math.max(0, Math.round(128 + 127 * (-gx / nl))));
+        out.data[4 * i + 2] = Math.min(255, Math.max(0, Math.round(128 + 127 * (-gy / nl))));
+        out.data[4 * i + 3] = 255;
+        // отмечаем ближнюю сторону резких разрывов глубины для 2.5D-параллакса
+        var x2l = Math.max(0, x - 3), x2r = Math.min(W - 1, x + 3), y2u = Math.max(0, y - 3), y2d = Math.min(H - 1, y + 3);
+        var minNb = Math.min(dRef[y * W + x2l], dRef[y * W + x2r], dRef[y2u * W + x], dRef[y2d * W + x]);
+        if (dRef[i] - minNb > 0.13) { hole[i] = 1; cliff++; }
+      }
+    }
+    g.putImageData(out, 0, 0);
+    var mapUrl = cv.toDataURL('image/png'), backUrl = '', backCut = null;
+    if (cliff > 30 && window.awInpaint) {
+      // расширяем полосу дыры на 6px строго в сторону переднего плана (где dRef выше фона)
+      var wide = hole.slice();
+      for (y = 0; y < H; y++) {
+        for (x = 0; x < W; x++) {
+          i = y * W + x; if (!hole[i]) { continue; }
+          var refD = dRef[i];
+          for (var dy = -5; dy <= 5; dy++) {
+            var ny = y + dy; if (ny < 0 || ny >= H) { continue; }
+            for (var dx = -5; dx <= 5; dx++) {
+              var nx = x + dx; if (nx < 0 || nx >= W) { continue; }
+              var j = ny * W + nx;
+              if (dRef[j] >= refD - 0.05) { wide[j] = 1; }
+            }
+          }
+        }
+      }
+      var filled = window.awInpaint(px, wide, W, H, 12);
+      if (filled) { backUrl = filled.url; backCut = filled.cut; }
+    }
+    return { map: mapUrl, back: backUrl, bcut: backCut, raw: dRef };
   }
 
   function blend(m) {                                        // цвет неба вокруг, продолженный под луну и скалы: от 0 до 1
@@ -618,14 +759,15 @@
   }
 
   // Готово: картинка с масками, одна под другой, и рамки областей в долях. Красный: где движется, зелёный: насколько сильно
-  window.awFindMasks = function (image, effects, who) {      // у движения edge: какой край искать (scene.py, EDGES). who: люди от people.js, { people, maps: картинка в два ряда }
+  window.awFindMasks = function (image, effects, who, depthImg) {      // у движения edge: какой край искать (scene.py, EDGES). who: люди от people.js, { people, maps: картинка в два ряда }
     A = image.naturalWidth / image.naturalHeight; H = Math.round(W / A); N = W * H;
     var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, guide, taken, disc, masks = [], pane = null, flash = null, beam = null, dark = null;
     cv.width = W; cv.height = H; g.drawImage(image, 0, 0, W, H);
     var px = g.getImageData(0, 0, W, H).data, lab = colours(px), t = tree(lab, pieces(lab, 30, 14, 700));
     var c = palette(lab); guide = new Float32Array(N); taken = new Float32Array(N); disc = new Float32Array(N);
     for (i = 0; i < N; i++) { guide[i] = (px[4 * i] * 0.3 + px[4 * i + 1] * 0.59 + px[4 * i + 2] * 0.11) / 255; }
-    var lights = effects.map(function (e) { return e.type === 'light' ? snap(lab, e) : null; });
+    var depthOut = depthImg ? bakeDepth(depthImg, px) : null;
+    var lights = effects.map(function (e) { return e.type === 'light' ? snap(lab, px, e) : null; });
     if (who) {
       var ts = Math.max(32, who.maps.naturalHeight - 2 * H);
       cv.height = 2 * H + ts; g.drawImage(who.maps, 0, 0); var rows = g.getImageData(0, 0, W, 2 * H).data, eyes = g.getImageData(0, 2 * H, W, ts).data; cv.height = H; who = { people: who.people };
@@ -650,7 +792,7 @@
       }
       if (e.type === 'rain' && e.glass) { pane = masks[n] = shape(g, e, px, guide, t, c, lab, disc); }
     });
-    effects.forEach(function (e, n) { if (e.type === 'lightning') { masks[n] = bolt(g, e, image, effects, taken); flash = flash ? map(flash, masks[n], Math.max) : masks[n]; } });
+    effects.forEach(function (e, n) { if (e.type === 'lightning' && !e.fresh) { masks[n] = bolt(g, e, image, effects, taken); flash = flash ? map(flash, masks[n], Math.max) : masks[n]; } });
     effects.forEach(function (e, n) {
       if (masks[n]) { return; }
       var m = shape(g, e, px, guide, t, c, lab, disc), all = 0, seen = 0;
@@ -660,6 +802,7 @@
       if (e.type === 'stars' && flash) { m = map(m, flash, function (a, b) { return a * (1 - b); }); }      // молния не звезда: она не мерцает
       if (flash && (e.type === 'clouds' || e.type === 'stars')) { var night = dusk(flash, map(whole, taken, function (a, b) { return a * (1 - b); }), px); dark = dark ? dark.map(function (v, ch) { return map(v, night[ch], Math.min); }) : night; }
       if (pane && e.area) { for (i = 0; i < N; i++) { all += m[i]; seen += m[i] * pane[i]; } if (seen > 0.5 * all) { m = map(m, pane, mul); } }      // это тоже за окном: на раму и мебель не заходит
+      if (e.type === 'twinkle') { m = twinkleMap(e, m, px); }
       if (e.type === 'clouds' && !e.still) {
         var free = beam ? map(m, beam, function (a, b) { return a * (1 - b); }) : m;      // небо без луча и молнии: его и несёт ветер
         if (flash) { var by = mean(m, 6), cut = each(mean(flash, 4), 0.02, 0.2); free = map(free, cut, function (a, b) { return a * (1 - b); }); m = m.map(function (v, i) { return Math.max(v, flash[i] * smooth(0.2, 0.5, by[i])); }); }      // тучи идут и там, где была молния
@@ -669,9 +812,21 @@
       }
       masks[n] = m;
     });
-    effects.forEach(function (e) { if (e.type === 'lightning') { e.power = dark ? dark[1] : new Float32Array(N).fill(1); e.tint = dark ? dark[2] : e.power; } });      // у молнии зелёный и синий: насколько темнее рядом с ней между вспышками
+    // умный inpainting фона за качающимися объектами (sway: ветки, шторы, волосы, одежда) вместо мыльного spread()
+    if (window.awInpaint) {
+      effects.forEach(function (e, n) {
+        if (e.type !== 'sway' || !masks[n] || (lights[n] && lights[n].lost)) { return; }
+        var m = masks[n], b = edges(m); if (!b) { return; }
+        var hole = new Uint8Array(N), cnt = 0;
+        for (i = 0; i < N; i++) { if (m[i] > 0.22) { hole[i] = 1; cnt++; } }
+        if (cnt < 30 || cnt > 0.65 * N) { return; }
+        var filled = window.awInpaint(px, hole, W, H, 16, b);
+        if (filled) { lights[n] = Object.assign(lights[n] || {}, { back: filled.url, bcut: filled.cut }); }
+      });
+    }
+    effects.forEach(function (e) { if (e.type === 'lightning' && !e.fresh) { e.power = dark ? dark[1] : new Float32Array(N).fill(1); e.tint = dark ? dark[2] : e.power; } });      // у молнии зелёный и синий: насколько темнее рядом с ней между вспышками
     cv.height = H * effects.length;
     masks.forEach(function (m, n) { var d = g.createImageData(W, H); for (i = 0; i < N; i++) { d.data[4 * i] = d.data[4 * i + 2] = Math.round(255 * m[i]); d.data[4 * i + 1] = effects[n].power ? Math.round(255 * effects[n].power[i]) : d.data[4 * i]; if (effects[n].tint) { d.data[4 * i + 2] = Math.round(255 * effects[n].tint[i]); } d.data[4 * i + 3] = 255; } g.putImageData(d, 0, H * n); });
-    return { masks: cv.toDataURL('image/png'), boxes: masks.map(function (m, n) { return effects[n].area ? edges(m) : null; }), lights: lights };
+    return { masks: cv.toDataURL('image/png'), boxes: masks.map(function (m, n) { return effects[n].area ? edges(m) : null; }), lights: lights, depth: depthOut ? { map: depthOut.map, back: depthOut.back, bcut: depthOut.bcut } : null };
   };
 })();

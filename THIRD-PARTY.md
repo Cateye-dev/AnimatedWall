@@ -12,6 +12,7 @@ sky, the water, people and other places on a picture and to understand short wis
 | anime-face-detector, HRNetV2 landmark weights converted to ONNX, half precision (`points.onnx`): 28 points of a drawn face | MIT, Copyright (c) 2021 hysts | `anime-face-detector.txt` | https://github.com/hysts/anime-face-detector, https://huggingface.co/hysts/anime-face-detector-hrnetv2 |
 | MediaPipe Face Landmarker & Iris, converted to ONNX, half precision (`face.onnx`, `iris.onnx`): 478 facial landmarks, eyelid contours and iris rings | Apache License 2.0 | `mediapipe.txt` | https://github.com/google-ai-edge/mediapipe |
 | RTMPose (Body7 & AP-10K), converted to ONNX (`pose.onnx` FP16, `animal.onnx` INT8): 17 human and 17 animal body keypoints (shoulders, elbows, wrists, hips, knees, ankles, paws, tail) | Apache License 2.0 | `rtmpose.txt` | https://github.com/open-mmlab/mmpose |
+| Depth Anything V2 Small, converted to ONNX and reduced to 8 bits (`depth.onnx`): monocular depth map for 2.5D parallax, depth-aware lighting and particles | Apache License 2.0 | `depth-anything.txt` | https://github.com/DepthAnything/Depth-Anything-V2, https://huggingface.co/onnx-community/depth-anything-v2-small |
 | ONNX Runtime Web 1.31.1 (`ort.*`, `ort-wasm-*`) | MIT, and the licenses of the libraries inside it | `onnxruntime.txt`, `onnxruntime-others.txt` | https://github.com/microsoft/onnxruntime |
 
 EfficientViT-Seg was trained on the ADE20K data set. Its pictures are for non-commercial research only and are not part of

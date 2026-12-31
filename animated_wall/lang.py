@@ -117,10 +117,10 @@ EN = {
     'Сделано в Animated Wall.': 'Made with Animated Wall.',
     'Вода': 'Water', 'Облака': 'Clouds', 'Звёзды': 'Stars', 'Дождь': 'Rain', 'Снег': 'Snow', 'Огонь': 'Fire', 'Свет': 'Light',
     'Пар': 'Steam', 'Туман': 'Fog', 'Ветки': 'Branches', 'Лучи': 'Rays', 'Молнии': 'Lightning', 'Огоньки': 'Glow', 'Огни': 'Lights',
-    'Скорость': 'Speed', 'Сочность': 'Vividness', 'Под музыку': 'React to music',
+    'Скорость': 'Speed', 'Глубина': 'Depth', 'Сочность': 'Vividness', 'Под музыку': 'React to music',
 
     # что программа нашла на картинке сама и что умеет добавить
-    'Небо': 'Sky', 'Луна': 'Moon', 'Солнце': 'Sun', 'Море': 'Sea', 'Лампа': 'Lamp', 'Свеча': 'Candle', 'Свет в окнах': 'Lit windows',
+    'Небо': 'Sky', 'Луна': 'Moon', 'Солнце': 'Sun', 'Море': 'Sea', 'Лампа': 'Lamp', 'Свеча': 'Candle', 'Гирлянда': 'Fairy lights', 'Свет в окнах': 'Lit windows',
     'Деревья': 'Trees', 'Растения': 'Plants', 'Шторы': 'Curtains', 'Флаги': 'Flags', 'Лодка': 'Boat', 'Вывески': 'Signs',
     'Дыхание': 'Breathing', 'Дыхание человека': 'Person breathing', 'Дыхание животного': 'Animal breathing', 'Грудь': 'Chest', 'Руки': 'Arms', 'Бёдра': 'Hips', 'Ноги': 'Legs', 'Взгляд за мышкой': 'Eyes follow the mouse', 'Моргание': 'Blinking', 'Волосы': 'Hair', 'Одежда': 'Clothes',
     'Дождь за окном': 'Rain outside', 'Снег за окном': 'Snow outside', 'Светлячки': 'Fireflies', 'Пылинки': 'Dust', 'Луч': 'Beam of light', 'Молния': 'Lightning',

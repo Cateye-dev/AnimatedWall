@@ -20,8 +20,8 @@ KINDS = {name: re.compile(words, re.I) for name, words in {
     'water': r'\bвод[аеуыо]|\bмор[еяю]|\bозер|\bреч?к|\bрек[аеиу]|\bволн|\bприбо|\bруч(?:ей|ь)|\bводопад|\bряб(?:ь|и)|\bwater|\bsea\b|\bocean|\blake|\briver|\bwave(?!s? (?:his|her|its|their|a)\b)|\bstream',
     'clouds': r'\bнеб[аоеу]|\bоблак|\bтуч|\bsky|\bcloud',
     'fire': r'\bог(?:онь\b|ня|не(?!й|нн))|\bкост[её]?р|\bкамин|\bплам|\bуг(?:л(?:и|ей|ях)\b|оль)|\bлав(?:[аеуы]|ой)\b|\bfire(?!f|w)|\bflame|\blava\b',
-    'light': r'\bламп|\bсвеч|\bфонар|\bлун[аеуы]|\bсолнц|\bгирлянд|\bсвет(?:а|ом|у|ит|ят|ить)?\b|\blamp|\bcandle|\blantern|\bmoon|\bsun\b|\blight',
-    'twinkle': r'\bок(?:на|нах|ошк)|\bгород|\bwindow|\bcity',
+    'light': r'\bламп|\bсвеч|\bфонар|\bлун[аеуы]|\bсолнц|\bсвет(?:а|ом|у|ит|ят|ить)?\b|\blamp|\bcandle|\blantern|\bmoon|\bsun\b|\blight',
+    'twinkle': r'\bок(?:на|нах|ошк)|\bгород|\bгирлянд|\bwindow|\bcity|\bfairy lights?|\bstring lights?',
     'sway': r'\bвет(?:ер|р)|\bwind(?!ow)',
     'branch': r'\bвет(?:к|в)|\bлист(?:ья|в)|\bтрав|\bдерев|\bфлаг|\bштор|\bзанавес|\bbranch|\bleaves|\bgrass|\btree|\bflag|\bcurtain',
     'hair': r'\bволос|\bпряд[ьи]|\bлокон|\bч[её]лк|\bприч[её]ск|\bкос(?:а|ы|ички)\b|\bhair|\bbraid',
@@ -32,7 +32,6 @@ KINDS = {name: re.compile(words, re.I) for name, words in {
             r'|\bgaze|\blook(?:s|ing)?\W+at|\beyes?\W+(?:\w+\W+)?(?:follow|mov|track)|\b(?:follow|watch)\w*\W+(?:the\W+)?(?:mouse|cursor)',
     'smoke': r'\bпар\b|\bпара\b|\bдым(?!к)|\bsteam|\bsmoke',
     'rays': r'\bлуч|\bray|\bbeam',
-    'lightning': r'\bмолни|\bгроз[аеуы]|\blightning|\bthunder',
 }.items()}
 NOT = re.compile(r'(?:\b(?:без|не|нет|убери|убрать|no|not|without|remove)\W+(?:\w+\W+)?)$', re.I)      # «без дождя», «no more rain»
 STILL = re.compile(r'\w*\W+(?:\w+\W+){0,2}?(?:не\W+(?:\w+\W+)?(?:двиг|движ|шевел|кача|колы|развев|морга|дыш|лет|пада|ид[её]т|плы|теч|мерца|гор|нуж|надо)|неподвижн|замер|застыл'
@@ -72,7 +71,7 @@ JUST = re.compile(r'(?=.*(?:\bожив|\bжив|\bанимир|\bдвига|\bд
                   r'|pictures?|image|photo|wallpaper|background|scene|alive|life|live|living|animated?|moves?|moving)\b\W*)+', re.I)
 COLORED = re.compile(r'^\W*(?:[\w-]+\W+)?[\w-]+\W*$')      # «красные и жёлтые листья»: до «и» только прилагательное
 SURE = 0.4                                             # с такой уверенностью модель почти не ошибается
-MEANS = {'waves': ('water',), 'light': ('light', 'rays', 'twinkle'), 'clouds': ('clouds', 'stars')}      # как её вещи называются у движка
+MEANS = {'waves': ('water',), 'light': ('light', 'rays', 'twinkle'), 'twinkle': ('twinkle', 'light'), 'clouds': ('clouds', 'stars')}      # как её вещи называются у движка
 
 
 def just(text):

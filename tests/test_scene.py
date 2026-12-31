@@ -473,6 +473,48 @@ class Engine(unittest.TestCase):
         for early, late in zip(*shots):
             self.assertLess(max(x[1] for x in ImageChops.difference(early, late).getextrema()), 6)
 
+    def test_depth_parallax_garland_bloom_and_procedural_lightning(self):
+        """Полный конвейер 2.0: Depth Anything V2 + 2.5D параллакс + гирлянда + Dual Kawase Bloom + процедурная молния + умный Inpainting."""
+        from animated_wall import look
+        img = Image.new('RGB', (W, H), (14, 22, 46))
+        d = ImageDraw.Draw(img)
+        d.rectangle((0, int(0.62 * H), W, H), fill=(18, 28, 36))
+        # Силуэт ёлки на переднем плане с 16 яркими огоньками гирлянды + ветка для sway inpainting
+        d.polygon([(int(0.5 * W), int(0.24 * H)), (int(0.32 * W), int(0.88 * H)), (int(0.68 * W), int(0.88 * H))], fill=(18, 52, 28))
+        d.polygon([(0, int(0.25 * H)), (int(0.22 * W), int(0.32 * H)), (int(0.18 * W), int(0.56 * H)), (0, int(0.60 * H))], fill=(22, 46, 30))
+        colors = ((255, 220, 110), (255, 75, 65), (75, 200, 255), (90, 245, 130))
+        for idx, (bx, by) in enumerate(((0.50, 0.34), (0.46, 0.42), (0.54, 0.43), (0.43, 0.52), (0.50, 0.51), (0.57, 0.53),
+                                        (0.40, 0.62), (0.47, 0.61), (0.54, 0.63), (0.60, 0.64), (0.37, 0.74), (0.45, 0.73),
+                                        (0.53, 0.74), (0.62, 0.75), (0.42, 0.82), (0.58, 0.82))):
+            cx, cy = round(bx * W), round(by * H)
+            d.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), fill=colors[idx % 4])
+            d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=(255, 255, 255))
+        d.ellipse((int(0.80 * W) - 18, int(0.42 * H) - 18, int(0.80 * W) + 18, int(0.42 * H) + 18), fill=(70, 210, 255))
+        d.ellipse((int(0.80 * W) - 7, int(0.42 * H) - 7, int(0.80 * W) + 7, int(0.42 * H) + 7), fill=(255, 255, 255))
+        with tempfile.TemporaryDirectory() as folder:
+            background = Path(folder, 'background.jpg')
+            img.save(background, quality=95)
+            data = {'effects': [
+                {'type': 'twinkle', 'name': 'Гирлянда', 'kind': 'garland', 'area': [[30, 22], [70, 22], [70, 90], [30, 90]]},
+                {'type': 'lightning', 'name': 'Молнии', 'fresh': True, 'area': [[0, 0], [100, 0], [100, 58], [0, 58]]},
+                {'type': 'sway', 'name': 'Ветки', 'kind': 'foliage', 'anchor': 'left', 'area': [[0, 22], [24, 22], [24, 62], [0, 62]]},
+                {'type': 'light', 'name': 'Лампа', 'kind': 'lamp', 'exact': True, 'at': [80, 42], 'size': 4},
+                {'type': 'snow', 'name': 'Снег', 'area': [[0, 0], [100, 0], [100, 100], [0, 100]]},
+            ]}
+            meta = {}
+            baked, masks = scene.bake(EDGE, scene.clean(data)[1], background, with_depth=True, meta=meta)
+            self.assertTrue((meta.get('depth') or {}).get('map', '').startswith('data:image/png;base64,'))
+            tw_row = scene.rows(masks, len(baked))[0]
+            self.assertGreater(tw_row.getextrema()[1][1], 50)                          # запечены уникальные ID огоньков в G-канале
+            html = scene.page('Зима 2.0', baked, masks, depth=meta['depth'])
+            self.assertEqual(scene.read_depth(html), meta['depth'])
+            r, s = check.check_text(wall.Answer(html, own=True))
+            self.assertIn('depth', [x.name for x in s.items])
+            live.check_live(EDGE, html, s, r, background, own=True)
+        self.assertEqual(r.block, [])
+        self.assertEqual(r.facts['dead'], [])
+        self.assertTrue(all(r.facts[k] for k in ('alive', 'moves', 'pause', 'fits', 'exact', 'music')), r.facts)
+
 
 if __name__ == '__main__':
     unittest.main()

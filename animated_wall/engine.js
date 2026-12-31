@@ -39,14 +39,19 @@
   function v2(x, y) { return 'vec2(' + f(x) + ', ' + f(y) + ')'; }
   function v3(hex) { return 'vec3(' + [1, 3, 5].map(function (i) { return f(parseInt(hex.substr(i, 2), 16) / 255); }).join(', ') + ')'; }
   function common() {
+    var hasD = depthLayer > 0, hasDB = depthBackLayer > 0;
     return ['#version 300 es', 'precision highp float; precision highp sampler2DArray;',
-    'uniform sampler2D P, N, M0, M1, M2; uniform sampler2DArray F; uniform vec2 R, breath; uniform vec4 LOOK[6], BODY[4], PHYS, SWAY; uniform float T, L, K[' + MOST + '], G[' + MOST + '], SHUT[3], juice, beat; out vec4 O;',
+    'uniform sampler2D P, N, M0, M1, M2; uniform sampler2DArray F; uniform vec2 R, breath, cam; uniform vec4 LOOK[6], BODY[4], PHYS, SWAY; uniform float T, Te, L, K[' + MOST + '], G[' + MOST + '], SHUT[3], juice, beat, depthK, lowQ; out vec4 O;',
     'const float A = ' + f(A) + ';',
     'vec3 pic(vec2 u) { return textureLod(P, u, L).rgb; }',
     'vec3 lod(vec2 u, float l) { return textureLod(P, u, l).rgb; }',
     'vec3 fill(vec2 u, float n) { return textureLod(F, vec3(clamp(u, .002, .998), n), 0.).rgb; }',
     'vec3 soft(vec2 u) { return fill(u, 0.); }', 'vec3 wide(vec2 u) { return fill(u, 1.); }',
     'float lum(vec3 c) { return dot(c, vec3(.3, .59, .11)); }',
+    hasD ? 'vec3 dSample(vec2 u) { return textureLod(F, vec3(clamp(u, .002, .998), ' + f(depthLayer) + '), 0.).rgb; }' : 'vec3 dSample(vec2 u) { return vec3(.5, .5, .5); }',
+    hasD ? 'vec3 dNormal(vec2 u) { vec2 n = dSample(u).gb * 2. - 1.; return normalize(vec3(n, .35)); }' : 'vec3 dNormal(vec2 u) { return vec3(0., 0., 1.); }',
+    hasD ? 'float depthOcc(vec2 u, float zL) { return mix(1., smoothstep(zL + .12, zL - .06, dSample(u).r), clamp(depthK * 1.15, 0., 1.)); }' : 'float depthOcc(vec2 u, float zL) { return 1.; }',
+    hasD ? 'vec3 parallax(vec2 u0, out vec2 uOut) { if (depthK < .002) { uOut = u0; return pic(u0); } vec2 zU = .5 + (u0 - .5) / (1. + depthK * .030); if (lowQ > .5) { float d0 = dSample(zU).r; uOut = zU - cam * (d0 - .45) * depthK * .018; return pic(uOut); } vec2 off = cam * depthK * .020, best = zU; float minD = 1.; bool hit = false; for (int i = 0; i < 6; i++) { float s = 1. - float(i) * .2; vec2 cu = zU - off * (s - .45); float cd = dSample(cu).r; minD = min(minD, cd); if (cd >= s - .14 && cd <= s + .18) { vec2 rf = zU - off * (cd - .45); float rd = dSample(rf).r; best = abs(rd - cd) < .16 ? rf : cu; hit = true; break; } } if (hit) { uOut = best; return pic(best); } uOut = zU - off * (minD - .45); return ' + (hasDB ? 'fill(uOut, ' + f(depthBackLayer) + ')' : 'pic(uOut)') + '; }' : 'vec3 parallax(vec2 u0, out vec2 uOut) { uOut = u0; return pic(u0); }',
     '#define FINE min(1080., R.y * 1.6)',                    // высота экрана в точках: по ней размер капель и снежинок, чтобы на мелкой картинке они не пропадали
     'vec4 h4(vec2 q) { return texelFetch(N, ivec2(mod(q, 256.)), 0); }',
     'float n1(vec2 q) { vec2 i = floor(q), t = fract(q); t = t * t * t * (t * (t * 6. - 15.) + 10.); return textureLod(N, (i + t + .5) / 256., 0.).r; }',
@@ -65,7 +70,7 @@
   }
   // Картинка внутри своей области. За краем области вместо чужого (скалы, луны, человека) продолжение самой области
   function own(e) {
-    if (e.type === 'sway') { return ''; }
+    if (e.type === 'sway' || e.type === 'twinkle') { return ''; }
     if (e.type === 'clouds') { return 'uniform sampler2D S' + e.i + ';\nvec3 sky' + e.i + '(vec2 u) { return textureLod(S' + e.i + ', (u - ' + v2(e.cut[0], e.cut[1]) + ') * ' + v2(1 / (e.cut[2] - e.cut[0]), 1 / (e.cut[3] - e.cut[1])) + ', 0.).rgb; }\n'; }
     return 'vec3 own' + e.i + '(vec2 u) { return mix(fill(u, ' + f(e.fill) + '), pic(u), smoothstep(.5, .97, textureLod(' + e.mask + 'u, 0.).' + e.part + ')); }\n' +
       // две волны сдвига сменяют друг друга: движение не кончается и не прыгает
@@ -259,9 +264,19 @@
         'vec2 st = vec2(mix(' + f(b[0]) + ', ' + f(b[2]) + ', h.x) * A, mix(' + f(b[1]) + ', ' + f(b[3]) + ', h.y * .55)), dir = normalize(vec2(' + (e.dir && e.dir[0] < 0 ? '-' : '') + '(.62 + (h.x - .5) * .25), .52 + .2 * h.y)); vec2 r = p - st - dir * t * .34; float al = -dot(r, dir), al0 = max(al, 0.), ac = abs(r.x * dir.y - r.y * dir.x), br = sin(t * 3.14) * (.55 + .75 * h.z);' +
         'float tail = step(0., al) * exp(-al0 * 9.) * exp(-ac * ac * 900000. / (1. + al0 * 9.)), head = exp(-dot(r, r) * 90000.); vec3 s = (vec3(.78, .9, 1.) * tail + vec3(1.) * head * 1.3) * br * k * m; c += s * (1. - c * .5); live = max(live, lum(s)); } } }';
     },
-    water: function (e) {                                    // у горизонта рябь мельче, ближе крупнее; блики те, что на картинке
+    water: function (e) {                                    // у горизонта рябь мельче, ближе крупнее; блики по нормали волны + отражения огней и молний
       var w = e.waves === undefined ? 0.2 : e.waves, dir = e.dir || [0.3, 0.8];
-      return 'float t = clamp((uv.y - ' + f(e.b[1]) + ') / ' + f(Math.max(e.b[3] - e.b[1], 0.02)) + ', 0., 1.), z = 1. / (t + .14);' +
+      var lightsAbove = FX.filter(function (l) { return l.type === 'light' && l.at && l.at[1] < e.b[1] + 0.15; });
+      var boltsAll = FX.filter(function (l) { return l.type === 'lightning'; });
+      var refl = lightsAbove.slice(0, 3).map(function (l) {
+        return '{ float dx = (uv.x - ' + f(l.at[0]) + ') * A, spread = .028 + t * .09 + ' + f((l.size || 0.04) * 0.9) + '; float sh = exp(-dx * dx / (spread * spread)) * smoothstep(.42, .85, sp + n.y * .45); w += ' + v3(l.color || '#FFE3B0') + ' * sh * .22 * min(k, 1.5) * pw * (1. - w * .5); }';
+      }).join('') + boltsAll.map(function (l) {
+        var bxExpr = l.fresh ? 'mix(' + f(l.b[0] + (l.b[2] - l.b[0]) * 0.18) + ', ' + f(l.b[2] - (l.b[2] - l.b[0]) * 0.18) + ', fract(sin(floor((Te - 40.) / 10.) * 91.7) * 43758.5))' : f((l.b[0] + l.b[2]) * 0.5);
+        return '{ float gb = abs(G[' + l.i + ']); if (gb > .01) { float bx = ' + bxExpr + '; float dx = (uv.x - bx) * A; float sh = exp(-dx * dx / (.04 + t * .16)) * (.45 + .55 * sp); w += vec3(.8, .9, 1.1) * sh * gb * min(K[' + l.i + '], 1.4) * .48 * pw * (1. - w * .4); } }';
+      }).join('');
+      return 'float t = clamp((uv.y - ' + f(e.b[1]) + ') / ' + f(Math.max(e.b[3] - e.b[1], 0.02)) + ', 0., 1.);' +
+        (depthLayer > 0 ? ' t = mix(t, clamp(dSample(uv).r, 0., 1.), depthK * .45);' : '') +
+        ' float z = 1. / (t + .14);' +
         'vec2 q = vec2((uv.x - .5) * A * z, z * 2.6);' +
         'vec2 a1 = vec2(n1(q * vec2(9., 17.) + vec2(T * .5, T * 1.05)), n1(q * vec2(8., 15.) + vec2(-T * .42, T * .9) + 31.));' +
         'vec2 a2 = vec2(n1(q * vec2(21., 40.) + vec2(-T * .8, T * 1.7) + 7.), n1(q * vec2(19., 37.) + vec2(T * .7, T * 1.5) + 53.));' +
@@ -271,23 +286,32 @@
         'vec2 o = vec2(n.x * .5, n.y) * mix(.0014, ' + f(0.0115 - 0.003 * w) + ', t) * k;' +
         'float sw = sin(p.x * 7. + z * 5.5 + T * .95 + n1(q * vec2(2.4, 1.6) + vec2(T * .22, T * .3)) * 3.6) * .6 + sin(p.x * 3.1 - z * 8.7 + T * 1.35 + n1(q * vec2(2.1, 1.4) + vec2(-T * .19, T * .27) + 71.) * 3.6) * .4; o += vec2(.35, 1.) * sw * mix(.001, ' + f(0.0125 * w) + ', t) * min(k, 1.5) * pw;' +
         'vec3 w = ' + (w > 0.3 ? 'flow' + e.i + '(uv + o, ' + v2(dir[0] * 0.045 * w, dir[1] * 0.045 * w) + ' * (.3 + t) * min(k, 1.5) * pw, T * .17 + n1(p * 2.6) * .55)' : 'own' + e.i + '(uv + o)') + ';' +
-        'float hi = max(lum(w) - lum(lod(uv + o, 3.)), 0.), sp = a1.y * .55 + a2.x * .45;' +      // блестит только мелкое и яркое: лунная дорожка, гребни. Край отражения горы не блестит
-        'w *= 1. + n.y * .2 * k; w += w * (1. - .75 * lum(w)) * smoothstep(.02, .14, hi) * (smoothstep(.42, .72, sp) * 1.7 - .3) * ' + f(1 - 0.75 * w) + ' * min(k, 1.5) * (1. + beat) * pw;' +
+        'float hi = max(lum(w) - lum(lod(uv + o, 3.)), 0.), sp = a1.y * .55 + a2.x * .45;' +
+        'w *= 1. + n.y * .22 * k; w += w * (1. - .75 * lum(w)) * smoothstep(.02, .14, hi) * (smoothstep(.42, .72, sp) * 1.7 - .3) * ' + f(1 - 0.75 * w) + ' * min(k, 1.5) * (1. + beat) * pw;' + refl +
         'c = mix(c, w, m); live = max(live, m);';
     },
-    clouds: function (e) {                                   // небо без облаков стоит, а облака плывут по нему и понемногу меняют форму. Что уплыло за край, входит с другой стороны
+    clouds: function (e) {                                   // небо без облаков стоит, а облака плывут с перспективной скоростью (ближе к зениту быстрее) и точным периодом e.lap
       var way = (e.dir || [1, 0])[0] < 0 ? -1 : 1, sp = (e.speed || 1) * way, w = e.b[2] - e.b[0], x0 = e.b[0], part = 0.22 * w, all = w - part;
       e.lap = all / (0.0046 * sp);                           // за столько облака проходят полный круг и снова стоят где стояли
+      var godRays = (e.near || []).slice(0, 1).map(function (l) {
+        return '{ vec2 lr = (uv - ' + v2(l.at[0], l.at[1]) + ') * vec2(A, 1.); float ld = length(lr), ray = 0.; if (ld > .01 && ld < .75) { for (int ri = 1; ri <= 4; ri++) { vec2 su = mix(uv, ' + v2(l.at[0], l.at[1]) + ', float(ri) * .16); ray += smoothstep(.45, .95, lum(lod(su, 2.5))) * (1. - float(ri) * .18); } w += ' + v3(l.color || '#FFE3B0') + ' * ray * .045 * exp(-ld * 2.4) * min(k, 1.2) * (1. - w * .5); } }';
+      }).join('');
       return 'vec2 q = uv + (vec2(fbm(p * 3.1 + vec2(-T * .05, T * .02)), fbm(p * 3.1 + vec2(T * .03, -T * .045) + 40.)) - .5) * .012 * min(k, 1.5);' +
-        'float x = mod(q.x - ' + f(x0) + ' - G[' + e.i + '] * ' + f(0.0046 * sp) + ', ' + f(all) + '), s = smoothstep(0., ' + f(part) + ', x); vec3 w = sky' + e.i + '(vec2(' + f(x0) + ' + x, q.y)) * sqrt(s), b = fill(uv, ' + f(e.calmed) + ');' +
-        'if (s < 1.) { vec3 v = sky' + e.i + '(vec2(' + f(x0 + all) + ' + x, q.y)) * sqrt(1. - s); w = max(max(w, v), 0.) + min(min(w, v), 0.); } w = b + w' + (e.near.length ? ' * (lum(b) + .04)' : '') + ';' +
-        'float sh = fbm(p * 2.4 - vec2(T * ' + f(0.03 * sp) + ', 0.)) - .5; w *= 1. + sh * .16 * min(k, 1.); float a = m * smoothstep(.0, .9, textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.fill) + '), 0.).a); c = mix(c, max(w, 0.), a); live = max(live, a);';      // у самого края области картинка как была: шва не видно
+        'float x1 = mod(q.x - ' + f(x0) + ' - G[' + e.i + '] * ' + f(0.0046 * sp) + ', ' + f(all) + '), s1 = smoothstep(0., ' + f(part) + ', x1); vec3 w1 = sky' + e.i + '(vec2(' + f(x0) + ' + x1, q.y)) * sqrt(s1), b = fill(uv, ' + f(e.calmed) + ');' +
+        'if (s1 < 1.) { vec3 v1 = sky' + e.i + '(vec2(' + f(x0 + all) + ' + x1, q.y)) * sqrt(1. - s1); w1 = max(max(w1, v1), 0.) + min(min(w1, v1), 0.); }' +
+        'float hiSky = smoothstep(' + f(e.b[3]) + ', ' + f(e.b[1]) + ', uv.y) * .55;' +
+        'vec3 w = w1; if (hiSky > .02) { float x2 = mod(q.x - ' + f(x0) + ' - G[' + e.i + '] * ' + f(0.0092 * sp) + ', ' + f(all) + '), s2 = smoothstep(0., ' + f(part) + ', x2); vec3 w2 = sky' + e.i + '(vec2(' + f(x0) + ' + x2, q.y)) * sqrt(s2);' +
+        'if (s2 < 1.) { vec3 v2 = sky' + e.i + '(vec2(' + f(x0 + all) + ' + x2, q.y)) * sqrt(1. - s2); w2 = max(max(w2, v2), 0.) + min(min(w2, v2), 0.); } w = mix(w1, w2, hiSky); }' +
+        'w = b + w' + (e.near.length ? ' * (lum(b) + .04)' : '') + ';' + godRays +
+        'float sh = fbm(p * 2.4 - vec2(T * ' + f(0.03 * sp) + ', 0.)) - .5; w *= 1. + sh * .16 * min(k, 1.); float a = m * smoothstep(.0, .9, textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.fill) + '), 0.).a); c = mix(c, max(w, 0.), a); live = max(live, a);';
     },
-    fog: function (e) {                                      // дымка, которой на картинке не было
+    fog: function (e) {                                      // дымка с учётом глубины: гуще в глубине сцены, передний план остаётся чистым
       return 'vec2 q = p * vec2(1.7, 4.4); float g = fbm(q + vec2(-T * .06, sin(T * .09) * .2)); g = fbm(q * 1.4 + g * 1.6 + vec2(T * .045, 0.));' +
-        'float a = m * clamp(k * smoothstep(.34, .72, g) * .6, 0., .85); c = mix(c, wide(uv) * 1.3 + .04, a); live = max(live, a);';
+        'float fd = ' + (depthLayer > 0 ? 'mix(1., smoothstep(.96, .14, dSample(uv).r) * 1.25 + .15, clamp(depthK * 1.1, 0., 1.))' : '1.') + ';' +
+        'float a = m * clamp(k * smoothstep(.34, .72, g) * .6 * fd, 0., .85); c = mix(c, wide(uv) * 1.3 + .04, a); live = max(live, a);';
     },
-    lightning: function (e) {                                // между вспышками молнии с картинки не видно, и её света на небе тоже
+    lightning: function (e) {                                // у нарисованной молнии прячем её между вспышками; у процедурной (fresh) ничего не прячем
+      if (e.fresh) { return ''; }
       return 'float a = m * min(k, 1.); c = mix(c, fill(uv, ' + f(e.fill) + '), a) * mix(vec3(1.), fill(uv, ' + f(e.dusk) + '), min(k, 1.)); live = max(live, a);';
     },
     rays: function (e) {                                     // солнце сквозь облака или листву: мягкие полосы света, они только добавляют свет. Узкий луч уже нарисован, в нём плывёт влажный воздух
@@ -311,42 +335,66 @@
         '{ float n = floor(T / 11.), t = fract(T / 11.) * 11.; vec4 h = h4(vec2(n, 77.)); t = (t - h.w * 8.) / .9; if (t > 0. && t < 1.) { vec2 dir = normalize(vec2(h.z > .5 ? 1. : -1., .3 + .4 * h.x)), a = vec2(mix(' + f(e.b[0]) + ', ' + f(e.b[2]) + ', .15 + .7 * h.x) * A, mix(' + f(e.b[1]) + ', ' + f(e.b[3]) + ', .05 + .35 * h.y)) + dir * t * .4, r = p - a; float al = -dot(r, dir), ac = abs(r.x * dir.y - r.y * dir.x);' +
         'c += vec3(.85, .93, 1.) * step(0., al) * exp(-al * 14.) * exp(-ac * ac * 1200000.) * sin(t * 3.14) * 1.4 * k * m; } }');
     },
-    twinkle: function () {                                   // огни города, гирлянда, окна: дрожат те, что на картинке уже есть. У каждого огня свой ритм
-      return 'vec3 hp = max(pic(uv) - lod(uv, 5.), 0.); float a = smoothstep(.05, .3, lum(hp));' +
-        'float tw = pulse(p * 26., .6, 1.1) * .5 + pulse(p * 26. + 9., 3., 4.) * .3; c += hp * a * max(tw * .75 * k + beat * .5, -.8) * m; live = max(live, a * m);';
+    twinkle: function (e) {                                  // гирлянды, огни города, окна, вывески: индивидуальные фазы огоньков + реальное приглушение + живой цветной ореол
+      var isGarland = e.kind === 'garland';
+      return '{ vec4 tw = ' + (e.fill ? 'textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.fill) + '), 0.)' : 'vec4(0.)') + ';' +
+        'vec3 bg = lod(uv, 4.2), hp = max(pic(uv) - mix(lod(uv, 3.0), lod(uv, 5.0), .5), 0.); float pk = max(hp.r, max(hp.g, hp.b));' +
+        'if (tw.g > .03) {' +
+          'float id = tw.g, ph = Te * (1.25 + 1.55 * fract(id * 7.31)) + id * 6.28318;' +
+          'float wv = sin(ph) * .62 + sin(ph * 2.17 + id * 19.3) * .38' + (isGarland ? ' + sin(Te * 1.55 - (p.x + p.y * .75) * 4.8) * .28' : '') + ';' +
+          'float core = smoothstep(.52, .88, tw.b), halo = smoothstep(.02, .78, tw.b);' +
+          'if (wv < 0.) { c = mix(c, bg * .9 + c * .1, clamp(-wv * .68 * min(k, 1.8), 0., .74) * core * m); }' +
+          'vec3 tint = lod(uv, 2.0); float tMax = max(tint.r, max(tint.g, tint.b)); float tMin = min(tint.r, min(tint.g, tint.b));' +
+          'vec3 glowC = mix(vec3(tMax), tint, 1.35) / max(tMax, .08); glowC = mix(vec3(1., .92, .78), clamp(glowC, 0., 1.25), smoothstep(.04, .22, tMax - tMin));' +
+          'float fl = max(wv * .68 + beat * .65, 0.) * k;' +
+          'c += glowC * (halo * .42 + core * .32) * fl * (1. - c * .42) * m;' +
+          'live = max(live, max(core, halo * .85) * m);' +
+        '} else {' +
+          'float a = smoothstep(.04, .26, pk);' +
+          'float twv = sin(Te * 1.6 + pulse(p * 26., .8, 1.4) * 3.14) * .55 + pulse(p * 34. + 9., 2.4, 3.6) * .45;' +
+          'if (twv < 0.) { c = mix(c, bg, clamp(-twv * .45 * k, 0., .55) * a * m); }' +
+          'c += hp * a * max(twv * .95 * k + beat * .55, 0.) * (1. - c * .45) * m; live = max(live, a * m);' +
+        '} }';
     },
-    sway: function (e) {                                     // ветки, трава, ткань: у опоры стоят, дальше качаются. Это отдельный слой, фон за ними не шевелится
+    sway: function (e) {                                     // ветки, трава, ткань: порывистый ветер, трепет листвы по текстурности и динамические складки ткани + умный inpainting фона
       if (e.people && e.people.length) { return wind(e); }
       var side = e.anchor === 'left' || e.anchor === 'right', b = e.b, size = Math.max(side ? b[2] - b[0] : b[3] - b[1], 0.02), much = Math.min(0.006, Math.max(0.0015, size * 0.012));
       var far = { top: 'uv.y - ' + f(b[1]), left: 'uv.x - ' + f(b[0]), right: f(b[2]) + ' - uv.x' }[e.anchor] || f(b[3]) + ' - uv.y', layer = 'vec3(clamp(uv, .002, .998), ' + f(e.fill) + ')';
+      var isFol = e.kind === 'foliage', isFab = e.kind === 'fabric';
       return 'if (uv.x > ' + f(b[0] - 0.02) + ' && uv.x < ' + f(b[2] + 0.02) + ' && uv.y > ' + f(b[1] - 0.03) + ' && uv.y < ' + f(b[3] + 0.03) + ') { vec4 back = textureLod(F, ' + layer + ', 0.); float w = clamp((' + far + ') / ' + f(size) + ', 0., 1.); w *= sqrt(w);' +
-        'float g = sin(T * .9 + p.x * 4.) * .4 + sin(T * 2.1 + p.x * 9. + p.y * 5.) * .22 + (fbm(vec2(p.x * 2. - T * .3, T * .15)) - .5) * 1.7;' +
-        'vec2 v = (g * ' + (side ? v2(much * 0.2, much) : v2(much, much * 0.15)) + ' + (vec2(n1(p * 34. + T * .8), n1(p * 34. - T * .7 + 9.)) - .5) * .0014) * w * k * back.a;' +
-        'float a = textureLod(' + e.mask + 'uv + v, 0.).' + e.part + '; c = mix(mix(c, back.rgb, m), pic(uv + v), a); live = max(live, max(m, a)); }';
+        'float gust = .42 + .58 * pow(.5 + .5 * sin(T * .42 + p.x * 1.5), 2.) + beat * .35;' +
+        'float g = (sin(T * .9 + p.x * 4.) * .42 + sin(T * 2.1 + p.x * 9. + p.y * 5.) * .22 + (fbm(vec2(p.x * 2. - T * .3, T * .15)) - .5) * 1.65) * gust;' +
+        (isFol ? 'float det = smoothstep(.03, .18, length(pic(uv) - lod(uv, 2.2))); float flt = .0016 * (.35 + .95 * det);' : 'float flt = .0014;') +
+        'vec2 v = (g * ' + (side ? v2(much * 0.2, much) : v2(much, much * 0.15)) + ' + (vec2(n1(p * 34. + T * .9), n1(p * 34. - T * .8 + 9.)) - .5) * flt) * w * k * back.a;' +
+        'float a = textureLod(' + e.mask + 'uv + v, 0.).' + e.part + '; vec3 fg = pic(uv + v);' +
+        (isFab ? 'float fold = cos(T * 1.3 + p.x * 7. + p.y * 4.) * gust; fg *= 1. + fold * .11 * w * min(k, 1.5) * back.a;' : '') +
+        'c = mix(mix(c, back.rgb, m), fg, a); live = max(live, max(m, a)); }';
     },
-    fire: function (e) {                                     // дрова стоят, языки огня растут из горячих мест картинки
+    fire: function (e) {                                     // дрова стоят, языки огня растут из горячих мест картинки + псевдо-3D подсветка граней по карте глубины
       var b = e.b, x = (b[0] + b[2]) / 2, y = b[1] * 0.4 + b[3] * 0.6, w = Math.max(b[2] - b[0], 0.02) * A, h = Math.max(b[3] - b[1], 0.02);
       var up = Math.min(h, 0.2), step = up * 1.2 / 10;       // большой костёр это много языков, а не один огромный: у длинного видно, из чего он сложен
+      var depthLit = depthLayer > 0 ? 'vec3 fN = dNormal(uv); float dS = dSample(uv).r, dL = dSample(' + v2(x, y) + ').r; vec3 fDir = normalize(vec3(-r, (dL - dS) * .5 + .28)); float ndl = mix(1., clamp(dot(fN, fDir) * .65 + .58, .28, 1.38), depthK);' : 'float ndl = 1.;';
       return 'float fl = flick(3.) + beat * .8; ' + away([x, y]) + 'float far = dot(r, r), src = 0., hot = 0.;' +
-        'if (abs(r.x) < ' + f(w * 0.5 + up * 0.5 + 0.02) + ' && uv.y > ' + f(b[1] - up * 1.2) + ' && uv.y < ' + f(b[3] + 0.02) + ') {' +      // дальше языки не достают
+        'if (abs(r.x) < ' + f(w * 0.5 + up * 0.5 + 0.02) + ' && uv.y > ' + f(b[1] - up * 1.2) + ' && uv.y < ' + f(b[3] + 0.02) + ') {' +
         'vec2 q = p / ' + f(up) + '; float bend = fbm2(vec2(q.x * 1.1, q.y * .8 + T * 1.05)) - .5, bend2 = fbm2(vec2(q.x * 3.4 + 9., q.y * 1.9 + T * 2.1)) - .5, sum = 0.;' +
-        'for (int i = 0; i < 10; i++) { float s = (float(i) + .5) / 10.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); sum += textureLod(' + e.mask + 'u, ' + f(Math.max(1, Math.log2(step * MH) + 0.3)) + ' + s).' + e.part + ' * pow(1. - s, 1.35); }' +      // маска тут размытая, чтобы соседние шаги слились: резкая ложится лесенкой
+        'for (int i = 0; i < 10; i++) { float s = (float(i) + .5) / 10.; vec2 u = uv + vec2((bend * .75 + bend2 * .4) * sqrt(s) * s * ' + f(up / A * 1.7) + ', s * ' + f(up * 1.2) + '); sum += textureLod(' + e.mask + 'u, ' + f(Math.max(1, Math.log2(step * MH) + 0.3)) + ' + s).' + e.part + ' * pow(1. - s, 1.35); }' +
         '{ vec3 w = lod(uv, 1.); hot = smoothstep(.35, .8, w.r * .6 + w.g * .7) * min(m * 3., 1.); } src = 1.12 - 1.12 * exp(-sum * 1.28); if (src > .09 || hot > 0.) {' +
         'float n = smoothstep(.22, .74, fbm(vec2(q.x * 3.6 + bend * 1.8, q.y * 1.2 + T * 1.55)) * .66 + fbm2(vec2(q.x * 8. + bend2 * 2.4, q.y * 2.5 + T * 2.9)) * .34);' +
         'float v = clamp((src * (.2 + 1.15 * n) - .13) * (1. + fl * .22), 0., 1.);' +
-        'if (hot > 0.) { float z = hot * k * ((fbm(q * 5. + T * .5) - .5) * .9 + fl * .25); c *= max(1. + max(z, 0.) + min(z, 0.) * mix(vec3(1.), vec3(.05, .35, 3.5), smoothstep(.35, .9, c.b)), 0.); }' +      // где жар слабее, белое становится жёлтым, а не серым
-        'c += vec3(1.25 * v, .95 * v * v, .42 * v * v * v * v) * (1. - .45 * c) * smoothstep(0., .22, v) * k; } }' +
-        'float g = exp(-far / ' + f(Math.pow(Math.max(w, h) * 1.5 + 0.08, 2)) + '), g2 = exp(-far / ' + f(Math.pow(Math.max(w, h) * 3 + 0.2, 2)) + ');' +
-        'float lit = 1. - .85 * smoothstep(.2, .6, wide(uv).b);' +        // в свете огня почти нет синего: где его много, там день, и отблески слабее
-        'c *= 1. + (g * .36 + g2 * .2) * fl * lit * ' + f(Math.min(1, Math.sqrt(0.35 / Math.max(w, h)))) + ' * k * (1. - .85 * hot); c += c * vec3(1., .5, .2) * (g * .2 + g2 * .16) * lit * k * (1. - c);' +      // большой огонь светит ровнее
+        'if (hot > 0.) { float z = hot * k * ((fbm(q * 5. + T * .5) - .5) * .9 + fl * .25); c *= max(1. + max(z, 0.) + min(z, 0.) * mix(vec3(1.), vec3(.05, .35, 3.5), smoothstep(.35, .9, c.b)), 0.); }' +
+        'c += vec3(1.25 * v, .95 * v * v, .42 * v * v * v * v) * (1. - .45 * c) * smoothstep(0., .22, v) * k; live = max(live, v); } }' +
+        depthLit + 'float g = exp(-far / ' + f(Math.pow(Math.max(w, h) * 1.5 + 0.08, 2)) + '), g2 = exp(-far / ' + f(Math.pow(Math.max(w, h) * 3 + 0.2, 2)) + ');' +
+        'float lit = (1. - .85 * smoothstep(.2, .6, wide(uv).b)) * ndl;' +
+        'c *= 1. + (g * .36 + g2 * .2) * fl * lit * ' + f(Math.min(1, Math.sqrt(0.35 / Math.max(w, h)))) + ' * k * (1. - .85 * hot); c += c * vec3(1., .5, .2) * (g * .2 + g2 * .16) * lit * k * (1. - c);' +
         'if (abs(r.x) < ' + f(w * 0.8) + ' && r.y < 0. && r.y > ' + f(-h * 2.6) + ') for (int i = 0; i < 3; i++) { float fi = float(i); vec2 q = r; q.x -= (n1(vec2(q.y * 8. + T * .6, fi * 9.)) - .5) * ' + f(w * 0.5) + ' * smoothstep(0., ' + f(-h) + ', q.y);' +
         'vec2 u = q * (22. + fi * 9.) / ' + f(Math.max(h, 0.08) * 5) + ' + vec2(0., T * (2.6 + fi * .8)); vec4 h = h4(floor(u) + fi * 57.); float dd = length(fract(u) - .5 - (h.yz - .5) * .6);' +
         'c += vec3(1., .52, .16) * step(h.x, .07) * smoothstep(' + f(w * 0.5) + ', 0., abs(q.x)) * smoothstep(' + f(-h * 2.5) + ', ' + f(-h * 0.4) + ', q.y) * smoothstep(.1, .02, dd) * (.7 + .5 * sin(T * 11. + h.w * 40.)) * 1.2 * k; }';
     },
-    light: function (e) {                                    // лампа, свеча, окно, луна: свет мягко дышит, белого пятна не будет
-      var r = e.size, sky = e.kind === 'moon' || e.kind === 'sun', calm = sky ? 0.12 : e.kind === 'candle' ? Math.min(1, Math.sqrt(0.04 / r)) : 0.3;      // свеча вблизи освещает весь кадр: пусть мигает мягче
-      return away(e.at) + 'float q = dot(r, r), g = exp(-q / ' + f(Math.pow(r * 1.6, 2)) + '), h = exp(-q / ' + f(Math.pow(r * 4.5, 2)) + '), fl = flick(' + f(e.at[0] * 90 + 5) + ') * ' + f(calm) + ' + sin(T * .6 + ' + f(e.at[0] * 9) + ') * .1 + beat * .6;' +
-        'float room = 1. - smoothstep(.25, .95, lum(c)), z = (g * .55 + h * .3) * fl * k * (.25 + .75 * room); c *= 1. + max(z, 0.) + min(z, 0.) * ' + (sky ? '1.' : 'mix(vec3(1.), vec3(.3, .7, 2.2), smoothstep(.6, .95, c.b))') + '; c += ' + v3(e.color) + ' * (g * .07 + h * .05) * (1. + fl) * k * room * (.4 + 2. * lum(c));';
+    light: function (e) {                                    // лампа, свеча, луна: живое дыхание, реальный цвет ореола + псевдо-3D нормали и окклюзия по глубине
+      var r = e.size, sky = e.kind === 'moon' || e.kind === 'sun', calm = sky ? 0.14 : e.kind === 'candle' ? Math.min(1, Math.sqrt(0.04 / r)) : 0.44;
+      var dLit = (!sky && depthLayer > 0) ? 'float dS = dSample(uv).r, dL = dSample(' + v2(e.at[0], e.at[1]) + ').r; vec3 lN = dNormal(uv), lDir = normalize(vec3(-r, (dL - dS) * .5 + .26)); float dMod = mix(1., clamp(dot(lN, lDir) * .6 + .56, .28, 1.32) * (1. - smoothstep(.14, .36, dS - dL) * .72), depthK);' : 'float dMod = 1.;';
+      return away(e.at) + dLit + 'float q = dot(r, r), g = exp(-q / ' + f(Math.pow(r * 1.7, 2)) + '), h = exp(-q / ' + f(Math.pow(r * 4.6, 2)) + '), fl = flick(' + f(e.at[0] * 90 + 5) + ') * ' + f(calm) + ' + sin(T * .75 + ' + f(e.at[0] * 9) + ') * .14 + beat * .6;' +
+        'float room = 1. - smoothstep(.28, .96, lum(c)), z = (g * .62 + h * .34) * fl * k * (.3 + .7 * room) * dMod; c *= 1. + max(z, 0.) + min(z, 0.) * ' + (sky ? '1.' : 'mix(vec3(1.), vec3(.3, .7, 2.2), smoothstep(.6, .95, c.b))') + '; c += ' + v3(e.color) + ' * (g * .12 + h * .07) * (1. + fl) * k * room * (.45 + 1.8 * lum(c)) * dMod; live = max(live, g * min(k, 1.));';
     },
     smoke: function (e) {                                    // пар над чашкой, дым из трубы
       return '{ ' + away(e.at) + 'vec2 q = r / ' + f(e.size) + '; q.y = -q.y; if (q.y > 0. && q.y < 1.25 && abs(q.x) < 1.) { float b = (fbm(vec2(q.y * 1.6 - T * .38, 3.)) - .5) * 1.1 * q.y, x = (q.x - b) / (.07 + .24 * q.y), g = fbm(vec2(q.x * 4. + b * 4., q.y * 2.8 - T * .55));' +
@@ -356,20 +404,20 @@
       return e.glass ? glass(e) : '{ float a = 0., gust = .65 + .7 * fbm(vec2(p.x * 1.2 + T * .5, T * .3)); for (int i = 0; i < 6; i++) { float fi = float(i), z = 1. + fi * .75;' +
         'vec2 q = vec2((p.x + p.y * ' + f(e.slant === undefined ? 0.12 : e.slant) + ' + fi * 3.17) * 34. * z, p.y * 1.5 * z); float col = floor(q.x); vec4 h = h4(vec2(col, fi * 31. + 7.)); q.y = q.y * (.8 + .5 * h.x) - T * (2.9 + 1.6 * h.y) + h.z * 19.;' +
         'vec4 r = h4(vec2(col * 3. + 11., floor(q.y) + fi * 17.)); float y = fract(q.y), x = abs(fract(q.x) - .5 - (r.x - .5) * .6), len = .22 + .4 * r.y, w = 34. * z * mix(1.5, .8, fi / 5.) / FINE;' +
-        'a += smoothstep(0., len, y) * smoothstep(len + .02, len, y) * smoothstep(w, 0., x) * step(r.z, .55) * mix(.55, .3, fi / 5.) * (.5 + .5 * r.w); }' +
+        'a += smoothstep(0., len, y) * smoothstep(len + .02, len, y) * smoothstep(w, 0., x) * step(r.z, .55) * mix(.55, .3, fi / 5.) * (.5 + .5 * r.w) * depthOcc(uv, mix(.25, .95, fi / 5.)); }' +
         'vec3 amb = wide(uv) * 1.1 + soft(uv) * .5 + .09; amb = mix(amb, vec3(lum(amb)), .45); c = mix(c, wide(uv) * .8 + .015, .1 * min(k, 1.5) * m); c += amb * a * gust * k * m; }';
     },
-    glow: function (e) {                                     // светлячки, пылинки в луче
+    glow: function (e) {                                     // светлячки, пылинки в луче (с учётом глубины)
       var dust = e.kind === 'dust';
       return 'for (int i = 0; i < 4; i++) { float fi = float(i), z = 5. + fi * 3.4; vec2 q = p * z + vec2(fi * 9.1 + sin(T * .21 + fi) * .5, T * ' + f(dust ? 0.02 : 0.012) + ' * z); vec4 h = h4(floor(q) + fi * 37.); vec2 o = fract(q) - .5 - (h.xy - .5) * .5 - vec2(sin(T * (.4 + h.z) + h.w * 6.3), cos(T * (.33 + h.w) + h.z * 6.3)) * .2;' +
-        'float dd = length(o) / z * FINE, on = step(h.z, .5) * pow(.5 + .5 * sin(T * (.6 + h.x) + h.y * 6.3), 2.); c += ' + v3(e.color || (dust ? '#FFE6C0' : '#E8FF90')) + ' * on * (' + (dust ? 'exp(-dd * dd * (.16 + .3 * h.w)) * .6 * smoothstep(.05, .3, lum(wide(uv)))' : 'exp(-dd * dd * .12) * .9 + exp(-dd * dd * .008) * .14') + ') * k * m; }';      // пылинку видно только там, где на неё падает свет
+        'float dd = length(o) / z * FINE, on = step(h.z, .5) * pow(.5 + .5 * sin(T * (.6 + h.x) + h.y * 6.3), 2.) * depthOcc(uv, mix(.3, .92, fi / 3.)); c += ' + v3(e.color || (dust ? '#FFE6C0' : '#E8FF90')) + ' * on * (' + (dust ? 'exp(-dd * dd * (.16 + .3 * h.w)) * .6 * smoothstep(.05, .3, lum(wide(uv)))' : 'exp(-dd * dd * .12) * .9 + exp(-dd * dd * .008) * .14') + ') * k * m; live = max(live, on * m * .5); }';
     },
-    snow: function (e) {                                     // далёкий снег мелкий и частый, ближний крупный, мягкий и редкий
+    snow: function (e) {                                     // далёкий снег проходит за передним планом, ближний перед ним
       var wind = e.wind === undefined ? 0.15 : e.wind;
       return '{ float a = 0.; for (int i = 0; i < 8; i++) { float fi = float(i) / 7., near = fi * fi, z = mix(24., 2.9, sqrt(fi)); vec2 q = p * z + vec2(float(i) * 7.3, 0.); q.x += (-T * ' + f(wind) + ' * mix(.12, .45, near) + sin(T * .4 + p.y * 3. + fi * 9.) * .02) * z;' +
         'float col = floor(q.x); vec4 h = h4(vec2(col, float(i) * 23. + 5.)); q.y = q.y - T * z * mix(.028, .17, near) * (.75 + .5 * h.x) + h.y * 13.; vec4 r = h4(vec2(col * 5. + 3., floor(q.y) + float(i) * 41.));' +
         'vec2 o = fract(q) - .5 - (r.xy - .5) * .6 - vec2(sin(T * (.6 + r.w) + r.z * 6.3) * .12, 0.); float rad = mix(1.5, 10., near * .8 + near * near * .2) * (.6 + .8 * r.w) * z / FINE;' +
-        'a += smoothstep(rad, rad * mix(.3, .0, fi), length(o)) * mix(.9, .42, fi) * step(r.z, mix(.8, .5, fi)); }' +
+        'a += smoothstep(rad, rad * mix(.3, .0, fi), length(o)) * mix(.9, .42, fi) * step(r.z, mix(.8, .5, fi)) * depthOcc(uv, mix(.22, .96, fi)); }' +
         'vec3 col = mix(vec3(1.), normalize(wide(uv) + .05) * 1.7, .35) * (.5 + 1.2 * lum(wide(uv))); a = clamp(a * k, 0., 1.) * m; c = mix(c, min(col + .1, 1.), a); live = max(live, a); }';
     }
   };
@@ -403,7 +451,7 @@
       'if (dot(t, t) < 2.2) { vec2 o = t; float a = 0., l = 1.; vec3 tint = vec3(1.); ' + (FORM[S] || 'float d = length(t); a = exp(-d * d * 7.) * smoothstep(1., .6, d);').replace('LOOK', e.color ? 'vec3(1.)' : 'mix(vec3(1.), vec3(.1, .11, .14), smoothstep(.16, .3, lum(wide(uv))))') + (flat ? '' : 'l *= tl > 0. ? 1. : .8;') +
       'vec3 own = ' + (S === 'confetti' && !e.color ? '.58 + .42 * cos(6.3 * (h.w + vec3(0., .33, .67)))' : 'mix(' + c1 + ', ' + c2 + ', ' + (S === 'butterfly' ? 'step(.5, h.w)' : 'h.w') + ') * tint') + ';' +
       'vec3 col = own * l * ' + (glow ? 'mix(min(amb, 1.1), vec3(1.25), ' + f(Math.min(glow / 6, 1)) + ') * (1. + beat * .5)' : bird ? '(.5 + .5 * amb)' : S === 'confetti' ? 'min(amb + .38, 1.15)' : 'min(amb, 1.1)') + ' * mix(.72, 1., fi);' + (bird ? 'col = mix(wide(uv), col, mix(.6, 1., fi));' : '') +      // дальние птицы в дымке
-      'float on = min(k * 4., 1.) * m' + (S === 'spark' && e.at ? ' * smoothstep(.62, 0., length((p - ' + v2(e.at[0] * A, e.at[1]) + ') * vec2(1.25, .8)))' : '') + '; a *= on' + (bird ? ' * .85' : ' * mix(.75, 1., fi)') + ';' +      // искры держатся у огня
+      'float on = min(k * 4., 1.) * m' + (S === 'spark' && e.at ? ' * smoothstep(.62, 0., length((p - ' + v2(e.at[0] * A, e.at[1]) + ') * vec2(1.25, .8)))' : '') + (bird ? '' : ' * depthOcc(uv, mix(.24, .95, fi))') + '; a *= on' + (bird ? ' * .85' : ' * mix(.75, 1., fi)') + ';' +      // искры держатся у огня; частицы уважают глубину
       (glow > 5 ? 'c += col * a * (1. - c * .6);' : 'c = mix(c, col, min(a, 1.));') + (glow ? 'c += own * exp(-dot(o, o) * 1.4) * ' + f(glow * 0.035) + ' * on;' : '') + ' live = max(live, a); } } } }';
   }
   Object.keys(THINGS).forEach(function (S) { DRAW[S] = thing; });
@@ -431,10 +479,28 @@
   }
 
   var LATE = {                                               // поверх всего: свет не закрывают ни облака, ни дождь
-    lightning: function (e) {                                // тучи рядом светлеют, и молния стоит там, где нарисована. Каждый третий раз сверкает где-то за тучами, без неё
+    lightning: function (e) {                                // нарисованная или процедурная ветвящаяся молния + засветка туч и рельефа по нормалям глубины
       var x = (e.b[0] + e.b[2]) / 2, y = (e.b[1] + e.b[3]) / 2;
-      return 'float g = abs(G[' + e.i + ']); if (g > .003) { if (G[' + e.i + '] > 0.) { c *= mix(vec3(1.), 1. / max(fill(uv, ' + f(e.dusk) + '), .2), min(g * 1.5, 1.) * min(k, 1.)); } vec2 r = (uv - vec2(G[' + e.i + '] < 0. ? ' + f((x + 0.45) % 1) + ' : ' + f(x) + ', ' + f(y) + ')) * vec2(A, 1.); c += (c * 1.2 + wide(uv) * .3) * (1. - min(c, 1.)) * vec3(.85, .93, 1.1) * g * min(k, 1.5) * exp(-dot(r, r) * 4.);' +
-        'if (G[' + e.i + '] > 0.) { c += max(pic(uv) - fill(uv, ' + f(e.fill) + '), 0.) * m * min(g * 2., 1.4) * k; } }';
+      var nFlash = depthLayer > 0 ? ' * mix(1., clamp(dot(dNormal(uv), normalize(vec3(-r, .35))) * .65 + .6, .35, 1.4), depthK)' : '';
+      if (e.fresh) {
+        var hc = e.color ? v3(e.color) : 'vec3(.62, .78, 1.15)';
+        return '{ float g = abs(G[' + e.i + ']); if (g > .003) { float sid = floor((Te - 40.) / 10.), rx = mix(' + f(e.b[0] + (e.b[2] - e.b[0]) * 0.18) + ', ' + f(e.b[2] - (e.b[2] - e.b[0]) * 0.18) + ', fract(sin(sid * 91.7) * 43758.5));' +
+          'float y0 = ' + f(e.b[1]) + ', y1 = ' + f(e.b[3]) + ', t = clamp((uv.y - y0) / max(y1 - y0, .1), 0., 1.);' +
+          'vec2 r = (uv - vec2(rx, mix(y0, y1, .45))) * vec2(A, 1.);' +
+          'c += (c * 1.05 + wide(uv) * .35 + .05) * (1. - min(c, 1.)) * ' + (e.color ? 'mix(vec3(.82, .91, 1.12), ' + hc + ', .55)' : 'vec3(.82, .91, 1.12)') + ' * g * min(k, 1.5) * exp(-dot(r, r) * 3.2)' + nFlash + ';' +
+          'if (G[' + e.i + '] > 0. && m > .02) {' +
+            'float bend = (fbm(vec2(t * 7.5, sid * 13.7)) - .5) * .24 + (n1(vec2(t * 28., sid * 31.1)) - .5) * .042;' +
+            'float bx = rx + bend / A, d0 = abs(uv.x - bx) * A;' +
+            'float b1 = max(0., t - .28), bx1 = bx + (b1 * .32 + (n1(vec2(b1 * 22., sid * 5.3)) - .5) * .04) / A, d1 = t > .28 ? abs(uv.x - bx1) * A : 9., f1 = smoothstep(.28, .33, t) * smoothstep(.78, .56, t);' +
+            'float b2 = max(0., t - .46), bx2 = bx - (b2 * .28 + (n1(vec2(b2 * 20., sid * 17.9)) - .5) * .035) / A, d2 = t > .46 ? abs(uv.x - bx2) * A : 9., f2 = smoothstep(.46, .51, t) * smoothstep(.92, .68, t);' +
+            'float core = exp(-d0 * 440.) + .6 * f1 * exp(-d1 * 560.) + .55 * f2 * exp(-d2 * 580.);' +
+            'float halo = exp(-d0 * 52.) * .42 + f1 * exp(-d1 * 72.) * .18 + f2 * exp(-d2 * 76.) * .15;' +
+            'float taper = smoothstep(0., .05, t) * smoothstep(1.02, .74, t);' +
+            'vec3 boltC = (vec3(1., 1., 1.) * core * 1.55 + ' + hc + ' * halo) * taper * m * min(g * 1.9, 1.4) * k;' +
+            'c += boltC; live = max(live, min(lum(boltC), 1.)); } } }';
+      }
+      return 'float g = abs(G[' + e.i + ']); if (g > .003) { if (G[' + e.i + '] > 0.) { c *= mix(vec3(1.), 1. / max(fill(uv, ' + f(e.dusk) + '), .2), min(g * 1.5, 1.) * min(k, 1.)); } vec2 r = (uv - vec2(G[' + e.i + '] < 0. ? ' + f((x + 0.45) % 1) + ' : ' + f(x) + ', ' + f(y) + ')) * vec2(A, 1.); c += (c * 1.2 + wide(uv) * .3) * (1. - min(c, 1.)) * vec3(.85, .93, 1.1) * g * min(k, 1.5) * exp(-dot(r, r) * 4.)' + nFlash + ';' +
+        'if (G[' + e.i + '] > 0.) { vec3 bc = max(pic(uv) - fill(uv, ' + f(e.fill) + '), 0.) * m * min(g * 2., 1.4) * k; c += bc; live = max(live, min(lum(bc), 1.)); } }';
     }
   };
   // Вспышка: первая через пару секунд, дальше раз в 5-15. Два мягких удара подряд: мигать чаще трёх раз в секунду нельзя. Меньше нуля: сверкает за тучами
@@ -1002,7 +1068,9 @@
   // Ступени: сколько кадров в секунду и во сколько раз мельче считать то, что двигается. Неподвижное всегда в полной чёткости.
   // На сильном компьютере первая. На слабом движок спускается сам, пока видеокарта не занята обоями меньше чем на треть
   var main, join, STEPS = [[60, 1], [30, 1], [30, 0.75], [30, 0.55], [30, 0.4], [20, 0.4], [20, 0.3]], step = 0, wide = 1920;
+  var depthLayer = 0, depthBackLayer = 0, bloom = null, bloomProgs = null, camPos = [0, 0];
   var clock, most = 0.33, asked = [], took = [], frames = 0, spent = 0, gap = 0, late = 0, moved = 0, heavy = 0, tried = 0, small = null, pending = 0, resting = false, soft = false;
+  function autoCam(t) { return [Math.sin(t * 0.27) * 0.42 + Math.sin(t * 0.13 + 1.2) * 0.22, Math.cos(t * 0.21 + 0.7) * 0.24]; }
   function prepare() {                                       // что пропустил чат, ставим сами
     var skies = 0; souls = []; FX = FX.filter(function (e) { return DRAW[e.type] || MOVE[e.type] || e.type === 'blink'; });
     FX.forEach(function (e, i) {
@@ -1016,6 +1084,18 @@
       if (e.type === 'gaze' || e.type === 'blink') { e.people = (e.people || []).filter(function (h) { return soul(h, e); }); }
       if (e.type === 'clouds') { e.unit = Math.min(13, 6 + skies++); }
     });
+  }
+  function makePost(frag, unis) {
+    var pr = gl.createProgram(), u = { program: pr };
+    [[gl.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1., 0., 1.); }'], [gl.FRAGMENT_SHADER, frag]].forEach(function (x) {
+      var sh = gl.createShader(x[0]); gl.shaderSource(sh, x[1]); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { throw new Error('шейдер: ' + gl.getShaderInfoLog(sh)); }
+      gl.attachShader(pr, sh);
+    });
+    gl.linkProgram(pr); gl.useProgram(pr);
+    unis.forEach(function (n) { u[n] = gl.getUniformLocation(pr, n); });
+    [['N', 1], ['S0', 14], ['S1', 15]].forEach(function (p) { var loc = gl.getUniformLocation(pr, p[0]); if (loc) { gl.uniform1i(loc, p[1]); } });
+    return u;
   }
   function program() {
     var order = ['breath', 'gaze', 'blink', 'lightning', 'clouds', 'rainbow', 'aurora', 'stars', 'meteors', 'twinkle', 'water', 'rays', 'sway', 'fire', 'fog', 'light', 'smoke', 'rain', 'glow', 'snow'].concat(Object.keys(THINGS)), move = '', body = '', late = '', tools = '', look = eyes();
@@ -1032,12 +1112,34 @@
       });
     });
     move = 'vec2 d = vec2(0.);\n' + move;
-    // stage 0: всё сразу на экран. 1: только то, что двигается, в маленькую картинку. 2: та же маленькая картинка без движения
-    main = build(common() + '\nuniform float stage; ' + tools + 'vec3 from(vec2 u) { return pic(u); }\n' + look + 'void main() { vec2 s = gl_FragCoord.xy / R, uv = place(s), p = uv * vec2(A, 1.); if (stage > 1.5) { O = vec4(pic(uv), 1.); return; } float live = 0.;\n' + move +
-      'uv += d; vec3 c = eyes(pic(uv), uv);\n' + body + late + 'O = stage > .5 ? vec4(c + (h4(gl_FragCoord.xy).r - .5) / 255., live) : look(c, uv, s); }');
+    // stage 0: всё сразу на экран. 1: только то, что двигается, в маленькую картинку. 2: та же маленькая картинка без движения. 3: сырой кадр в HDR-буфер для Dual Kawase Bloom
+    main = build(common() + '\nuniform float stage; ' + tools + 'vec3 from(vec2 u) { return pic(u); }\n' + look + 'void main() { vec2 s = gl_FragCoord.xy / R, uv0 = place(s), uv; if (stage > 1.5 && stage < 2.5) { O = vec4(pic(uv0), 1.); return; } vec3 baseCol = parallax(uv0, uv); vec2 p = uv * vec2(A, 1.); float live = 0.;\n' + move +
+      'uv += d; vec3 c = eyes(dot(d, d) > 1e-10 ? pic(uv) : baseCol, uv);\n' + body + late + 'O = stage > 2.5 ? vec4(max(c, 0.), 1.) : stage > .5 ? vec4(c + (h4(gl_FragCoord.xy).r - .5) / 255., live) : look(c, uv, s); }');
     // маленькую картинку с движением кладём на резкую: скалы, мебель и сам человек остаются чёткими, сколько бы ни сэкономили на волнах
-    join = build(common() + '\nuniform sampler2D Q, B; ' + tools + 'bool low = false; vec2 S, U; vec3 from(vec2 u) { return low ? textureLod(B, S + back(u - U), 0.).rgb : pic(u); }\n' + look + 'void main() { vec2 s = gl_FragCoord.xy / R, uv = place(s), p = uv * vec2(A, 1.);\n' + move +
-      'S = s; U = uv; vec4 q = textureLod(Q, s, 0.); vec3 c = eyes(pic(uv + d), uv + d); low = true; O = look(q.rgb + (1. - q.a) * (c - eyes(from(uv + d), uv + d)), uv, s); }');
+    join = build(common() + '\nuniform sampler2D Q, B; ' + tools + 'bool low = false; vec2 S, U; vec3 from(vec2 u) { return low ? textureLod(B, S + back(u - U), 0.).rgb : pic(u); }\n' + look + 'void main() { vec2 s = gl_FragCoord.xy / R, uv0 = place(s), uv; vec3 baseCol = parallax(uv0, uv); vec2 p = uv * vec2(A, 1.);\n' + move +
+      'S = s; U = uv0; vec4 q = textureLod(Q, s, 0.); vec3 c = eyes(dot(d, d) > 1e-10 ? pic(uv + d) : baseCol, uv + d); low = true; O = look(q.rgb + (1. - q.a) * (c - eyes(from(uv + d), uv + d)), uv, s); }');
+    // Dual Kawase Bloom (Karis-порог + 2 шага вниз + 2 шага вверх + кинематографический финал)
+    bloomProgs = {
+      thresh: makePost('#version 300 es\nprecision highp float; uniform sampler2D S0; uniform vec2 R, texel; out vec4 O;' +
+        'vec3 pref(vec3 c) { float br = max(c.r, max(c.g, c.b)), th = .82, kn = .18, sf = clamp(br - th + kn, 0., 2. * kn); sf = sf * sf / (4. * kn + 1e-5); float w = max(br - th, sf) / max(br, 1e-4), sat = br - min(c.r, min(c.g, c.b)); return c * w * (1. + sat * .55); }' +
+        'float kw(vec3 c) { return 1. / (1. + dot(c, vec3(.3, .59, .11))); }' +
+        'void main() { vec2 u = gl_FragCoord.xy / R, h = texel * 1.25; vec3 c0 = pref(textureLod(S0, u, 0.).rgb), c1 = pref(textureLod(S0, u + vec2(-h.x, -h.y), 0.).rgb), c2 = pref(textureLod(S0, u + vec2(h.x, -h.y), 0.).rgb), c3 = pref(textureLod(S0, u + vec2(-h.x, h.y), 0.).rgb), c4 = pref(textureLod(S0, u + vec2(h.x, h.y), 0.).rgb);' +
+        'float w0 = kw(c0), w1 = kw(c1), w2 = kw(c2), w3 = kw(c3), w4 = kw(c4); O = vec4((c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4) / max(w0 + w1 + w2 + w3 + w4, 1e-4), 1.); }', ['R', 'texel']),
+      down: makePost('#version 300 es\nprecision highp float; uniform sampler2D S0; uniform vec2 R, texel; out vec4 O;' +
+        'void main() { vec2 u = gl_FragCoord.xy / R, h = texel; vec3 s = textureLod(S0, u, 0.).rgb * 4. + textureLod(S0, u - h, 0.).rgb + textureLod(S0, u + h, 0.).rgb + textureLod(S0, u + vec2(h.x, -h.y), 0.).rgb + textureLod(S0, u + vec2(-h.x, h.y), 0.).rgb; O = vec4(s * .125, 1.); }', ['R', 'texel']),
+      up: makePost('#version 300 es\nprecision highp float; uniform sampler2D S0, S1; uniform vec2 R, texel; uniform float mixK; out vec4 O;' +
+        'void main() { vec2 u = gl_FragCoord.xy / R, h = texel * 1.35;' +
+        'vec3 s = textureLod(S0, u + vec2(-h.x * 2., 0.), 0.).rgb + textureLod(S0, u + vec2(h.x * 2., 0.), 0.).rgb + textureLod(S0, u + vec2(0., -h.y * 2.), 0.).rgb + textureLod(S0, u + vec2(0., h.y * 2.), 0.).rgb' +
+        ' + (textureLod(S0, u + vec2(-h.x, h.y), 0.).rgb + textureLod(S0, u + vec2(h.x, h.y), 0.).rgb + textureLod(S0, u + vec2(-h.x, -h.y), 0.).rgb + textureLod(S0, u + vec2(h.x, -h.y), 0.).rgb) * 2.;' +
+        'O = vec4(s / 12. + textureLod(S1, u, 0.).rgb * mixK, 1.); }', ['R', 'texel', 'mixK']),
+      fin: makePost('#version 300 es\nprecision highp float; uniform sampler2D S0, S1, N; uniform vec2 R; uniform float juice, beat; out vec4 O;' +
+        'void main() { vec2 s = gl_FragCoord.xy / R; vec3 c = textureLod(S0, s, 0.).rgb, b = textureLod(S1, s, 0.).rgb;' +
+        'c += b * (.10 + .72 * juice + .42 * beat) * (1. - min(c, 1.) * .52); c = c / (1. + max(c - 1., 0.) * .55);' +
+        'float l = dot(c, vec3(.3, .59, .11)), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));' +
+        'c = mix(vec3(l), c, 1. + (juice * .38 + beat * .14) * (1. - sat)); c = clamp(c, 0., 1.);' +
+        'c = mix(c, c * c * (3. - 2. * c), juice * .3 + beat * .08); vec2 e = s - .5; c *= 1. - juice * .5 * dot(e, e) + beat * .09 * (1. - dot(e, e) * 1.4);' +
+        'O = vec4(clamp(c, 0., 1.) + (texelFetch(N, ivec2(mod(gl_FragCoord.xy, 256.)), 0).r - .5) / 255., 1.); }', ['R', 'juice', 'beat'])
+    };
   }
   function build(text) {
     var pr = gl.createProgram(), u = { program: pr };
@@ -1047,7 +1149,7 @@
       gl.attachShader(pr, sh);
     });
     gl.linkProgram(pr); gl.useProgram(pr);
-    ['R', 'T', 'L', 'K', 'G', 'juice', 'beat', 'stage', 'breath', 'LOOK', 'SHUT', 'BODY', 'PHYS', 'SWAY'].forEach(function (n) { u[n] = gl.getUniformLocation(pr, n); });
+    ['R', 'T', 'Te', 'L', 'K', 'G', 'juice', 'beat', 'stage', 'depthK', 'cam', 'lowQ', 'breath', 'LOOK', 'SHUT', 'BODY', 'PHYS', 'SWAY'].forEach(function (n) { u[n] = gl.getUniformLocation(pr, n); });
     ['P', 'N', 'M0', 'M1', 'M2', 'F'].forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(pr, n), i); });
     FX.forEach(function (e) { if (e.unit) { gl.uniform1i(gl.getUniformLocation(pr, 'S' + e.i), e.unit); } }); ['Q', 'B'].forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(pr, n), 14 + i); });
     return u;
@@ -1058,12 +1160,23 @@
     gl.texParameteri(kind, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(kind, gl.TEXTURE_WRAP_T, wrap);
     return t;
   }
-  function start(image, ready) {                             // ready: картинка с масками, по одной под другой, готовит masks.js
+  function start(image, ready, depthImg, depthBackImg) {     // ready: картинка с масками, по одной под другой, готовит masks.js
     wide = image.naturalWidth; A = wide / image.naturalHeight; MH = Math.round(MW / A); patches = 0; patchTile = 32;
+    depthLayer = 0; depthBackLayer = 0; camPos = autoCam(time);
     prepare();
     var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), i, seed = 20261225, noise = new Uint8Array(256 * 256 * 4);
+    var scv = document.createElement('canvas'), sg = scv.getContext('2d', { willReadFrequently: true }); scv.width = MW; scv.height = MH;
     cv.width = MW; cv.height = MH; g.drawImage(image, 0, 0, MW, MH);
     var px = g.getImageData(0, 0, MW, MH).data, m = [0, 1, 2].map(function () { return new Uint8Array(MW * MH * 4); }), layers = [blurred(px, 5), blurred(px, 26)];
+    function swayBack(e, a) {
+      if (e.backImg && e.bcut) {
+        var bc = e.bcut;
+        sg.drawImage(image, 0, 0, MW, MH);
+        sg.drawImage(e.backImg, bc[0] * MW, bc[1] * MH, (bc[2] - bc[0]) * MW, (bc[3] - bc[1]) * MH);
+        return new Uint8Array(sg.getImageData(0, 0, MW, MH).data);
+      }
+      return spread(px, a.map(function (x) { return 1 - x; }));
+    }
     cv.height = MH * FX.length; g.drawImage(ready, 0, 0, MW, MH * FX.length);
     FX.forEach(function (e, n) {
       var d = g.getImageData(0, MH * n, MW, MH).data, a = new Float32Array(MW * MH);
@@ -1072,18 +1185,30 @@
       if (e.type === 'water' || e.type === 'clouds') { e.fill = layers.push(spread(px, a)) - 1; power(e.fill); }
       if (e.type === 'fire') { for (i = 0; i < a.length; i++) { var heat = Math.min(1, Math.max(0, (px[4 * i] * 0.6 + px[4 * i + 1] * 0.7) / 107 - 0.86)); m[n >> 2][4 * i + (n & 3)] *= heat * heat * (3 - 2 * heat); } }      // языки растут оттуда, где горячо
       if (e.type === 'clouds') { e.near = FX.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun'); }); e.glow = layers.push(blurred(layers[e.fill], 12)) - 1; clouds(e, e.picture, layers); }
+      if (e.type === 'twinkle') { var twBuf = new Uint8Array(4 * MW * MH); for (i = 0; i < MW * MH; i++) { twBuf[4 * i] = d[4 * i]; twBuf[4 * i + 1] = d[4 * i + 1]; twBuf[4 * i + 2] = d[4 * i + 2]; twBuf[4 * i + 3] = 255; } e.fill = layers.push(twBuf) - 1; }
       if (e.type === 'breath') { var inner = new Float32Array(MW * MH); for (i = 0; i < a.length; i++) { inner[i] = d[4 * i + 1] / 255; } var bBox = maskBox(a); e.fill = layers.push(inhale(e, a, layers, bBox)) - 1; bodyPhys(e, a, inner, layers, bBox); }
       if ((e.type === 'gaze' || e.type === 'blink') && !patches) { var own = new Uint8Array(4 * MW * MH), ts = e.tile || 0; patchTile = ts || 32;
         if (ts) { for (i = 0; i < ts * MW; i++) { own[4 * i] = d[4 * i + 1]; own[4 * i + 1] = d[4 * i + 2]; own[4 * i + 2] = d[4 * (i + ts * MW) + 1]; own[4 * i + 3] = 255; } }
         else { for (i = 0; i < 32 * MW; i++) { own[4 * i] = d[4 * i + 1]; own[4 * i + 1] = d[4 * (i + 32 * MW) + 1]; own[4 * i + 2] = d[4 * (i + 64 * MW) + 1]; own[4 * i + 3] = 255; } }
         patches = layers.push(own) - 1; }
-      if (e.type === 'sway' && e.people && e.people.length) { e.field = layers.push(growth(e, a.map(function (x, i) { return d[4 * i + 1]; }))) - 1; e.fill = layers.push(spread(px, a.map(function (x) { return 1 - x; }))) - 1; return; }
-      if (e.type === 'lightning' || e.type === 'sway') { e.fill = layers.push(spread(px, a.map(function (x) { return 1 - x; }))) - 1; power(e.fill); }
-      if (e.type === 'lightning') {                          // во сколько раз темнее небо рядом с ней между вспышками
+      if (e.type === 'sway' && e.people && e.people.length) { e.field = layers.push(growth(e, a.map(function (x, i) { return d[4 * i + 1]; }))) - 1; e.fill = layers.push(swayBack(e, a)) - 1; return; }
+      if (e.type === 'sway') { e.fill = layers.push(swayBack(e, a)) - 1; power(e.fill); }
+      if (e.type === 'lightning' && !e.fresh) {              // во сколько раз темнее небо рядом с нарисованной молнией между вспышками
+        e.fill = layers.push(spread(px, a.map(function (x) { return 1 - x; }))) - 1; power(e.fill);
         var dark = new Uint8Array(4 * MW * MH); for (i = 0; i < a.length; i++) { var y = d[4 * i + 1], z = Math.max(1, d[4 * i + 2]); dark[4 * i] = Math.min(255, y * y / z); dark[4 * i + 1] = y; dark[4 * i + 2] = z; dark[4 * i + 3] = 255; }
         e.dusk = layers.push(dark) - 1;
       }
     });
+    if (depthImg) {
+      sg.drawImage(depthImg, 0, 0, MW, MH);
+      depthLayer = layers.push(new Uint8Array(sg.getImageData(0, 0, MW, MH).data)) - 1;
+      if (depthBackImg && SCENE.depthCut) {
+        var dc = SCENE.depthCut;
+        sg.drawImage(image, 0, 0, MW, MH);
+        sg.drawImage(depthBackImg, dc[0] * MW, dc[1] * MH, (dc[2] - dc[0]) * MW, (dc[3] - dc[1]) * MH);
+        depthBackLayer = layers.push(new Uint8Array(sg.getImageData(0, 0, MW, MH).data)) - 1;
+      }
+    }
     FX.forEach(function (e, n) {                             // перед стеклом или за ним: смотрим, где лежит маска, а у лампы и чашки место
       FX.forEach(function (r, j) {
         if (e === r || r.type !== 'rain' || !r.glass) { return; }
@@ -1101,7 +1226,7 @@
     texture(5, gl.TEXTURE_2D_ARRAY, false, gl.CLAMP_TO_EDGE); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, MW, MH, layers.length);
     layers.forEach(function (x, n) { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, n, MW, MH, 1, gl.RGBA, gl.UNSIGNED_BYTE, x); });
     FX.forEach(function (e) { if (e.layer) { texture(e.unit, gl.TEXTURE_2D, false, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, e.layer.w, e.layer.h, 0, gl.RGBA, gl.FLOAT, e.layer.data); e.layer = null; } });
-    clock = window.__awStep ? null : gl.getExtension('EXT_disjoint_timer_query_webgl2'); asked = []; small = null;      // при проверке часы ненастоящие: ступень не меняем
+    clock = window.__awStep ? null : gl.getExtension('EXT_disjoint_timer_query_webgl2'); asked = []; small = null; bloom = null;      // при проверке часы ненастоящие: ступень не меняем
     var card = gl.getExtension('WEBGL_debug_renderer_info');
     if (card && /basic render|swiftshader|llvmpipe|software/i.test(gl.getParameter(card.UNMASKED_RENDERER_WEBGL))) { most = 0.1; soft = true; }      // видеокарты нет, за неё считает процессор: ему оставляем больше свободы
     if (!clock) { STEPS = STEPS.map(function (x) { return [60, x[1]]; }).filter(function (x, i, all) { return !i || x[1] !== all[i - 1][1]; }); }
@@ -1114,7 +1239,7 @@
     if (!main) { return false; }
     if (pending) { cancelAnimationFrame(pending); pending = 0; }
     for (var k in props) { s[k] = props[k].value; }
-    heard = 0; bass = 0; paused = false; time = 40; eyeTime = 40;
+    heard = 0; bass = 0; paused = false; time = 40; eyeTime = 40; camPos = autoCam(40);
     mouse = null; stirred = -99; roll = 7;
     souls.forEach(function (o) {
       o.head = [0, 0]; o.eyes = [0, 0]; o.goal = [0, 0]; o.heed = 0; o.until = 0;
@@ -1128,11 +1253,42 @@
     next();
     return true;
   };
+  function freeBloom() {
+    if (!bloom) { return; }
+    bloom.all.forEach(function (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.to); });
+    bloom = null;
+  }
+  function makeTarget(w, h, hdr) {
+    var t = gl.createTexture(), to = gl.createFramebuffer();
+    gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, hdr ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return { t: t, to: to, w: w, h: h };
+  }
+  function makeBloom(w, h) {
+    freeBloom();
+    if (soft || !bloomProgs || w < 64 || h < 64) { return; }
+    var hdr = !!gl.getExtension('EXT_color_buffer_float');
+    var w4 = Math.max(16, w >> 2), h4 = Math.max(16, h >> 2), w8 = Math.max(8, w >> 3), h8 = Math.max(8, h >> 3), w16 = Math.max(4, w >> 4), h16 = Math.max(4, h >> 4);
+    var sc = makeTarget(w, h, hdr), m1 = makeTarget(w4, h4, hdr), m2 = makeTarget(w8, h8, hdr), m3 = makeTarget(w16, h16, hdr), u1 = makeTarget(w8, h8, hdr), u2 = makeTarget(w4, h4, hdr);
+    var all = [sc, m1, m2, m3, u1, u2];
+    var ok = all.every(function (x) { gl.bindFramebuffer(gl.FRAMEBUFFER, x.to); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!ok) { all.forEach(function (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.to); }); return; }
+    bloom = { w: w, h: h, scene: sc, m1: m1, m2: m2, m3: m3, u1: u1, u2: u2, all: all };
+  }
   function size() {
     var full = Math.min(window.devicePixelRatio || 1, Math.max(1920, wide) / innerWidth), w = Math.max(1, Math.round(innerWidth * full)), h = Math.max(1, Math.round(innerHeight * full)), part = STEPS[step][1];      // крупнее самой картинки рисовать незачем
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; last -= 1000; }
     if (small) { small.old.forEach(function (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.to); }); small = null; }
-    if (part === 1) { return; }
+    if (part === 1) {
+      if (!soft && (!bloom || bloom.w !== w || bloom.h !== h)) { makeBloom(w, h); }
+      else if (soft) { freeBloom(); }
+      return;
+    }
+    freeBloom();
     small = { w: Math.max(1, Math.round(w * part)), h: Math.max(1, Math.round(h * part)) };
     small.old = [0, 1].map(function (i) {
       var t = texture(14 + i, gl.TEXTURE_2D, false, gl.CLAMP_TO_EDGE), to = gl.createFramebuffer();
@@ -1145,13 +1301,38 @@
   function every(fn) { var a = FX.map(fn); while (a.length < MOST) { a.push(0); } return a; }
   function paint(u, stage, to, w, h) {
     gl.useProgram(u.program); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h);
-    gl.uniform2f(u.R, w, h); gl.uniform1f(u.T, time); gl.uniform1fv(u.K, every(force)); gl.uniform1fv(u.G, every(function (e) { return e.type === 'lightning' ? flash() : e.gone % e.lap || 0; })); gl.uniform1f(u.juice, s.juice); gl.uniform1f(u.beat, s.music ? bass : 0); gl.uniform1f(u.stage, stage);
+    gl.uniform2f(u.R, w, h); gl.uniform1f(u.T, time); if (u.Te) { gl.uniform1f(u.Te, eyeTime); }
+    gl.uniform1fv(u.K, every(force)); gl.uniform1fv(u.G, every(function (e) { return e.type === 'lightning' ? flash() : e.gone % e.lap || 0; }));
+    gl.uniform1f(u.juice, s.juice); gl.uniform1f(u.beat, s.music ? bass : 0); gl.uniform1f(u.stage, stage);
+    if (u.depthK) { gl.uniform1f(u.depthK, depthLayer > 0 && 'depth' in s ? s.depth : 0); }
+    if (u.cam) { gl.uniform2f(u.cam, camPos[0], camPos[1]); }
+    if (u.lowQ) { gl.uniform1f(u.lowQ, step >= 2 || soft ? 1 : 0); }
     if (u.breath) { gl.uniform2fv(u.breath, [lungs(time, 4.4), lungs(time + 1.9, 5.1)]); } if (u.SWAY) { gl.uniform4fv(u.SWAY, breathSway()); } if (u.BODY) { gl.uniform4fv(u.BODY, bodies()); } if (u.PHYS) { gl.uniform4fv(u.PHYS, physK()); } if (u.LOOK) { gl.uniform4fv(u.LOOK, looks()); } if (u.SHUT) { gl.uniform1fv(u.SHUT, shuts()); }
     gl.uniform1f(u.L, Math.max(0, Math.log2(wide / Math.max(w, h * A)) - 0.2));        // картинка крупнее экрана: берём её уменьшенную копию
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
+  function bloomPass(pr, to, w, h, s0, s1, texW, texH, mixK) {
+    gl.useProgram(pr.program); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h);
+    gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, s0);
+    if (s1) { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, s1); }
+    if (pr.R) { gl.uniform2f(pr.R, w, h); }
+    if (pr.texel) { gl.uniform2f(pr.texel, 1 / texW, 1 / texH); }
+    if (pr.mixK) { gl.uniform1f(pr.mixK, mixK); }
+    if (pr.juice) { gl.uniform1f(pr.juice, s.juice); }
+    if (pr.beat) { gl.uniform1f(pr.beat, s.music ? bass : 0); }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
   function picture() {
     if (small) { paint(main, 1, small.old[0].to, small.w, small.h); paint(join, 0, null, canvas.width, canvas.height); }
+    else if (bloom && bloomProgs && bloom.w === canvas.width && bloom.h === canvas.height) {
+      paint(main, 3, bloom.scene.to, bloom.w, bloom.h);
+      bloomPass(bloomProgs.thresh, bloom.m1.to, bloom.m1.w, bloom.m1.h, bloom.scene.t, null, bloom.w, bloom.h, 0);
+      bloomPass(bloomProgs.down, bloom.m2.to, bloom.m2.w, bloom.m2.h, bloom.m1.t, null, bloom.m1.w, bloom.m1.h, 0);
+      bloomPass(bloomProgs.down, bloom.m3.to, bloom.m3.w, bloom.m3.h, bloom.m2.t, null, bloom.m2.w, bloom.m2.h, 0);
+      bloomPass(bloomProgs.up, bloom.u1.to, bloom.u1.w, bloom.u1.h, bloom.m3.t, bloom.m2.t, bloom.m3.w, bloom.m3.h, 0.55);
+      bloomPass(bloomProgs.up, bloom.u2.to, bloom.u2.w, bloom.u2.h, bloom.u1.t, bloom.m1.t, bloom.u1.w, bloom.u1.h, 0.55);
+      bloomPass(bloomProgs.fin, null, canvas.width, canvas.height, bloom.scene.t, bloom.u2.t, bloom.w, bloom.h, 0);
+    }
     else { paint(main, 0, null, canvas.width, canvas.height); }
     if (shown && dim > 0.01) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); paint(shown.spot, dim, null, canvas.width, canvas.height); gl.disable(gl.BLEND); }
   }
@@ -1219,6 +1400,14 @@
     var real = Math.max(now - last, 0), dt = Math.min(real / 1000, 0.1), q;
     if (real < 1000 / STEPS[step][0] - 4) { return; }        // экран частый, а нам столько кадров не нужно: видеокарте легче
     rewind(real > 1500 ? 10800 : 86400); last = now; time += dt * s.speed; var eyeDt = dt * Math.max(s.speed, 0.95); eyeTime += eyeDt; if (souls.length) { live(eyeDt); } FX.forEach(function (e) { e.gone = (e.gone || 0) + dt * s.speed * force(e); });      // gone: сколько уже проплыло; глаза и моргание не впадают в слоу-мо при низкой скорости обоев
+    if (depthLayer > 0) {
+      var ac = autoCam(time), nearM = mouse && eyeTime - stirred < 5;
+      var gx = nearM ? Math.max(-1, Math.min(1, (mouse[0] - 0.5) * 1.4)) + ac[0] * 0.25 : ac[0];
+      var gy = nearM ? Math.max(-1, Math.min(1, (mouse[1] - 0.5) * 1.0)) + ac[1] * 0.25 : ac[1];
+      var kC = 1 - Math.exp(-dt * 4.5);
+      camPos[0] += (Math.max(-1, Math.min(1, gx)) - camPos[0]) * kC;
+      camPos[1] += (Math.max(-1, Math.min(1, gy)) - camPos[1]) * kC;
+    }
     late = real < 200 ? 0 : late + 1;                        // один долгий кадр: компьютер был занят другим. Несколько подряд: это видеокарта не тянет
     if (!late || late > 2) { frames++; spent += real; gap = spent / frames; if (clock && frames === 600) { frames = 300; spent /= 2; } }
     bass += (heard - bass) * (1 - Math.exp(-9 * dt)); heard *= Math.exp(-3 * dt);
@@ -1235,16 +1424,21 @@
     snap();
     canvas.style.visibility = '';
   }
-  function load(url, then) { var i = new Image(); i.onload = function () { then(i); }; i.src = url; }
+  function load(url, then) { var i = new Image(); i.onload = function () { then(i); }; i.onerror = function () { then(null); }; i.src = url; }
   function begin() {
-    var skies = FX.filter(function (e) { return e.sky; }), left = skies.length + 2, image, ready;
-    function done() { left--; if (!left) { start(image, ready); } }
+    var skies = FX.filter(function (e) { return e.sky; }), backs = FX.filter(function (e) { return e.back; });
+    var hasD = !!SCENE.depth, hasDB = !!(SCENE.depth && SCENE.depthBack);
+    var left = skies.length + backs.length + (hasD ? 1 : 0) + (hasDB ? 1 : 0) + 2, image, ready, depthImg = null, depthBackImg = null;
+    function done() { left--; if (!left) { start(image, ready, depthImg, depthBackImg); } }
     load(PICTURE, function (i) { image = i; done(); }); load(SCENE.masks, function (i) { ready = i; done(); });
     skies.forEach(function (e) { load(e.sky, function (i) { e.picture = i; done(); }); });
+    backs.forEach(function (e) { load(e.back, function (i) { e.backImg = i; done(); }); });
+    if (hasD) { load(SCENE.depth, function (i) { depthImg = i; done(); }); }
+    if (hasDB) { load(SCENE.depthBack, function (i) { depthBackImg = i; done(); }); }
   }
   addEventListener('resize', function () { if (main) { if (resting) { still(); } else { size(); if (paused) { picture(); } } } });      // новый размер стирает холст, а на паузе кадров нет: рисуем этот же миг
   // видеодрайвер перезапустился или ноутбук сменил видеокарту: пока видна картинка, потом всё собираем заново
-  canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); canvas.style.visibility = 'hidden'; cancelAnimationFrame(pending); pending = 0; main = null; window.__awReady = false; });
+  canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); canvas.style.visibility = 'hidden'; cancelAnimationFrame(pending); pending = 0; main = null; bloom = null; bloomProgs = null; small = null; window.__awReady = false; });
   canvas.addEventListener('webglcontextrestored', begin);
   begin();
 })();

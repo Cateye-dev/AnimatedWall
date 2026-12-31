@@ -29,7 +29,7 @@ KINDS = {
 WORN = ('hair', 'cloth')                               # sway с таким kind: волосы и одежда человека
 # как masks.js ищет край места. sky: бывает только в небе, до гор и крыш. soft: своего края нет, место просто сходит на нет
 EDGES = {**{kind: 'sky' if kind in things.SKY else 'soft' for kind in things.NAMES}, 'clouds': 'sky', 'stars': 'sky', 'glow': 'soft', 'twinkle': 'soft', 'rays': 'soft'}
-WORDS = {'kind': ('candle', 'lamp', 'moon', 'sun', 'fireflies', 'dust', *WORN), 'anchor': ('top', 'bottom', 'left', 'right')}
+WORDS = {'kind': ('candle', 'lamp', 'moon', 'sun', 'fireflies', 'dust', 'garland', 'foliage', 'boat', 'fabric', 'sign', *WORN), 'anchor': ('top', 'bottom', 'left', 'right')}
 NUMBERS = {'waves': (0, 1), 'speed': (0.2, 3), 'slant': (-0.6, 0.6), 'wind': (-1, 1), 'strength': (0.2, 2),
            'amount': (0.2, 2.4), 'scale': (0.4, 2.5)}
 
@@ -188,7 +188,7 @@ def clean(data):
         for k, (lo, hi) in NUMBERS.items():
             if isinstance(e.get(k), (int, float)) and not isinstance(e[k], bool):
                 out[k] = round(min(max(e[k], lo), hi), 3)
-        for k in ('glass', 'falling', 'fresh', 'off', 'still'):
+        for k in ('glass', 'falling', 'fresh', 'off', 'still', 'exact'):
             if isinstance(e.get(k), bool):
                 out[k] = e[k]
         d = e.get('dir')
@@ -278,7 +278,7 @@ def alive(e):
     return e['type'] in ('breath', 'gaze', 'blink') or e['type'] == 'sway' and e.get('kind') in WORN
 
 
-def bake(exe, effects, background, watch=lambda browser: None):
+def bake(exe, effects, background, watch=lambda browser: None, with_depth=False, meta=None):
     """Подогнать разметку под настоящие края на картинке, один раз, в невидимом браузере. Возвращает уточнённые движения и
     маски для page(). watch(браузер): кто захочет, сможет его прервать."""
     from . import cdp, look
@@ -287,7 +287,8 @@ def bake(exe, effects, background, watch=lambda browser: None):
         who = look.people(browser, background, [box for e in effects if alive(e) for box in boxes(e)]) if any(map(alive, effects)) else None
         if not who:                                       # никого не нашли: волосы качнём там, где их показал чат, а остальное убираем
             effects = [e for e in effects if not alive(e) or e['type'] == 'sway' and e.get('area')]
-        better, masks = fit(browser, effects, background, who)
+        depth_url = look.depth(browser, background) if with_depth else None
+        better, masks = fit(browser, effects, background, who, depth=depth_url, meta=meta)
         rest = found({'effects': better, 'marks': better, 'masks': masks})
         return rest.get('effects', []), rest.get('masks', '')
 
@@ -303,15 +304,16 @@ def found(rest):
     return rest if len(keep) == len(rest['effects']) else only(rest, keep)
 
 
-def fit(browser, effects, background, who=None):
-    """То же самое в уже открытом браузере. who: люди на картинке, от look.py. Движение, которому на ней нет места,
-    вернётся с lost."""
+def fit(browser, effects, background, who=None, depth=None, meta=None):
+    """То же самое в уже открытом браузере. who: люди на картинке, от look.py. depth: карта глубины (data URL) или None.
+    meta: необязательный dict, куда складывается запечённая глубина (meta['depth'])."""
     from . import cdp
     html = f'''<!doctype html><meta charset="utf-8"><script>{''.join(path.read_text(encoding='utf-8') for path in MASKS)}</script>
 <script>(async function () {{
-  var i = new Image(), m = new Image(), who = {in_page(who and {'people': who['people'], 'maps': who['maps']})};
+  var i = new Image(), m = new Image(), dm = new Image(), who = {in_page(who and {'people': who['people'], 'maps': who['maps']})}, dep = {in_page(depth or '')};
   i.src = 'background.jpg'; await i.decode(); if (who) {{ m.src = who.maps; await m.decode(); who.maps = m; }}
-  window.done = awFindMasks(i, {in_page([e | {'edge': EDGES.get(e['type'])} for e in effects])}, who);
+  if (dep) {{ dm.src = dep; await dm.decode(); }} else {{ dm = null; }}
+  window.done = awFindMasks(i, {in_page([e | {'edge': EDGES.get(e['type'])} for e in effects])}, who, dm);
 }})();</script>'''
     with open(background, 'rb') as f:
         files = {'/index.html': ('text/html; charset=utf-8', html.encode('utf-8')), '/background.jpg': ('image/jpeg', f.read())}
@@ -320,19 +322,22 @@ def fit(browser, effects, background, who=None):
     p.pump(180, lambda: p.errors or p.js('!!window.done', 180))          # обычно 3-5 секунд, на старом ноутбуке намного дольше
     if p.errors:
         raise cdp.CdpError(p.errors[0]['text'])
-    found = p.js('done')
+    found_data = p.js('done')
+    if meta is not None and found_data.get('depth'):
+        d = found_data['depth']
+        meta['depth'] = {k: short(v) if k == 'bcut' else v for k, v in d.items() if v}
     better = []
-    for e, box, light in zip(effects, found['boxes'], found['lights']):
+    for e, box, light in zip(effects, found_data['boxes'], found_data['lights']):
         e = e | (light or {}) | ({'box': box} if box else {})
-        better.append({k: short(v) if k in ('at', 'box', 'size', 'calm', 'people', 'much') else v for k, v in e.items()})
-    return better, found['masks']
+        better.append({k: short(v) if k in ('at', 'box', 'size', 'calm', 'people', 'much', 'bcut') else v for k, v in e.items()})
+    return better, found_data['masks']
 
 
 PHYS_SLIDERS = (('chest', 'Грудь'), ('arms', 'Руки'), ('hips', 'Бёдра'), ('legs', 'Ноги'))
 # Умные стартовые значения по категориям сцены (портрет / полный рост / пейзаж / ночь):
 # спокойные по умолчанию, при этом пейзажи и ночной уют сразу получают свой оптимальный ритм.
 DEFAULT_SPEED = 0.35
-DEFAULT_FX = {'breath': 0.20, 'gaze': 0.70, 'blink': 0.50, 'sway': 0.20, 'lightning': 1.0}
+DEFAULT_FX = {'breath': 0.20, 'gaze': 0.70, 'blink': 0.50, 'sway': 0.20, 'lightning': 1.0, 'twinkle': 0.50, 'light': 0.35}
 DEFAULT_PHYS = {'chest': 0.25, 'arms': 0.20, 'hips': 0.20, 'legs': 0.15}
 
 
@@ -375,7 +380,7 @@ def scene_profile(effects):
         fx.update(water=0.35, clouds=0.35, sway=0.30, rain=0.35, snow=0.35, fog=0.30, rays=0.30, aurora=0.30)
     elif not people and has_night:
         speed = 0.35
-        fx.update(fire=0.35, light=0.25, smoke=0.30, stars=0.40, twinkle=0.35, glow=0.30, water=0.30, clouds=0.30)
+        fx.update(fire=0.35, light=0.35, smoke=0.30, stars=0.40, twinkle=0.55, glow=0.30, water=0.30, clouds=0.30)
     elif has_landscape:
         fx.update(water=0.30, clouds=0.30, rain=0.30, snow=0.30)
     return speed, fx, phys
@@ -388,11 +393,13 @@ def default_value(e, fx=None):
     table = fx or DEFAULT_FX
     if e.get('type') == 'sway' and e.get('kind') in ('foliage', 'boat', 'fabric') and 'sway' in table:
         return max(table['sway'], 0.25)
+    if e.get('type') == 'twinkle' and e.get('kind') == 'garland':
+        return max(table.get('twinkle', 0.50), 0.55)
     return table.get(e.get('type'), 0.25)
 
 
-def page(title, effects, masks, picture='background.jpg', about=''):
-    """Готовый HTML-файл обоев. effects и masks: то, что вернула bake(). about: что на обоях, словами чата."""
+def page(title, effects, masks, picture='background.jpg', about='', depth=None):
+    """Готовый HTML-файл обоев. effects и masks: то, что вернула bake(). about: что на обоях, словами чата. depth: запечённая карта глубины."""
     speed, fx_def, phys_def = scene_profile(effects)
     props = {'speed': {'type': 'slider', 'text': tr('Скорость'), 'value': speed, 'min': 0.1, 'max': 3, 'step': 0.05}}
     parts = body_parts(effects)
@@ -405,10 +412,18 @@ def page(title, effects, masks, picture='background.jpg', about=''):
                 if parts[key]:
                     val = 0 if e.get('off') else phys_def[key]
                     props[key] = {'type': 'slider', 'text': tr(label), 'value': val, 'min': 0, 'max': 2, 'step': 0.05}
+    if depth and depth.get('map'):
+        props['depth'] = {'type': 'slider', 'text': tr('Глубина'), 'value': 0, 'min': 0, 'max': 1, 'step': 0.05}
     props['juice'] = {'type': 'slider', 'text': tr('Сочность'), 'value': 0.55, 'min': 0, 'max': 1, 'step': 0.05}
     props['music'] = {'type': 'checkbox', 'text': tr('Под музыку'), 'value': False}
-    hidden = ('name', 'area', 'except', 'off')           # обводка дальше не нужна, вместо неё маски
+    hidden = ('name', 'area', 'except', 'off', 'exact')  # обводка дальше не нужна, вместо неё маски
     scene = {'effects': [{k: v for k, v in e.items() if k not in hidden} for e in effects], 'masks': masks}
+    if depth and depth.get('map'):
+        scene['depth'] = depth['map']
+        if depth.get('back'):
+            scene['depthBack'] = depth['back']
+        if depth.get('bcut'):
+            scene['depthCut'] = depth['bcut']
     return f'''<!doctype html>
 <html lang="ru">
 <head>
@@ -441,6 +456,14 @@ def read(html):
         if not setting['value']:
             e['off'] = True
     return about['title'], scene['effects'], scene['masks']
+
+
+def read_depth(html):
+    """Карта глубины из готовой живой картинки или None."""
+    scene = json.JSONDecoder().raw_decode(html, html.index('SCENE = ') + len('SCENE = '))[0]
+    if not scene.get('depth'):
+        return None
+    return {k: v for k, v in (('map', scene.get('depth')), ('back', scene.get('depthBack')), ('bcut', scene.get('depthCut'))) if v}
 
 
 def rows(masks, count):

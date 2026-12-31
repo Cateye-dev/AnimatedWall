@@ -184,30 +184,180 @@
     var o = new Uint8Array(N); list.forEach(function (j) { for (var u = -r; u <= r; u++) { for (var v = -r; v <= r; v++) { var x = j % W + u, y = (j / W | 0) + v; if (x >= 0 && y >= 0 && x < W && y < H) { o[y * W + x] = 1; } } } }); return o;
   }
 
-  // ---- огонь, свечи, лампы, луна: по цвету и яркости ----
-  function lights(px, a, b, sky, water, bright) {            // bright: небо светлое, значит день
-    var hot = new Uint8Array(N), i, mean = 0, seen = 0, outside = 0, out = [], fire = [], windows = [], both = {};
-    ['hearth', 'lamp', 'home', 'pane', 'still'].forEach(function (k) { both[k] = agree(a, b, k); });
-    for (i = 0; i < N; i++) {
-      var r = px[4 * i], g = px[4 * i + 1], c = px[4 * i + 2], l = 0.3 * r + 0.59 * g + 0.11 * c; mean += l / N; seen += both.pane[i]; outside += l * both.pane[i];
-      hot[i] = r > 215 && g > 90 && r - c > 90 && r - g > 15 && !(sky && sky.p[i] > 0.3) && !(water && water.p[i] > 0.3) && both.still[i] < 0.5 ? 1 : 0;
+  // ---- огонь, свечи, лампы, гирлянды, луна: по цвету, локальному контрасту и семантике ----
+  function hexColor(r, g, b) {
+    var m = Math.max(r, g, b, 1), k = m < 230 ? Math.min(245 / m, 1.8) : 1;
+    return '#' + [r, g, b].map(function (v) { var x = Math.min(255, Math.max(0, Math.round(v * k))); return (x < 16 ? '0' : '') + x.toString(16).toUpperCase(); }).join('');
+  }
+  function haloColor(px, cx, cy, r) {                        // настоящий цвет источника живёт в ореоле: центр часто выбит в белый
+    var r0 = Math.max(2, r * 1.15), r1 = Math.max(r0 + 3, r * 2.5), x, y, sr = 0, sg = 0, sb = 0, sw = 0, cr = 0, cg = 0, cb = 0, cw = 0;
+    for (y = Math.max(0, Math.floor(cy - r1)); y <= Math.min(H - 1, Math.ceil(cy + r1)); y++) {
+      for (x = Math.max(0, Math.floor(cx - r1)); x <= Math.min(W - 1, Math.ceil(cx + r1)); x++) {
+        var d = Math.hypot(x - cx, y - cy), j = y * W + x, pr = px[4 * j], pg = px[4 * j + 1], pb = px[4 * j + 2], mx = Math.max(pr, pg, pb), mn = Math.min(pr, pg, pb), sat = mx > 1 ? (mx - mn) / mx : 0;
+        if (d >= r0 && d <= r1 && mx > 75) {
+          var w = (mx / 255) * (0.25 + 1.8 * sat);
+          sr += pr * w; sg += pg * w; sb += pb * w; sw += w;
+        } else if (d <= r0 && mx > 140) {
+          var wc = (mx / 255) * (0.3 + sat);
+          cr += pr * wc; cg += pg * wc; cb += pb * wc; cw += wc;
+        }
+      }
     }
-    if (bright || mean > 105) { return { fire: fire, lights: out, windows: windows, beams: [] }; }      // днём огонь и лампы почти не видны, а жёлтого и рыжего вокруг много
+    if (sw > 1.5) { return hexColor(sr / sw, sg / sw, sb / sw); }
+    if (cw > 0.5) { return hexColor(cr / cw, cg / cw, cb / cw); }
+    return '#FFC98A';
+  }
+  function lights(px, a, b, sky, water, bright, isRoom, who) {    // bright: небо светлое (день); isRoom: помещение; who: найденные люди
+    var hot = new Uint8Array(N), cand = new Uint8Array(N), i, mean = 0, seen = 0, outside = 0, out = [], fire = [], windows = [], garlands = [], both = {};
+    var E = new Float32Array(N), L = new Float32Array(N), sat = new Float32Array(N);
+    ['hearth', 'lamp', 'home', 'pane', 'still', 'foliage', 'figure', 'animal'].forEach(function (k) { both[k] = agree(a, b, k); });
+    for (i = 0; i < N; i++) {
+      var r = px[4 * i], g = px[4 * i + 1], c = px[4 * i + 2], mx = Math.max(r, g, c), mn = Math.min(r, g, c), l = 0.3 * r + 0.59 * g + 0.11 * c;
+      E[i] = mx; L[i] = l; sat[i] = mx > 1 ? (mx - mn) / mx : 0;
+      mean += l / N; seen += both.pane[i]; outside += l * both.pane[i];
+    }
+    var bgS = awMean(E, W, H, 4), bgM = awMean(E, W, H, 11), bgL = awMean(E, W, H, 24), lumBg = awMean(L, W, H, 18);
+    var inGarland = new Uint8Array(N), garlandFoliage = 0, garlandMulti = 0, garlandBulbs = 0, garlandRSum = 0;
+
+    // 1. Кластеры мелких точечных огоньков (гирлянды на ёлках, праздничная подсветка, уличные огни):
+    // строгий фильтр формы и кругового контраста, чтобы не ловить неоновые блики на лицах, глазах и волосах
+    for (i = 0; i < N; i++) {
+      if ((sky && sky.p[i] > 0.35) || (water && water.p[i] > 0.35) || both.figure[i] > 0.45 || both.animal[i] > 0.45 || both.hearth[i] > 0.5) { continue; }
+      if (lumBg[i] > (bright && !isRoom ? 92 : 155)) { continue; }
+      var diff = Math.max(E[i] - bgS[i], E[i] - bgM[i], 0.85 * (E[i] - bgL[i]));
+      var need = lumBg[i] < 75 ? 44 : 54;
+      if ((E[i] > 218 && diff > need) || (E[i] > 196 && sat[i] > 0.62 && diff > 48)) { cand[i] = 1; }
+    }
+    var bulbs = [];
+    pieces(cand).forEach(function (s) {
+      var n = s.list.length, w = s.x1 - s.x0 + 1, h = s.y1 - s.y0 + 1;
+      // только компактные мелкие точки (не вытянутые блики на чёлках, глазах или скулах)
+      if (n < 2 || n > 0.0012 * N || w > 2.4 * h || h > 2.4 * w || n < 0.42 * w * h) { return; }
+      var peak = 0, peakSat = 0, sx = 0, sy = 0, sw = 0, fol = 0, lmp = 0, hm = 0;
+      var cr = 0, cg = 0, cb = 0, cw = 0;
+      s.list.forEach(function (j) {
+        var e = E[j], wt = Math.max(1, e - bgM[j]); wt *= wt;
+        if (e > peak) { peak = e; }
+        if (sat[j] > peakSat) { peakSat = sat[j]; }
+        sx += (j % W) * wt; sy += (j / W | 0) * wt; sw += wt;
+        fol += both.foliage[j] / n; lmp += both.lamp[j] / n; hm += both.home[j] / n;
+        if (sat[j] > 0.18 && e > 135) {
+          var wc = (e / 255) * sat[j] * sat[j];
+          cr += px[4 * j] * wc; cg += px[4 * j + 1] * wc; cb += px[4 * j + 2] * wc; cw += wc;
+        }
+      });
+      if (peak < 236 && !(peak >= 218 && peakSat >= 0.66)) { return; }
+      var cx = sx / sw, cy = sy / sw, r = Math.max(1.2, Math.sqrt(n / Math.PI)), rad = Math.max(r + 2.2, 1.85 * r);
+      if (who && who.people && who.people.some(function (h0) { return Math.hypot(cx / H - h0.at[0], cy / H - h0.at[1]) < 1.35 * h0.size; })) { return; }
+      var ringE = [], ringSat = 0, ringN = 0, darkN = 0, k;
+      for (k = 0; k < 16; k++) {
+        var ux = Math.round(cx + rad * Math.cos(k * Math.PI / 8)), uy = Math.round(cy + rad * Math.sin(k * Math.PI / 8));
+        if (ux >= 0 && uy >= 0 && ux < W && uy < H) {
+          var j = uy * W + ux; ringN++; ringE.push(E[j]); ringSat += sat[j];
+          if (E[j] < 0.76 * peak) { darkN++; }
+        }
+        var hx = Math.round(cx + (r * 1.15 + 1) * Math.cos(k * Math.PI / 8)), hy = Math.round(cy + (r * 1.15 + 1) * Math.sin(k * Math.PI / 8));
+        if (hx >= 0 && hy >= 0 && hx < W && hy < H) {
+          var hj = hy * W + hx;
+          if (sat[hj] > 0.22 && E[hj] > 120) {
+            var wh = (E[hj] / 255) * sat[hj] * sat[hj] * 0.5;
+            cr += px[4 * hj] * wh; cg += px[4 * hj + 1] * wh; cb += px[4 * hj + 2] * wh; cw += wh;
+          }
+        }
+      }
+      if (ringN < 8) { return; }
+      ringE.sort(function (u, v) { return u - v; });
+      var ringMed = ringE[ringE.length >> 1], avgRingSat = ringSat / ringN;
+      if (darkN < 0.70 * ringN || (peak - ringMed < 42 && avgRingSat < 0.25)) { return; }
+      if (bright && !isRoom && fol > 0.4 && avgRingSat < 0.24 && peakSat < 0.32) { return; }      // днём на улице просветы неба сквозь листву не гирлянда
+      var hr = cw > 0.2 ? cr / cw : 255, hg = cw > 0.2 ? cg / cw : 255, hb = cw > 0.2 ? cb / cw : 255;
+      var warmOrCol = peakSat > 0.34 || avgRingSat > 0.24 || (hr - hb > 26);
+      if (!warmOrCol && !(peak >= 246 && n >= 8)) { return; }      // мелкие белые/голубые снежинки и блики без тёплого или насыщенного цветного ореола не гирлянда
+      var hue = hr > hg + 32 && hr > hb + 20 ? 'red' : hb > hr + 24 && hb > 95 ? 'cool' : hg > hr + 22 && hg > hb + 18 ? 'green' : hr >= hb + 18 ? 'warm' : 'white';
+      bulbs.push({ s: s, cx: cx, cy: cy, r: r, peak: peak, peakSat: peakSat, fol: fol, lmp: lmp, hm: hm, hue: hue });
+    });
+    if (bulbs.length >= 5) {
+      var D = Math.max(0.075 * W, 0.095 * H), vis = new Uint8Array(bulbs.length), bi, bj;
+      for (bi = 0; bi < bulbs.length; bi++) {
+        if (vis[bi]) { continue; }
+        var grp = [], q = [bi]; vis[bi] = 1;
+        while (q.length) {
+          var u = q.pop(); grp.push(bulbs[u]);
+          for (bj = 0; bj < bulbs.length; bj++) {
+            if (!vis[bj] && Math.hypot(bulbs[u].cx - bulbs[bj].cx, bulbs[u].cy - bulbs[bj].cy) <= D) { vis[bj] = 1; q.push(bj); }
+          }
+        }
+        var folShare = grp.reduce(function (a0, b0) { return a0 + b0.fol; }, 0) / grp.length;
+        var lmpShare = grp.reduce(function (a0, b0) { return a0 + b0.lmp; }, 0) / grp.length;
+        var hmShare = grp.reduce(function (a0, b0) { return a0 + b0.hm; }, 0) / grp.length;
+        var gx0 = W, gy0 = H, gx1 = 0, gy1 = 0;
+        grp.forEach(function (b0) { if (b0.cx < gx0) { gx0 = b0.cx; } if (b0.cx > gx1) { gx1 = b0.cx; } if (b0.cy < gy0) { gy0 = b0.cy; } if (b0.cy > gy1) { gy1 = b0.cy; } });
+        var span = Math.hypot(gx1 - gx0, gy1 - gy0);
+        var hues = {}, nonWarm = 0, avgPeak = 0, avgPSat = 0, avgR = 0;
+        grp.forEach(function (b0) { hues[b0.hue] = (hues[b0.hue] || 0) + 1; avgPeak += b0.peak / grp.length; avgPSat += b0.peakSat / grp.length; avgR += b0.r / grp.length; if (b0.hue === 'red' || b0.hue === 'cool' || b0.hue === 'green') { nonWarm++; } });
+        var multiColor = Object.keys(hues).filter(function (k) { return k !== 'white'; }).length >= 2 && nonWarm >= 2;
+        var trueMulti = Object.keys(hues).filter(function (k) { return k !== 'white'; }).length >= 3 && nonWarm >= 4;
+        var coolSnow = (hues.cool || 0) > 0.7 * grp.length && !multiColor && (avgPeak < 244 || avgPSat < 0.55);
+        var hasScene = folShare > 0.18 || hmShare > 0.20 || lmpShare > 0.10 || !!sky || isRoom;
+        var minCnt = folShare > 0.25 ? 5 : hasScene ? 8 : 14;
+        if (!coolSnow && grp.length >= minCnt && span > 0.08 * W && lmpShare < 0.55 && (hmShare < 0.72 || folShare > 0.18 || (multiColor && grp.length >= 8))) {
+          if (folShare > 0.22) { garlandFoliage += grp.length; }
+          if (trueMulti) { garlandMulti += grp.length; }
+          garlandBulbs += grp.length; garlandRSum += avgR * grp.length;
+          grp.forEach(function (b0) {
+            var pad = Math.max(5, Math.min(14, Math.round(b0.r * 2.4 + 3))), bx0 = Math.max(0, Math.floor(b0.cx - pad)), bx1 = Math.min(W - 1, Math.ceil(b0.cx + pad)), by0 = Math.max(0, Math.floor(b0.cy - pad)), by1 = Math.min(H - 1, Math.ceil(b0.cy + pad)), x, y;
+            for (y = by0; y <= by1; y++) { for (x = bx0; x <= bx1; x++) { if (Math.hypot(x - b0.cx, y - b0.cy) <= pad) { inGarland[y * W + x] = 1; } } }
+          });
+        }
+      }
+      if (inGarland.some(function (v) { return v; })) {
+        pieces(inGarland).filter(function (s) { return s.list.length > 20; }).sort(function (p, q) { return q.list.length - p.list.length; }).slice(0, 28).forEach(function (s) { garlands.push(outline(s)); });
+      }
+    }
+
+    // 2. Одиночные лампы, свечи, окна, камин: учитываем пересвеченные белые ядра, цветные лампы ADE20K и локальную темноту
+    var dayOut = bright && !isRoom, tooBright = mean > 115 && !isRoom;
+    for (i = 0; i < N; i++) {
+      if ((sky && sky.p[i] > 0.3) || (water && water.p[i] > 0.3) || both.figure[i] > 0.5 || both.animal[i] > 0.5) { continue; }
+      var r = px[4 * i], g = px[4 * i + 1], c = px[4 * i + 2];
+      var isLamp = both.lamp[i] > 0.48 && E[i] > 224 && E[i] - bgL[i] > 38 && lumBg[i] < 145;
+      if (isLamp) { hot[i] = 1; continue; }
+      if (dayOut || tooBright) { continue; }
+      var notStill = both.still[i] < 0.5 || (both.foliage[i] > 0.45 && lumBg[i] < 70);
+      var warmHot = r > 215 && g > 90 && r - c > 85 && r - g > 12 && notStill;
+      var whiteCore = E[i] > 240 && L[i] > 226 && E[i] - bgL[i] > 58 && lumBg[i] < 95 && both.still[i] < 0.5 && (!!sky || isRoom || both.home[i] > 0.15 || both.lamp[i] > 0.15);
+      if (warmHot || whiteCore) { hot[i] = 1; }
+    }
     var coals = [], rest = new Uint8Array(N), wide = new Uint8Array(N);
     pieces(hot).forEach(function (s) {
-      var n = s.list.length, hearth = 0, home = 0;
-      s.list.forEach(function (j) { hearth += both.hearth[j] / n; home += both.home[j] / n; });
-      if (hearth > 0.55) { coals.push(s); } else if (home > 0.5 && n > 0.00006 * N) { windows.push(s); } else {
+      var n = s.list.length, hearth = 0, home = 0, inG = 0, lmp = 0;
+      s.list.forEach(function (j) { hearth += both.hearth[j] / n; home += both.home[j] / n; inG += inGarland[j] / n; lmp += both.lamp[j] / n; });
+      if (hearth > 0.55) { coals.push(s); }
+      else if (inG > 0.45 && !(lmp > 0.4 && n > 0.0008 * N)) { return; }
+      else if (home > 0.5 && n > 0.00006 * N && !dayOut && mean <= 115) { windows.push(s); }
+      else {
         s.list.forEach(function (j) { rest[j] = 1; for (var u = -2; u <= 2; u++) { for (var v = -2; v <= 2; v++) { var x = j % W + u, y = (j / W | 0) + v; if (x >= 0 && y >= 0 && x < W && y < H) { wide[y * W + x] = 1; } } } });
       }
     });
     pieces(wide).forEach(function (s) {                      // свет за узором фонаря рассыпан на кусочки: соседние складываем в одно пятно
-      s.list = s.list.filter(function (j) { return rest[j]; }); s.x0 += 2; s.y0 += 2; s.x1 -= 2; s.y1 -= 2;
-      var n = s.list.length, lamp = 0, pane = 0, green = 0, house = 0, w = s.x1 - s.x0 + 1, h = s.y1 - s.y0 + 1;
-      s.list.forEach(function (j) { lamp += both.lamp[j] / n; pane += both.pane[j] / n; house += both.home[j] / n; green += px[4 * j + 1] / n; });
-      if (house > 0.5) { if (n > 0.00004 * N) { windows.push(s); } return; }      // окно с переплётом
-      if (n > 0.00004 * N && n < 0.02 * N && w < 4 * h && h < 6 * w && (pane < 0.4 || outside < 90 * seen) && (lamp > 0.35 || green > 142 && alone(px, s) && (lamp > 0.15 || glows(px, s)))) {      // green: пламя жёлтое, а тюльпан красный. За окном день: жёлтое пятно на стекле или шторе это солнце, а не свеча
-        out.push({ n: n * (1 + 2 * lamp), s: s, w: w, h: h, at: [50 * (s.x0 + s.x1 + 1) / W, 50 * (s.y0 + s.y1 + 1) / H], size: 100 * Math.sqrt(n / Math.PI) * 1.2 / H, kind: lamp > 0.35 ? 'lamp' : 'candle' }); }
+      s.list = s.list.filter(function (j) { return rest[j]; });
+      if (!s.list.length) { return; }
+      var n = s.list.length, x0 = W, y0 = H, x1 = 0, y1 = 0, lamp = 0, pane = 0, green = 0, house = 0, inG = 0, sx = 0, sy = 0, sw = 0, peakE = 0;
+      s.list.forEach(function (j) {
+        var x = j % W, y = j / W | 0, wt = Math.max(1, E[j] - bgL[j]); wt *= wt;
+        if (x < x0) { x0 = x; } if (x > x1) { x1 = x; } if (y < y0) { y0 = y; } if (y > y1) { y1 = y; }
+        sx += x * wt; sy += y * wt; sw += wt;
+        if (E[j] > peakE) { peakE = E[j]; }
+        lamp += both.lamp[j] / n; pane += both.pane[j] / n; house += both.home[j] / n; green += px[4 * j + 1] / n; inG += inGarland[j] / n;
+      });
+      s.x0 = x0; s.y0 = y0; s.x1 = x1; s.y1 = y1;
+      var w = x1 - x0 + 1, h = y1 - y0 + 1, cx = sx / sw, cy = sy / sw, rad = Math.sqrt(n / Math.PI) * 1.2;
+      if (house > 0.5 && !dayOut && mean <= 115) { if (n > 0.00004 * N) { windows.push(s); } return; }      // окно с переплётом
+      if (inG > 0.45 && !(lamp > 0.4 && n > 0.0008 * N)) { return; }      // уже входит в гирлянду — не плодим дубликаты
+      var okColor = green > 142 || peakE > 238, minN = lamp > 0.45 ? 0.00004 * N : 0.00011 * N;
+      if (n > minN && n < 0.025 * N && w < 4 * h && h < 6 * w && (pane < 0.4 || outside < 90 * seen) && alone(px, s) && (lamp > 0.45 || okColor && (lamp > 0.15 || glows(px, s)))) {
+        out.push({ n: n * (1 + 2 * lamp), s: s, w: w, h: h, at: [100 * (cx + 0.5) / W, 100 * (cy + 0.5) / H], size: 100 * rad / H, kind: lamp > 0.35 ? 'lamp' : 'candle', color: haloColor(px, cx, cy, rad), exact: true });
+      }
     });
     out = out.filter(function (q) {                          // блик на столе или мокрой дороге лежит прямо под своим огнём. Сам по себе он не мигает
       return !out.some(function (p) { return p !== q && Math.abs(p.at[0] - q.at[0]) * W / 100 < Math.max(p.w, q.w) / 2 && q.s.y0 > (p.s.y0 + p.s.y1) / 2 && q.s.y0 - p.s.y1 < 1.2 * p.h; });
@@ -219,8 +369,9 @@
       fire.push(coals.reduce(function (a, s) { return { x0: Math.min(a.x0, s.x0), y0: Math.min(a.y0, s.y0), x1: Math.max(a.x1, s.x1), y1: Math.max(a.y1, s.y1) }; }));
     }
     out.sort(function (p, q) { return q.n - p.n; });
-    out = out.filter(function (l, k) { return !out.slice(0, k).some(function (o) { return Math.hypot((o.at[0] - l.at[0]) * W / H, o.at[1] - l.at[1]) < 7; }) && !fire.some(function (s) { return l.at[0] > 100 * s.x0 / W - 4 && l.at[0] < 100 * s.x1 / W + 4 && l.at[1] > 100 * s.y0 / H - 6 && l.at[1] < 100 * s.y1 / H + 4; }); }).slice(0, 3);
-    return { fire: fire, lights: out, windows: windows, beams: [] };
+    out = out.filter(function (l, k) { return !out.slice(0, k).some(function (o) { return Math.hypot((o.at[0] - l.at[0]) * W / H, o.at[1] - l.at[1]) < 6.5; }) && !fire.some(function (s) { return l.at[0] > 100 * s.x0 / W - 4 && l.at[0] < 100 * s.x1 / W + 4 && l.at[1] > 100 * s.y0 / H - 6 && l.at[1] < 100 * s.y1 / H + 4; }); }).slice(0, 5);
+    var isGarland = garlandFoliage > 0 || garlandMulti >= 12 || (garlandBulbs >= 35 && garlandRSum / (garlandBulbs || 1) <= 5.5);
+    return { fire: fire, lights: out, windows: windows, garlands: garlands, isGarland: isGarland, garlandFoliage: garlandFoliage > 0, beams: [] };
   }
   // Костёр, пожар, лава. Модель их не знает и часто принимает за небо. У пламени край красный, середина жёлтая или белая, а вокруг
   // темнее. Рыжий кот, апельсин и закат почти одного цвета. Светящаяся тыква и лампа тоже похожи на огонь, поэтому сам он не загорится.
@@ -279,15 +430,15 @@
   // жёлтой листвы внутри рисунок, а край резкий: мерцать им незачем
   function glows(px, s) {
     var n = s.list.length, r = Math.max(1.5, Math.sqrt(n / Math.PI)), cx = 0, cy = 0, own = 0, v = [], hot = {}, sum = [0, 0, 0, 0], all = [0, 0, 0, 0], ends = [1.2, 1.6, 2.2, 3, 4.5], dark = 0, full = 0, inner = 0, ups = 0, top = 0, x, y, k, t;
-    function at(j) { return 0.3 * px[4 * j] + 0.59 * px[4 * j + 1] + 0.11 * px[4 * j + 2]; }
+    function at(j) { return Math.max(px[4 * j], px[4 * j + 1], px[4 * j + 2]); }
     s.list.forEach(function (j) { cx += j % W / n; cy += (j / W | 0) / n; own += at(j) / n; v.push(at(j)); hot[j] = 1; });
-    v.sort(function (a, b) { return b - a; }); v = v.slice(0, Math.max(1, Math.round(0.08 * n))); v.forEach(function (a) { top += a / v.length; }); if (top < 203) { return false; }
+    v.sort(function (a, b) { return b - a; }); v = v.slice(0, Math.max(1, Math.round(0.08 * n))); v.forEach(function (a) { top += a / v.length; }); if (top < 208) { return false; }
     for (y = Math.max(0, Math.floor(cy - 4.5 * r)); y <= Math.min(H - 1, cy + 4.5 * r); y++) { for (x = Math.max(0, Math.floor(cx - 4.5 * r)); x <= Math.min(W - 1, cx + 4.5 * r); x++) {
       var d = Math.hypot(x - cx, y - cy) / r, l = at(y * W + x); if (d < 0.8) { inner++; dark += l < 0.55 * own; full += hot[y * W + x] || 0; } for (k = 0; k < 4; k++) { if (d > ends[k] && d <= ends[k + 1]) { sum[k] += l / own; all[k]++; } }
     } }
     for (k = 0; k < 24; k++) { var was = -1; for (t = 0; t < 3.2; t += Math.max(0.12, 1 / r)) { x = Math.round(cx + r * t * Math.cos(k * Math.PI / 12)); y = Math.round(cy + r * t * Math.sin(k * Math.PI / 12)); if (x < 0 || y < 0 || x >= W || y >= H) { break; } var now = at(y * W + x); if (was >= 0) { ups += Math.max(0, now - was) / own / 24; } was = now; } }
     sum = sum.map(function (a, k) { return all[k] ? a / all[k] : 0; });
-    return full > 0.7 * inner && dark <= 0.05 * inner && ups < 0.25 && sum[0] < 0.9 && sum[1] < sum[0] && sum[2] < sum[1] && sum[3] < Math.min(0.66, sum[2] + 0.02);
+    return full > 0.65 * inner && dark <= 0.05 * inner && ups < 0.25 && sum[0] < 0.9 && sum[1] < sum[0] && sum[2] < sum[1] && sum[3] < Math.min(0.68, sum[2] + 0.02);
   }
   function disc(px, sky, night, yellow) {                    // луна или солнце: самый ровный светлый круг на небе. Порог яркости пробуем разный: по луне идут тени и тучи
     var i, v = [], lum = new Float32Array(N), m = new Uint8Array(N), mid, best = null, warm = 0, n = 0;
@@ -464,6 +615,45 @@
     if (face || seen.some(function (h) { return h.hair; })) { out.push({ type: 'sway', kind: 'cloth', name: 'Одежда' }); }      // нет свободной ткани: движение уберёт scene.py
     return out;
   }
+  // ---- глубина сцены (Depth Anything V2 Small INT8): последовательно, сразу освобождает память ----
+  async function runDepth(image, urls) {
+    if (!urls || !urls.depth) { return ''; }
+    var sess = null;
+    try {
+      var cores = navigator.hardwareConcurrency || 4;
+      var side = cores >= 8 ? 392 : cores >= 5 ? 336 : 280;  // адаптивный размер входа: быстрые ПК точнее, слабые 2-4 ядра укладываются в 1-3 с
+      var r = image.naturalWidth / image.naturalHeight;
+      var dw = Math.max(14, Math.round((r >= 1 ? side * r : side) / 14) * 14);
+      var dh = Math.max(14, Math.round((r >= 1 ? side : side / r) / 14) * 14);
+      var x = input(image, dw, dh, false);
+      sess = await ort.InferenceSession.create(urls.depth, { executionProviders: ['wasm'] });
+      var feed = {}; feed[sess.inputNames[0]] = new ort.Tensor('float32', x, [1, 3, dh, dw]);
+      var res = await sess.run(feed), o = res[sess.outputNames[0]], arr = o.data;
+      var ow = o.dims[o.dims.length - 1], oh = o.dims[o.dims.length - 2];
+      var sample = [], step = Math.max(1, arr.length / 4096 | 0), i;
+      for (i = 0; i < arr.length; i += step) { sample.push(arr[i]); }
+      sample.sort(function (a, b) { return a - b; });
+      var lo = sample[Math.floor(sample.length * 0.01)] || 0, hi = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.99))] || 1, span = hi - lo;
+      if (span < 1e-4) { return ''; }
+      var norm = new Float32Array(arr.length);
+      for (i = 0; i < arr.length; i++) { norm[i] = Math.min(1, Math.max(0, (arr[i] - lo) / span)); }
+      var full = grow(norm, ow, oh);
+      var cv = document.createElement('canvas'), g = cv.getContext('2d'), d;
+      cv.width = W; cv.height = H; d = g.createImageData(W, H);
+      for (i = 0; i < N; i++) { var v = Math.round(full[i] * 255); d.data[4 * i] = d.data[4 * i + 1] = d.data[4 * i + 2] = v; d.data[4 * i + 3] = 255; }
+      g.putImageData(d, 0, 0);
+      return cv.toDataURL('image/png');
+    } catch (e) {
+      return '';
+    } finally {
+      if (sess) { try { await sess.release(); } catch (e) {} }
+    }
+  }
+  window.awDepth = async function (image, urls) {
+    ready();
+    H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H;
+    return await runDepth(image, urls);
+  };
   window.awWho = async function (image, urls, hints) {       // только люди: когда где что движется, сказал чат
     ready();
     var session = await ort.InferenceSession.create(urls.scene, { executionProviders: ['wasm'] }), a;
@@ -475,7 +665,7 @@
   // effects: то же, что ответ чата. off: место похоже, но уверенности нет, поэтому оно стоит. spares: что можно добавить.
   // seen и ms для журнала: доля места, уверенность, время
   var kept = null;
-  // urls: где лежат модели, { scene, parts, points }. keep: смотрим подряд много маленьких картинок. Модель держим в памяти, людей не ищем.
+  // urls: где лежат модели, { scene, parts, points, depth }. keep: смотрим подряд много маленьких картинок. Модель держим в памяти, людей и глубину не ищем.
   // told: что известно об огне, см. flames
   window.awLook = async function (image, urls, keep, told) {
     ready();
@@ -484,6 +674,7 @@
     H = Math.round(W * image.naturalHeight / image.naturalWidth); N = W * H;
     var a = await look(session, image, false), b = await look(session, image, true), t2 = performance.now(), sure = [], unsure = [];
     if (!keep) { await session.release(); }
+    var depthUrl = keep ? '' : await runDepth(image, urls), tD = performance.now();
     var who = keep ? null : await people(image, a, b, urls), t3 = performance.now();
     var cv = document.createElement('canvas'), g = cv.getContext('2d', { willReadFrequently: true }), px, i, mean = 0; cv.width = W; cv.height = H; g.drawImage(image, 0, 0, W, H); px = g.getImageData(0, 0, W, H).data;
     for (i = 0; i < N; i++) { mean += (0.3 * px[4 * i] + 0.59 * px[4 * i + 1] + 0.11 * px[4 * i + 2]) / N; }
@@ -492,11 +683,13 @@
       if (from) { e.area = from.area; if (from.except.length) { e.except = from.except; } if (!from.ok) { e.off = true; } }
       (e.off ? unsure : sure).push(e); return e;
     }
-    var bolt = sky && bolts(image, sky), night = sky && starry(px, sky, bolt), orb = null, bit = sky || place(a, b, 'sky', 0.003), up = null, light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night);      // день или ночь, видно и по клочку неба
+    var avgGroup = function (name) { var t = 0, k; for (k = 0; k < a[name].length; k++) { t += a[name][k] + b[name][k]; } return t / 2 / a[name].length; };
+    var isRoom = avgGroup('room') > avgGroup('street') && avgGroup('inside') > 0.1;
+    var bolt = sky && bolts(image, sky), night = sky && starry(px, sky, bolt), orb = null, bit = sky || place(a, b, 'sky', 0.003), up = null, light = lights(px, a, b, sky, water, bit && !(night || starry(px, bit)).night, isRoom, who);      // день или ночь, видно и по клочку неба
     if (who) { light.lights = light.lights.filter(function (l) { return !who.people.some(function (h) { return Math.hypot(l.at[0] / 100 * W / H - h.at[0], l.at[1] / 100 - h.at[1]) < 1.2 * h.size; }); }); }      // лицо у камина тоже яркое и жёлтое, но оно не свеча
     var blaze = light.fire.length || told > 2 ? [] : flames(px, a, b, sky, water, told || 0), burns = function (x, y) { return blaze.some(function (s) { return x >= s.x0 - 2 && x <= s.x1 + 2 && y >= s.y0 - 2 && y <= s.y1 + 2; }); };
     if (told > 2 || told > 1 && (blaze.length || light.fire.length)) {      // снимок отобран ради огня. Воду, звёзды, окна и людей модель на таких видит в отблесках, искрах и дыме
-      who = water = null; light.windows = []; if (night) { night.stars = 0; } if (sky) { sky.ok = false; }
+      who = water = null; light.windows = []; light.garlands = []; if (night) { night.stars = 0; } if (sky) { sky.ok = false; }
     }
     if (blaze.length) { [sky, water].forEach(function (p) { if (p) { p.except = p.except.concat(blaze.map(outline)); } }); }      // дым над костром плывёт, а сам огонь стоит
     if (told && blaze.length) {                             // лампы, окна и лица внутри пламени это оно само
@@ -525,15 +718,16 @@
         if (own.length) {                                      // фонарь маяка в переплёте похож на окна дома, но это одна лампа
           var x0 = W, y0 = H, x1 = 0, y1 = 0; own.forEach(function (s) { x0 = Math.min(x0, s.x0); y0 = Math.min(y0, s.y0); x1 = Math.max(x1, s.x1 + 1); y1 = Math.max(y1, s.y1 + 1); });
           p = [(x0 + x1) / 2, (y0 + y1) / 2, Math.max(x1 - x0, y1 - y0) / 2];
-          if (own.some(function (s) { return light.windows.indexOf(s) >= 0; })) { light.lights.push({ kind: 'lamp', at: [100 * p[0] / W, 100 * p[1] / H], size: 100 * p[2] / H }); light.windows = light.windows.filter(function (s) { return own.indexOf(s) < 0; }); }
+          if (own.some(function (s) { return light.windows.indexOf(s) >= 0; })) { light.lights.push({ kind: 'lamp', at: [100 * p[0] / W, 100 * p[1] / H], size: 100 * p[2] / H, color: haloColor(px, p[0], p[1], p[2]), exact: true }); light.windows = light.windows.filter(function (s) { return own.indexOf(s) < 0; }); }
         }
         light.beams.push({ type: 'rays', name: 'Луч', from: [100 * p[0] / W, 100 * p[1] / H], area: [beam[1]] });
       });
     }
-    light.lights.forEach(function (l) { l.kind = told > 2 ? 'candle' : sky ? 'lamp' : l.kind; add({ type: 'light', name: l.kind === 'lamp' ? 'Лампа' : 'Свеча', kind: l.kind, at: l.at, size: l.size, color: '#FFC98A' }); });
-    light.beams.forEach(function (b) { add(b); });
-    if (light.windows.length) { add({ type: 'twinkle', name: 'Свет в окнах', area: light.windows.sort(function (p, q) { return q.list.length - p.list.length; }).slice(0, 12).map(outline) }); }
     var more = extras(a, b, sky, night, water, glass && glass.ok ? { area: glass.area, except: glass.except } : null, mean);
+    light.lights.forEach(function (l) { l.kind = told > 2 ? 'candle' : (!more.room && sky) ? 'lamp' : l.kind; add({ type: 'light', name: l.kind === 'lamp' ? 'Лампа' : 'Свеча', kind: l.kind, at: l.at, size: l.size, color: l.color || '#FFC98A', exact: !!l.exact }); });
+    light.beams.forEach(function (b) { add(b); });
+    if (light.garlands && light.garlands.length) { add(light.isGarland ? { type: 'twinkle', kind: 'garland', name: 'Гирлянда', area: light.garlands } : { type: 'twinkle', name: 'Огни', area: light.garlands }); }
+    if (light.windows.length) { add({ type: 'twinkle', name: 'Свет в окнах', area: light.windows.sort(function (p, q) { return q.list.length - p.list.length; }).slice(0, 12).map(outline) }); }
     if (!keep && !(told > 1 && (blaze.length || light.fire.length))) {      // авто-сцена из скрытого резерва model.onnx (150 классов ADE20K, +0 МБ)
       function statMask(m) {
         var cnt = 0, sL = 0, sL2 = 0, hi = 0, idx;
@@ -548,8 +742,9 @@
       var foliage = place(a, b, 'foliage', 0.03);
       if (foliage && foliage.ok) {
         var fSt = statMask(foliage.mask);
-        if (fSt.mean >= 22 && fSt.std >= 9 || foliage.share >= 0.12) {      // плоский чёрный векторный силуэт в углу не шевелим
-          add({ type: 'sway', name: more.room ? 'Растения' : 'Деревья', anchor: 'bottom' }, foliage);
+        if (fSt.mean >= 22 && fSt.std >= 9 || foliage.share >= 0.12) {      // плоский чёрный векторный силуэт в углу не шевелим; домашнюю ёлку с гирляндой не качаем ветром по умолчанию
+          var indoorTree = more.room && light.garlandFoliage;
+          add({ type: 'sway', kind: 'foliage', name: more.room ? 'Растения' : 'Деревья', anchor: 'bottom', off: indoorTree ? true : undefined }, foliage);
         }
       }
       var fabric = place(a, b, 'fabric', 0.015);
@@ -557,16 +752,16 @@
         var cSum = 0, fSum = 0, fi;
         for (fi = 0; fi < a.fabric.length; fi++) { cSum += a.curtain[fi] + b.curtain[fi]; fSum += a.fabric[fi] + b.fabric[fi]; }
         var isCurtain = cSum > 0.55 * (fSum || 1);
-        add({ type: 'sway', name: isCurtain ? 'Шторы' : 'Флаги', anchor: 'top', strength: isCurtain ? 0.45 : 0.85 }, fabric);
+        add({ type: 'sway', kind: 'fabric', name: isCurtain ? 'Шторы' : 'Флаги', anchor: 'top', strength: isCurtain ? 0.45 : 0.85 }, fabric);
       }
       var boat = place(a, b, 'boat', 0.015);
       if (boat && boat.ok) {
-        add({ type: 'sway', name: 'Лодка', anchor: 'bottom', strength: 0.45 }, boat);
+        add({ type: 'sway', kind: 'boat', name: 'Лодка', anchor: 'bottom', strength: 0.45 }, boat);
       }
       var sign = place(a, b, 'sign', 0.008);
       if (sign && sign.ok && !(bit && !(night || starry(px, bit)).night) && mean < 115) {
         var sSt = statMask(sign.mask);
-        if (sSt.hi > 0.06) { add({ type: 'twinkle', name: 'Вывески' }, sign); }
+        if (sSt.hi > 0.06) { add({ type: 'twinkle', kind: 'sign', name: 'Вывески' }, sign); }
       }
     }
     if (!sure.length && !unsure.length && !more.list.length) {   // что это за место, непонятно: пусть решит человек
@@ -575,8 +770,8 @@
     if (sky && !up && !more.list.some(function (e) { return e.type === 'stars'; })) { more.list.push({ type: 'clouds', name: 'Небо', still: true, area: sky.area, except: sky.except.concat(sky.thin) }); }      // чистое небо: плыть нечему, зато птицам есть где летать
     function about(p) { return p && { share: +p.share.toFixed(3), sure: +p.sure.toFixed(3), argue: +p.argue.toFixed(3) }; }
     lively(who).reverse().forEach(function (e) { (e.off ? unsure : sure).unshift(e); });      // человек на картинке главный: его ползунки первые
-    return { effects: sure.concat(unsure), spares: more.list, who: who && who.people.length ? { people: who.people, maps: who.maps } : null,
-      seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean), people: who ? who.people.map(function (h) { return [+(h.sure || 0).toFixed(2), +h.size.toFixed(3), h.eyes.length]; }) : [], trouble: who && who.trouble || '' },
-      ms: { load: Math.round(t1 - t0), look: Math.round(t2 - t1), people: Math.round(t3 - t2), rest: Math.round(performance.now() - t3) } };
+    return { effects: sure.concat(unsure), spares: more.list, who: who && who.people.length ? { people: who.people, maps: who.maps } : null, depth: depthUrl,
+      seen: { sky: about(sky), relief: sky ? +sky.relief.toFixed(2) : 0, water: about(water), glass: about(glass), room: more.room, night: !!(night && night.night), stars: night ? +night.stars.toFixed(2) : 0, light: Math.round(mean), depth: !!depthUrl, people: who ? who.people.map(function (h) { return [+(h.sure || 0).toFixed(2), +h.size.toFixed(3), h.eyes.length]; }) : [], trouble: who && who.trouble || '' },
+      ms: { load: Math.round(t1 - t0), look: Math.round(t2 - t1), depth: Math.round(tD - t2), people: Math.round(t3 - tD), rest: Math.round(performance.now() - t3) } };
   };
 })();
