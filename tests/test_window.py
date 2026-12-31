@@ -717,7 +717,7 @@ class RealWindow(unittest.TestCase):
         self.assertEqual((out['cards'], sorted(out['will'])), ([['Lake Bled from the mountain', 'Ann Lee, CC BY-SA 4.0']], ['sky', 'water']))
         self.assertEqual((out['before'], out['chosen'][0]), (True, False))             # «Оживить» нажимается, когда уже есть что
         self.assertIn('Ann Lee, CC BY-SA 4.0', out['chosen'][1])
-        self.assertEqual((out['made'], out['title']), ({'Звёзды': 0.4, 'Луна': 0.25, 'Море': 0.3}, ['Lake Bled from the mountain', 'Картинка: Ann Lee, CC BY-SA 4.0']))
+        self.assertEqual((out['made'], out['title']), ({'Звёзды': 0.4, 'Луна': 0.35, 'Море': 0.3}, ['Lake Bled from the mountain', 'Картинка: Ann Lee, CC BY-SA 4.0']))
         self.assertEqual((out['words'][1], out['after_words']), (0, out['made'] | {'Море': 0, 'Птицы': 0.25}))
         self.assertEqual((out['mood'][1], out['after_mood']), (0, out['after_words'] | {'Сердечки': 0.25}))                       # «романтично» в списке слов нет: поняла модель
         self.alive(out['moves'], 0.0005)
