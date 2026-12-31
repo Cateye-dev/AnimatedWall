@@ -23,7 +23,7 @@ THERE = {name: re.compile(words) for name, words in {'ja': r'\|(?:に|で|の(?:
 KOREAN = r'(?:들|이|가|은|는|을|를|도|와|과|로|으로|에|에서|의|만|이랑|랑|하고)*'      # частицы приклеены к слову
 
 THINGS = {'rain', 'snow', 'blizzard', 'stars', 'starry sky', 'fog', 'fireflies', 'water', 'sea', 'ocean', 'lake', 'river', 'waves', 'waterfall', 'sky', 'clouds',
-          'fire', 'campfire', 'fireplace', 'lava', 'light', 'lamp', 'candle', 'lantern', 'moon', 'sun', 'city', 'window', 'wind', 'trees', 'branches', 'leaves',
+          'fire', 'campfire', 'fireplace', 'lava', 'light', 'lamp', 'fairy lights', 'candle', 'lantern', 'moon', 'sun', 'city', 'window', 'wind', 'trees', 'branches', 'leaves',
           'falling leaves', 'autumn leaves', 'grass', 'flag', 'curtain', 'hair', 'clothes', 'dress', 'cloak', 'breathing', 'blinking', 'look at', 'smoke', 'steam',
           'rays', 'lightning', 'petals', 'feathers', 'confetti', 'hearts', 'butterflies', 'birds', 'bubbles', 'sparkles', 'sparks', 'pollen', 'aurora borealis',
           'rainbow', 'shooting stars', 'music'}
@@ -68,6 +68,7 @@ fireplace: kamin*
 lava: lava
 light: licht, lichter, lichtern, lichts
 lamp: lampe, lampen
+fairy lights: lichterkette, lichterketten, girlande*, weihnachtsbeleuchtung
 candle: kerze, kerzen
 lantern: laterne*
 moon: mond, mondes, mondlicht
@@ -307,6 +308,7 @@ fireplace: chimenea*
 lava: lava
 light: luz, luces
 lamp: lampara*
+fairy lights: guirnalda*, luces de navidad, luces navidenas
 candle: vela, velas
 lantern: farol, faroles, farola*, linterna*
 moon: luna
@@ -507,6 +509,7 @@ fireplace: lareira*
 lava: lava
 light: luz, luzes
 lamp: lampada*, luminaria*
+fairy lights: guirlanda*, pisca pisca, luzes de natal, luzes natalinas
 candle: vela, velas
 lantern: lanterna*
 moon: lua
@@ -707,6 +710,7 @@ fireplace: cheminee*
 lava: lave
 light: lumiere*, lueur*
 lamp: lampe*, lampadaire*
+fairy lights: guirlande*
 candle: bougie*, chandelle*
 lantern: lanterne*
 moon: lune
@@ -909,6 +913,7 @@ fireplace: kominek, kominka, kominku
 lava: lawa, lawy, lawe
 light: swiatlo, swiatla, swiatel, swiatlem, swiatelk*
 lamp: lampa, lampy, lampe, lampk*
+fairy lights: girland*, lampki choinkowe, lampek choinkowych
 candle: swieca, swiece, swiec, swieczk*
 lantern: latarni*, lampion*
 moon: ksiezyc*
@@ -1109,6 +1114,7 @@ fireplace: krb, krbu, krbem
 lava: lava, lavy, lavu
 light: svetlo, svetla, svetel, svetlem
 lamp: lampa, lampy, lampu, lampicka
+fairy lights: girland*, svetelny retez, svetelne retezy, vanocni svetylka
 candle: svicka, svicky, svicku, svicek
 lantern: lucern*, lampion*
 moon: mesic, mesice, mesici
@@ -1313,6 +1319,7 @@ fireplace: somine*
 lava: lav, lavlar*
 light: isik, isigi, isigin, isiklar*
 lamp: lamba*
+fairy lights: isik zincir*, yilbasi isiklari*, noel isiklari*
 candle: mum, mumlar*, mumu
 lantern: fener, fenerler*
 moon: ay, ayi, ayin, ay isigi
@@ -1509,6 +1516,7 @@ fireplace: perapian
 lava: lava, lahar
 light: cahaya
 lamp: lampu, lampu-lampu
+fairy lights: lampu hias, lampu natal, lampu kelap kelip
 candle: lilin
 lantern: lentera, lampion
 moon: bulan
@@ -1709,6 +1717,7 @@ fireplace: lò sưởi
 lava: dung nham
 light: ánh sáng, ánh đèn
 lamp: đèn
+fairy lights: đèn nháy, dây đèn, dây đèn nháy, đèn nhấp nháy
 candle: nến
 lantern: đèn lồng
 moon: trăng, mặt trăng, ánh trăng
@@ -1911,6 +1920,7 @@ fireplace: 暖炉
 lava: 溶岩, マグマ
 light: 光, 灯り, 明かり, ライト
 lamp: ランプ, 照明, 電灯
+fairy lights: イルミネーション, ガーランド, 電飾
 candle: キャンドル, ろうそく, ロウソク
 lantern: ランタン, 提灯
 moon: 月
@@ -2106,6 +2116,7 @@ fireplace: 벽난로*
 lava: 용암*
 light: 빛, 조명*, 불빛*
 lamp: 램프*, 전등*
+fairy lights: 꼬마전구*, 알전구*, 전구 장식*
 candle: 촛불*, 양초*
 lantern: 랜턴*, 등불*
 moon: 달, 달빛*
@@ -2301,6 +2312,7 @@ fireplace: 壁炉, 壁爐
 lava: 岩浆, 岩漿, 熔岩
 light: 光, 灯光, 燈光, 光芒
 lamp: 灯, 燈
+fairy lights: 彩灯, 彩燈, 灯串, 燈串, 串灯, 串燈
 candle: 蜡烛, 蠟燭, 烛光, 燭光
 lantern: 灯笼, 燈籠
 moon: 月, 月亮, 月光

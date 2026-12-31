@@ -208,16 +208,16 @@
     return '#FFC98A';
   }
   function lights(px, a, b, sky, water, bright, isRoom, who) {    // bright: небо светлое (день); isRoom: помещение; who: найденные люди
-    var hot = new Uint8Array(N), cand = new Uint8Array(N), i, mean = 0, seen = 0, outside = 0, out = [], fire = [], windows = [], garlands = [], both = {};
+    var hot = new Uint8Array(N), cand = new Uint8Array(N), i, mean = 0, seen = 0, blazing = 0, outside = 0, out = [], fire = [], windows = [], garlands = [], both = {};
     var E = new Float32Array(N), L = new Float32Array(N), sat = new Float32Array(N);
     ['hearth', 'lamp', 'home', 'pane', 'still', 'foliage', 'figure', 'animal'].forEach(function (k) { both[k] = agree(a, b, k); });
     for (i = 0; i < N; i++) {
       var r = px[4 * i], g = px[4 * i + 1], c = px[4 * i + 2], mx = Math.max(r, g, c), mn = Math.min(r, g, c), l = 0.3 * r + 0.59 * g + 0.11 * c;
       E[i] = mx; L[i] = l; sat[i] = mx > 1 ? (mx - mn) / mx : 0;
-      mean += l / N; seen += both.pane[i]; outside += l * both.pane[i];
+      mean += l / N; blazing += (r > 170 && r - c > 90 && r - g > 25) / N; seen += both.pane[i]; outside += l * both.pane[i];
     }
     var bgS = awMean(E, W, H, 4), bgM = awMean(E, W, H, 11), bgL = awMean(E, W, H, 24), lumBg = awMean(L, W, H, 18);
-    var inGarland = new Uint8Array(N), garlandFoliage = 0, garlandMulti = 0, garlandBulbs = 0, garlandRSum = 0;
+    var inGarland = new Uint8Array(N), garlandFoliage = 0, garlandMulti = 0;
 
     // 1. Кластеры мелких точечных огоньков (гирлянды на ёлках, праздничная подсветка, уличные огни):
     // строгий фильтр формы и кругового контраста, чтобы не ловить неоновые блики на лицах, глазах и волосах
@@ -233,12 +233,13 @@
       var n = s.list.length, w = s.x1 - s.x0 + 1, h = s.y1 - s.y0 + 1;
       // только компактные мелкие точки (не вытянутые блики на чёлках, глазах или скулах)
       if (n < 2 || n > 0.0012 * N || w > 2.4 * h || h > 2.4 * w || n < 0.42 * w * h) { return; }
-      var peak = 0, peakSat = 0, sx = 0, sy = 0, sw = 0, fol = 0, lmp = 0, hm = 0;
+      var peak = 0, peakSat = 0, core = 1, sx = 0, sy = 0, sw = 0, fol = 0, lmp = 0, hm = 0;
       var cr = 0, cg = 0, cb = 0, cw = 0;
       s.list.forEach(function (j) {
         var e = E[j], wt = Math.max(1, e - bgM[j]); wt *= wt;
         if (e > peak) { peak = e; }
         if (sat[j] > peakSat) { peakSat = sat[j]; }
+        if (sat[j] < core) { core = sat[j]; }
         sx += (j % W) * wt; sy += (j / W | 0) * wt; sw += wt;
         fol += both.foliage[j] / n; lmp += both.lamp[j] / n; hm += both.home[j] / n;
         if (sat[j] > 0.18 && e > 135) {
@@ -268,15 +269,23 @@
       if (ringN < 8) { return; }
       ringE.sort(function (u, v) { return u - v; });
       var ringMed = ringE[ringE.length >> 1], avgRingSat = ringSat / ringN;
+      if (darkN < 0.70 * ringN && n >= 10 && peak >= 240 && avgRingSat > 0.35) {      // крупная лампочка вблизи: вокруг белой середины широкий цветной ореол, темнеет дальше
+        var far = 0, farN = 0;
+        for (k = 0; k < 16; k++) {
+          var fx = Math.round(cx + (2.6 * r + 4) * Math.cos(k * Math.PI / 8)), fy = Math.round(cy + (2.6 * r + 4) * Math.sin(k * Math.PI / 8));
+          if (fx >= 0 && fy >= 0 && fx < W && fy < H) { farN++; if (E[fy * W + fx] < 0.76 * peak) { far++; } }
+        }
+        if (far >= 0.62 * farN) { darkN = ringN; }
+      }
       if (darkN < 0.70 * ringN || (peak - ringMed < 42 && avgRingSat < 0.25)) { return; }
       if (bright && !isRoom && fol > 0.4 && avgRingSat < 0.24 && peakSat < 0.32) { return; }      // днём на улице просветы неба сквозь листву не гирлянда
       var hr = cw > 0.2 ? cr / cw : 255, hg = cw > 0.2 ? cg / cw : 255, hb = cw > 0.2 ? cb / cw : 255;
       var warmOrCol = peakSat > 0.34 || avgRingSat > 0.24 || (hr - hb > 26);
       if (!warmOrCol && !(peak >= 246 && n >= 8)) { return; }      // мелкие белые/голубые снежинки и блики без тёплого или насыщенного цветного ореола не гирлянда
       var hue = hr > hg + 32 && hr > hb + 20 ? 'red' : hb > hr + 24 && hb > 95 ? 'cool' : hg > hr + 22 && hg > hb + 18 ? 'green' : hr >= hb + 18 ? 'warm' : 'white';
-      bulbs.push({ s: s, cx: cx, cy: cy, r: r, peak: peak, peakSat: peakSat, fol: fol, lmp: lmp, hm: hm, hue: hue });
+      bulbs.push({ s: s, core: core, cx: cx, cy: cy, r: r, peak: peak, peakSat: peakSat, fol: fol, lmp: lmp, hm: hm, hue: hue });
     });
-    if (bulbs.length >= 5) {
+    if (bulbs.length >= 5 && blazing < 0.1) {                  // рыжего так много только у костра: светятся угли и искры, а не гирлянда
       var D = Math.max(0.075 * W, 0.095 * H), vis = new Uint8Array(bulbs.length), bi, bj;
       for (bi = 0; bi < bulbs.length; bi++) {
         if (vis[bi]) { continue; }
@@ -284,7 +293,7 @@
         while (q.length) {
           var u = q.pop(); grp.push(bulbs[u]);
           for (bj = 0; bj < bulbs.length; bj++) {
-            if (!vis[bj] && Math.hypot(bulbs[u].cx - bulbs[bj].cx, bulbs[u].cy - bulbs[bj].cy) <= D) { vis[bj] = 1; q.push(bj); }
+            if (!vis[bj] && Math.hypot(bulbs[u].cx - bulbs[bj].cx, bulbs[u].cy - bulbs[bj].cy) <= D * (1 + Math.min(0.9, (bulbs[u].r + bulbs[bj].r) / 14))) { vis[bj] = 1; q.push(bj); }
           }
         }
         var folShare = grp.reduce(function (a0, b0) { return a0 + b0.fol; }, 0) / grp.length;
@@ -298,12 +307,13 @@
         var multiColor = Object.keys(hues).filter(function (k) { return k !== 'white'; }).length >= 2 && nonWarm >= 2;
         var trueMulti = Object.keys(hues).filter(function (k) { return k !== 'white'; }).length >= 3 && nonWarm >= 4;
         var coolSnow = (hues.cool || 0) > 0.7 * grp.length && !multiColor && (avgPeak < 244 || avgPSat < 0.55);
-        var hasScene = folShare > 0.18 || hmShare > 0.20 || lmpShare > 0.10 || !!sky || isRoom;
-        var minCnt = folShare > 0.25 ? 5 : hasScene ? 8 : 14;
-        if (!coolSnow && grp.length >= minCnt && span > 0.08 * W && lmpShare < 0.55 && (hmShare < 0.72 || folShare > 0.18 || (multiColor && grp.length >= 8))) {
-          if (folShare > 0.22) { garlandFoliage += grp.length; }
+        var festive = folShare > 0.04 && (avgR > 2.5 || (hues.cool || 0) + (hues.green || 0) >= 2 && (hues.red || 0) + (hues.warm || 0) >= 3);      // крупные или разноцветные огоньки, и рядом зелень: ёлка, даже если модель видит её не всю
+        var hasScene = folShare > 0.18 || festive || hmShare > 0.20 || lmpShare > 0.10 || !!sky || isRoom;
+        var minCnt = folShare > 0.25 ? 5 : festive ? 7 : hasScene ? 8 : 14;
+        var embers = (hues.red || 0) >= 0.97 * grp.length && grp.filter(function (b0) { return b0.core < 0.45; }).length < 0.25 * grp.length;      // у лампочки середина белая, а искры, угли и лава рыжие насквозь
+        if (!coolSnow && !embers && grp.length >= minCnt && span > 0.08 * W && lmpShare < 0.55 && (hmShare < 0.72 || folShare > 0.18 || (multiColor && grp.length >= 8))) {
+          if (folShare > 0.22 || festive) { garlandFoliage += grp.length; }
           if (trueMulti) { garlandMulti += grp.length; }
-          garlandBulbs += grp.length; garlandRSum += avgR * grp.length;
           grp.forEach(function (b0) {
             var pad = Math.max(5, Math.min(14, Math.round(b0.r * 2.4 + 3))), bx0 = Math.max(0, Math.floor(b0.cx - pad)), bx1 = Math.min(W - 1, Math.ceil(b0.cx + pad)), by0 = Math.max(0, Math.floor(b0.cy - pad)), by1 = Math.min(H - 1, Math.ceil(b0.cy + pad)), x, y;
             for (y = by0; y <= by1; y++) { for (x = bx0; x <= bx1; x++) { if (Math.hypot(x - b0.cx, y - b0.cy) <= pad) { inGarland[y * W + x] = 1; } } }
@@ -323,7 +333,7 @@
       var isLamp = both.lamp[i] > 0.48 && E[i] > 224 && E[i] - bgL[i] > 38 && lumBg[i] < 145;
       if (isLamp) { hot[i] = 1; continue; }
       if (dayOut || tooBright) { continue; }
-      var notStill = both.still[i] < 0.5 || (both.foliage[i] > 0.45 && lumBg[i] < 70);
+      var notStill = both.still[i] < 0.5 || (blazing < 0.1 && both.foliage[i] > 0.45 && lumBg[i] < 70);
       var warmHot = r > 215 && g > 90 && r - c > 85 && r - g > 12 && notStill;
       var whiteCore = E[i] > 240 && L[i] > 226 && E[i] - bgL[i] > 58 && lumBg[i] < 95 && both.still[i] < 0.5 && (!!sky || isRoom || both.home[i] > 0.15 || both.lamp[i] > 0.15);
       if (warmHot || whiteCore) { hot[i] = 1; }
@@ -354,7 +364,8 @@
       var w = x1 - x0 + 1, h = y1 - y0 + 1, cx = sx / sw, cy = sy / sw, rad = Math.sqrt(n / Math.PI) * 1.2;
       if (house > 0.5 && !dayOut && mean <= 115) { if (n > 0.00004 * N) { windows.push(s); } return; }      // окно с переплётом
       if (inG > 0.45 && !(lamp > 0.4 && n > 0.0008 * N)) { return; }      // уже входит в гирлянду — не плодим дубликаты
-      var okColor = green > 142 || peakE > 238, minN = lamp > 0.45 ? 0.00004 * N : 0.00011 * N;
+      var okColor = green > 142 || (peakE > 238 && blazing < 0.1),      // у костра яркие искры и угольки это не свечи
+         minN = lamp > 0.45 ? 0.00004 * N : 0.00011 * N;
       if (n > minN && n < 0.025 * N && w < 4 * h && h < 6 * w && (pane < 0.4 || outside < 90 * seen) && alone(px, s) && (lamp > 0.45 || okColor && (lamp > 0.15 || glows(px, s)))) {
         out.push({ n: n * (1 + 2 * lamp), s: s, w: w, h: h, at: [100 * (cx + 0.5) / W, 100 * (cy + 0.5) / H], size: 100 * rad / H, kind: lamp > 0.35 ? 'lamp' : 'candle', color: haloColor(px, cx, cy, rad), exact: true });
       }
@@ -369,8 +380,8 @@
       fire.push(coals.reduce(function (a, s) { return { x0: Math.min(a.x0, s.x0), y0: Math.min(a.y0, s.y0), x1: Math.max(a.x1, s.x1), y1: Math.max(a.y1, s.y1) }; }));
     }
     out.sort(function (p, q) { return q.n - p.n; });
-    out = out.filter(function (l, k) { return !out.slice(0, k).some(function (o) { return Math.hypot((o.at[0] - l.at[0]) * W / H, o.at[1] - l.at[1]) < 6.5; }) && !fire.some(function (s) { return l.at[0] > 100 * s.x0 / W - 4 && l.at[0] < 100 * s.x1 / W + 4 && l.at[1] > 100 * s.y0 / H - 6 && l.at[1] < 100 * s.y1 / H + 4; }); }).slice(0, 5);
-    var isGarland = garlandFoliage > 0 || garlandMulti >= 12 || (garlandBulbs >= 35 && garlandRSum / (garlandBulbs || 1) <= 5.5);
+    out = out.filter(function (l, k) { return !out.slice(0, k).some(function (o) { return Math.hypot((o.at[0] - l.at[0]) * W / H, o.at[1] - l.at[1]) < 7; }) && !fire.some(function (s) { return l.at[0] > 100 * s.x0 / W - 4 && l.at[0] < 100 * s.x1 / W + 4 && l.at[1] > 100 * s.y0 / H - 6 && l.at[1] < 100 * s.y1 / H + 4; }); }).filter(function (l, k) { return k < 3 || l.kind === 'lamp'; }).slice(0, 5);      // мелкое и неуверенное, вроде отблесков на столе, не берём
+    var isGarland = garlandFoliage > 0 || garlandMulti >= 12;      // ряд свечей или город вдали это просто огни
     return { fire: fire, lights: out, windows: windows, garlands: garlands, isGarland: isGarland, garlandFoliage: garlandFoliage > 0, beams: [] };
   }
   // Костёр, пожар, лава. Модель их не знает и часто принимает за небо. У пламени край красный, середина жёлтая или белая, а вокруг

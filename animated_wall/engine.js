@@ -41,7 +41,7 @@
   function common() {
     var hasD = depthLayer > 0, hasDB = depthBackLayer > 0;
     return ['#version 300 es', 'precision highp float; precision highp sampler2DArray;',
-    'uniform sampler2D P, N, M0, M1, M2; uniform sampler2DArray F; uniform vec2 R, breath, cam; uniform vec4 LOOK[6], BODY[4], PHYS, SWAY; uniform float T, Te, L, K[' + MOST + '], G[' + MOST + '], SHUT[3], juice, beat, depthK, lowQ; out vec4 O;',
+    'uniform sampler2D P, N, M0, M1, M2, Z; uniform sampler2DArray F; uniform vec2 R, breath, cam; uniform vec4 LOOK[6], BODY[4], PHYS, SWAY; uniform float T, Te, L, K[' + MOST + '], G[' + MOST + '], SHUT[3], juice, beat, depthK, lowQ, haze, tall; out vec4 O;',
     'const float A = ' + f(A) + ';',
     'vec3 pic(vec2 u) { return textureLod(P, u, L).rgb; }',
     'vec3 lod(vec2 u, float l) { return textureLod(P, u, l).rgb; }',
@@ -51,8 +51,12 @@
     hasD ? 'vec3 dSample(vec2 u) { return textureLod(F, vec3(clamp(u, .002, .998), ' + f(depthLayer) + '), 0.).rgb; }' : 'vec3 dSample(vec2 u) { return vec3(.5, .5, .5); }',
     hasD ? 'vec3 dNormal(vec2 u) { vec2 n = dSample(u).gb * 2. - 1.; return normalize(vec3(n, .35)); }' : 'vec3 dNormal(vec2 u) { return vec3(0., 0., 1.); }',
     hasD ? 'float depthOcc(vec2 u, float zL) { return mix(1., smoothstep(zL + .12, zL - .06, dSample(u).r), clamp(depthK * 1.15, 0., 1.)); }' : 'float depthOcc(vec2 u, float zL) { return 1.; }',
-    hasD ? 'vec3 parallax(vec2 u0, out vec2 uOut) { if (depthK < .002) { uOut = u0; return pic(u0); } vec2 zU = .5 + (u0 - .5) / (1. + depthK * .030); if (lowQ > .5) { float d0 = dSample(zU).r; uOut = zU - cam * (d0 - .45) * depthK * .018; return pic(uOut); } vec2 off = cam * depthK * .020, best = zU; float minD = 1.; bool hit = false; for (int i = 0; i < 6; i++) { float s = 1. - float(i) * .2; vec2 cu = zU - off * (s - .45); float cd = dSample(cu).r; minD = min(minD, cd); if (cd >= s - .14 && cd <= s + .18) { vec2 rf = zU - off * (cd - .45); float rd = dSample(rf).r; best = abs(rd - cd) < .16 ? rf : cu; hit = true; break; } } if (hit) { uOut = best; return pic(best); } uOut = zU - off * (minD - .45); return ' + (hasDB ? 'fill(uOut, ' + f(depthBackLayer) + ')' : 'pic(uOut)') + '; }' : 'vec3 parallax(vec2 u0, out vec2 uOut) { uOut = u0; return pic(u0); }',
-    '#define FINE min(1080., R.y * 1.6)',                    // высота экрана в точках: по ней размер капель и снежинок, чтобы на мелкой картинке они не пропадали
+    hasD ? 'vec3 parallax(vec2 u0, out vec2 uOut) { if (depthK < .002) { uOut = u0; return pic(u0); } vec2 zU = .5 + (u0 - .5) / (1. + depthK * .030); if (lowQ > .5) { float d0 = dSample(zU).r; uOut = zU - cam * (d0 - .45) * depthK * .018; return pic(uOut); } vec2 off = cam * depthK * .020; float s = 1., up = 1., far = 1.;' +
+      ' for (int i = 0; i < 9; i++) { s = 1. - float(i) * .125; float cd = dSample(zU - off * (s - .45)).r; if (cd >= s) { break; } far = min(far, cd); up = s; }' +      // от ближнего к дальнему: на чём взгляд остановится первым
+      ' for (int i = 0; i < 4; i++) { float md = .5 * (up + s); if (dSample(zU - off * (md - .45)).r >= md) { s = md; } else { up = md; } } uOut = zU - off * (s - .45); vec3 c = pic(uOut);' +
+      (hasDB ? ' float len = length(off), gap = smoothstep(.04, .1, dSample(uOut + off / max(len, 1e-5) * .0035).r - s) * smoothstep(0., .002, len); if (gap > 0.) { uOut = mix(uOut, zU - off * (far - .45), gap); c = mix(c, fill(zU - off * (far - .45), ' + f(depthBackLayer) + '), gap); }' : '') +      // открылось то, что было за ближним: его дорисовал masks.js
+      ' return c; }' : 'vec3 parallax(vec2 u0, out vec2 uOut) { uOut = u0; return pic(u0); }',
+    '#define FINE min(1080., tall * 1.6)',                    // высота экрана в точках: по ней размер капель и снежинок, чтобы на мелкой картинке они не пропадали
     'vec4 h4(vec2 q) { return texelFetch(N, ivec2(mod(q, 256.)), 0); }',
     'float n1(vec2 q) { vec2 i = floor(q), t = fract(q); t = t * t * t * (t * (t * 6. - 15.) + 10.); return textureLod(N, (i + t + .5) / 256., 0.).r; }',
     'float fbm(vec2 q) { float a = .5, r = 0.; for (int i = 0; i < 4; i++) { r += a * n1(q); q = mat2(.8, .6, -.6, .8) * q * 2.03 + 17.3; a *= .5; } return r / .9375; }',
@@ -60,7 +64,7 @@
     'vec2 place(vec2 s) { vec2 u = vec2(s.x, 1. - s.y); float ra = R.x / R.y; if (ra > A) { u.y = .5 + (u.y - .5) * A / ra; } else { u.x = .5 + (u.x - .5) * ra / A; } return u; }',      // картинка на весь экран, лишнее по краям обрезано
     'vec2 back(vec2 d) { float ra = R.x / R.y; return vec2(d.x * max(A / ra, 1.), -d.y * max(ra / A, 1.)); }',      // сдвиг на картинке, пересчитанный обратно в экран
     // цвет: свечение ярких мест, насыщенность тусклого, глубже тени, чуть темнее по краям (+ мягкий отклик сцены на бит при включённой «Под музыку»)
-    'vec4 look(vec3 c, vec2 u, vec2 s) { vec3 b = soft(u) * .55 + wide(u) * .45; c += max(b - .18, 0.) * (.5 * juice + .32 * beat) * (1. - c * .6); float l = lum(c), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); c = mix(vec3(l), c, 1. + (juice * .38 + beat * .14) * (1. - sat));' +
+    'vec4 look(vec3 c, vec2 u, vec2 s) { if (haze > .5) { vec3 b = textureLod(Z, s, 0.).rgb; c += b * (.10 + .72 * juice + .42 * beat) * (1. - min(c, 1.) * .52); c /= 1. + max(c - 1., 0.) * .55; } else { vec3 b = soft(u) * .55 + wide(u) * .45; c += max(b - .18, 0.) * (.5 * juice + .32 * beat) * (1. - c * .6); } float l = lum(c), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); c = mix(vec3(l), c, 1. + (juice * .38 + beat * .14) * (1. - sat));' +
       'c = clamp(c, 0., 1.); c = mix(c, c * c * (3. - 2. * c), juice * .3 + beat * .08); vec2 e = s - .5; c *= 1. - juice * .5 * dot(e, e) + beat * .09 * (1. - dot(e, e) * 1.4); return vec4(clamp(c, 0., 1.) + (h4(gl_FragCoord.xy).r - .5) / 255., 1.); }',
     // мерцание: у каждого места свой ритм, у соседних он перетекает один в другой. Умножать время на шум нельзя: чем дольше идут обои, тем мельче от этого рябь
     'float pulse(vec2 q, float slow, float more) { vec2 i = floor(q), t = fract(q); t = t * t * t * (t * (t * 6. - 15.) + 10.); vec4 a = h4(i), b = h4(i + vec2(1., 0.)), c = h4(i + vec2(0., 1.)), d = h4(i + 1.);' +
@@ -1082,7 +1086,7 @@
       }
       e.from = e.from || [e.b[0], e.b[1]];
       if (e.type === 'gaze' || e.type === 'blink') { e.people = (e.people || []).filter(function (h) { return soul(h, e); }); }
-      if (e.type === 'clouds') { e.unit = Math.min(13, 6 + skies++); }
+      if (e.type === 'clouds') { e.unit = Math.min(12, 6 + skies++); }
     });
   }
   function makePost(frag, unis) {
@@ -1094,7 +1098,7 @@
     });
     gl.linkProgram(pr); gl.useProgram(pr);
     unis.forEach(function (n) { u[n] = gl.getUniformLocation(pr, n); });
-    [['N', 1], ['S0', 14], ['S1', 15]].forEach(function (p) { var loc = gl.getUniformLocation(pr, p[0]); if (loc) { gl.uniform1i(loc, p[1]); } });
+    [['S0', 14], ['S1', 15]].forEach(function (p) { var loc = gl.getUniformLocation(pr, p[0]); if (loc) { gl.uniform1i(loc, p[1]); } });
     return u;
   }
   function program() {
@@ -1112,13 +1116,13 @@
       });
     });
     move = 'vec2 d = vec2(0.);\n' + move;
-    // stage 0: всё сразу на экран. 1: только то, что двигается, в маленькую картинку. 2: та же маленькая картинка без движения. 3: сырой кадр в HDR-буфер для Dual Kawase Bloom
+    // stage 0: всё сразу на экран. 1: только то, что двигается, в маленькую картинку. 2: та же маленькая картинка без движения. 3: уменьшенный кадр, с которого собираем свечение
     main = build(common() + '\nuniform float stage; ' + tools + 'vec3 from(vec2 u) { return pic(u); }\n' + look + 'void main() { vec2 s = gl_FragCoord.xy / R, uv0 = place(s), uv; if (stage > 1.5 && stage < 2.5) { O = vec4(pic(uv0), 1.); return; } vec3 baseCol = parallax(uv0, uv); vec2 p = uv * vec2(A, 1.); float live = 0.;\n' + move +
       'uv += d; vec3 c = eyes(dot(d, d) > 1e-10 ? pic(uv) : baseCol, uv);\n' + body + late + 'O = stage > 2.5 ? vec4(max(c, 0.), 1.) : stage > .5 ? vec4(c + (h4(gl_FragCoord.xy).r - .5) / 255., live) : look(c, uv, s); }');
     // маленькую картинку с движением кладём на резкую: скалы, мебель и сам человек остаются чёткими, сколько бы ни сэкономили на волнах
     join = build(common() + '\nuniform sampler2D Q, B; ' + tools + 'bool low = false; vec2 S, U; vec3 from(vec2 u) { return low ? textureLod(B, S + back(u - U), 0.).rgb : pic(u); }\n' + look + 'void main() { vec2 s = gl_FragCoord.xy / R, uv0 = place(s), uv; vec3 baseCol = parallax(uv0, uv); vec2 p = uv * vec2(A, 1.);\n' + move +
       'S = s; U = uv0; vec4 q = textureLod(Q, s, 0.); vec3 c = eyes(dot(d, d) > 1e-10 ? pic(uv + d) : baseCol, uv + d); low = true; O = look(q.rgb + (1. - q.a) * (c - eyes(from(uv + d), uv + d)), uv, s); }');
-    // Dual Kawase Bloom (Karis-порог + 2 шага вниз + 2 шага вверх + кинематографический финал)
+    // свечение ярких мест (Dual Kawase): порог, два шага вниз, два вверх. Всё в четверть кадра и мельче: на полном кадре оно стоило видеокарте втрое дороже самих обоев. На экран его кладёт look()
     bloomProgs = {
       thresh: makePost('#version 300 es\nprecision highp float; uniform sampler2D S0; uniform vec2 R, texel; out vec4 O;' +
         'vec3 pref(vec3 c) { float br = max(c.r, max(c.g, c.b)), th = .82, kn = .18, sf = clamp(br - th + kn, 0., 2. * kn); sf = sf * sf / (4. * kn + 1e-5); float w = max(br - th, sf) / max(br, 1e-4), sat = br - min(c.r, min(c.g, c.b)); return c * w * (1. + sat * .55); }' +
@@ -1131,14 +1135,7 @@
         'void main() { vec2 u = gl_FragCoord.xy / R, h = texel * 1.35;' +
         'vec3 s = textureLod(S0, u + vec2(-h.x * 2., 0.), 0.).rgb + textureLod(S0, u + vec2(h.x * 2., 0.), 0.).rgb + textureLod(S0, u + vec2(0., -h.y * 2.), 0.).rgb + textureLod(S0, u + vec2(0., h.y * 2.), 0.).rgb' +
         ' + (textureLod(S0, u + vec2(-h.x, h.y), 0.).rgb + textureLod(S0, u + vec2(h.x, h.y), 0.).rgb + textureLod(S0, u + vec2(-h.x, -h.y), 0.).rgb + textureLod(S0, u + vec2(h.x, -h.y), 0.).rgb) * 2.;' +
-        'O = vec4(s / 12. + textureLod(S1, u, 0.).rgb * mixK, 1.); }', ['R', 'texel', 'mixK']),
-      fin: makePost('#version 300 es\nprecision highp float; uniform sampler2D S0, S1, N; uniform vec2 R; uniform float juice, beat; out vec4 O;' +
-        'void main() { vec2 s = gl_FragCoord.xy / R; vec3 c = textureLod(S0, s, 0.).rgb, b = textureLod(S1, s, 0.).rgb;' +
-        'c += b * (.10 + .72 * juice + .42 * beat) * (1. - min(c, 1.) * .52); c = c / (1. + max(c - 1., 0.) * .55);' +
-        'float l = dot(c, vec3(.3, .59, .11)), sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));' +
-        'c = mix(vec3(l), c, 1. + (juice * .38 + beat * .14) * (1. - sat)); c = clamp(c, 0., 1.);' +
-        'c = mix(c, c * c * (3. - 2. * c), juice * .3 + beat * .08); vec2 e = s - .5; c *= 1. - juice * .5 * dot(e, e) + beat * .09 * (1. - dot(e, e) * 1.4);' +
-        'O = vec4(clamp(c, 0., 1.) + (texelFetch(N, ivec2(mod(gl_FragCoord.xy, 256.)), 0).r - .5) / 255., 1.); }', ['R', 'juice', 'beat'])
+        'O = vec4(s / 12. + textureLod(S1, u, 0.).rgb * mixK, 1.); }', ['R', 'texel', 'mixK'])
     };
   }
   function build(text) {
@@ -1149,9 +1146,9 @@
       gl.attachShader(pr, sh);
     });
     gl.linkProgram(pr); gl.useProgram(pr);
-    ['R', 'T', 'Te', 'L', 'K', 'G', 'juice', 'beat', 'stage', 'depthK', 'cam', 'lowQ', 'breath', 'LOOK', 'SHUT', 'BODY', 'PHYS', 'SWAY'].forEach(function (n) { u[n] = gl.getUniformLocation(pr, n); });
+    ['R', 'T', 'Te', 'L', 'K', 'G', 'juice', 'beat', 'stage', 'depthK', 'cam', 'lowQ', 'haze', 'tall', 'breath', 'LOOK', 'SHUT', 'BODY', 'PHYS', 'SWAY'].forEach(function (n) { u[n] = gl.getUniformLocation(pr, n); });
     ['P', 'N', 'M0', 'M1', 'M2', 'F'].forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(pr, n), i); });
-    FX.forEach(function (e) { if (e.unit) { gl.uniform1i(gl.getUniformLocation(pr, 'S' + e.i), e.unit); } }); ['Q', 'B'].forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(pr, n), 14 + i); });
+    FX.forEach(function (e) { if (e.unit) { gl.uniform1i(gl.getUniformLocation(pr, 'S' + e.i), e.unit); } }); ['Z', 'Q', 'B'].forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(pr, n), 13 + i); });
     return u;
   }
   function texture(unit, kind, mips, wrap) {
@@ -1185,7 +1182,7 @@
       if (e.type === 'water' || e.type === 'clouds') { e.fill = layers.push(spread(px, a)) - 1; power(e.fill); }
       if (e.type === 'fire') { for (i = 0; i < a.length; i++) { var heat = Math.min(1, Math.max(0, (px[4 * i] * 0.6 + px[4 * i + 1] * 0.7) / 107 - 0.86)); m[n >> 2][4 * i + (n & 3)] *= heat * heat * (3 - 2 * heat); } }      // языки растут оттуда, где горячо
       if (e.type === 'clouds') { e.near = FX.filter(function (l) { return l.type === 'light' && (l.kind === 'moon' || l.kind === 'sun'); }); e.glow = layers.push(blurred(layers[e.fill], 12)) - 1; clouds(e, e.picture, layers); }
-      if (e.type === 'twinkle') { var twBuf = new Uint8Array(4 * MW * MH); for (i = 0; i < MW * MH; i++) { twBuf[4 * i] = d[4 * i]; twBuf[4 * i + 1] = d[4 * i + 1]; twBuf[4 * i + 2] = d[4 * i + 2]; twBuf[4 * i + 3] = 255; } e.fill = layers.push(twBuf) - 1; }
+      if (e.type === 'twinkle') { for (i = 0; i < a.length && d[4 * i + 1] === d[4 * i]; i++) { } if (i < a.length) { e.fill = layers.push(new Uint8Array(d)) - 1; } }      // маска серая: отдельных огоньков в ней нет. Так у обоев из прошлых версий и там, где ярких точек не нашлось: иначе место мигало бы целиком
       if (e.type === 'breath') { var inner = new Float32Array(MW * MH); for (i = 0; i < a.length; i++) { inner[i] = d[4 * i + 1] / 255; } var bBox = maskBox(a); e.fill = layers.push(inhale(e, a, layers, bBox)) - 1; bodyPhys(e, a, inner, layers, bBox); }
       if ((e.type === 'gaze' || e.type === 'blink') && !patches) { var own = new Uint8Array(4 * MW * MH), ts = e.tile || 0; patchTile = ts || 32;
         if (ts) { for (i = 0; i < ts * MW; i++) { own[4 * i] = d[4 * i + 1]; own[4 * i + 1] = d[4 * i + 2]; own[4 * i + 2] = d[4 * (i + ts * MW) + 1]; own[4 * i + 3] = 255; } }
@@ -1226,7 +1223,7 @@
     texture(5, gl.TEXTURE_2D_ARRAY, false, gl.CLAMP_TO_EDGE); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, MW, MH, layers.length);
     layers.forEach(function (x, n) { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, n, MW, MH, 1, gl.RGBA, gl.UNSIGNED_BYTE, x); });
     FX.forEach(function (e) { if (e.layer) { texture(e.unit, gl.TEXTURE_2D, false, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, e.layer.w, e.layer.h, 0, gl.RGBA, gl.FLOAT, e.layer.data); e.layer = null; } });
-    clock = window.__awStep ? null : gl.getExtension('EXT_disjoint_timer_query_webgl2'); asked = []; small = null; bloom = null;      // при проверке часы ненастоящие: ступень не меняем
+    clock = window.__awStep ? null : gl.getExtension('EXT_disjoint_timer_query_webgl2'); asked = []; small = null; bloom = null; unlit();      // при проверке часы ненастоящие: ступень не меняем
     var card = gl.getExtension('WEBGL_debug_renderer_info');
     if (card && /basic render|swiftshader|llvmpipe|software/i.test(gl.getParameter(card.UNMASKED_RENDERER_WEBGL))) { most = 0.1; soft = true; }      // видеокарты нет, за неё считает процессор: ему оставляем больше свободы
     if (!clock) { STEPS = STEPS.map(function (x) { return [60, x[1]]; }).filter(function (x, i, all) { return !i || x[1] !== all[i - 1][1]; }); }
@@ -1253,10 +1250,11 @@
     next();
     return true;
   };
+  function unlit() { texture(13, gl.TEXTURE_2D, false, gl.CLAMP_TO_EDGE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); }      // свечения нет: на его месте чёрная точка
   function freeBloom() {
     if (!bloom) { return; }
     bloom.all.forEach(function (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.to); });
-    bloom = null;
+    bloom = null; unlit();
   }
   function makeTarget(w, h, hdr) {
     var t = gl.createTexture(), to = gl.createFramebuffer();
@@ -1272,7 +1270,7 @@
     if (soft || !bloomProgs || w < 64 || h < 64) { return; }
     var hdr = !!gl.getExtension('EXT_color_buffer_float');
     var w4 = Math.max(16, w >> 2), h4 = Math.max(16, h >> 2), w8 = Math.max(8, w >> 3), h8 = Math.max(8, h >> 3), w16 = Math.max(4, w >> 4), h16 = Math.max(4, h >> 4);
-    var sc = makeTarget(w, h, hdr), m1 = makeTarget(w4, h4, hdr), m2 = makeTarget(w8, h8, hdr), m3 = makeTarget(w16, h16, hdr), u1 = makeTarget(w8, h8, hdr), u2 = makeTarget(w4, h4, hdr);
+    var sc = makeTarget(w4, h4, hdr), m1 = makeTarget(w4, h4, hdr), m2 = makeTarget(w8, h8, hdr), m3 = makeTarget(w16, h16, hdr), u1 = makeTarget(w8, h8, hdr), u2 = makeTarget(w4, h4, hdr);
     var all = [sc, m1, m2, m3, u1, u2];
     var ok = all.every(function (x) { gl.bindFramebuffer(gl.FRAMEBUFFER, x.to); return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1306,34 +1304,34 @@
     gl.uniform1f(u.juice, s.juice); gl.uniform1f(u.beat, s.music ? bass : 0); gl.uniform1f(u.stage, stage);
     if (u.depthK) { gl.uniform1f(u.depthK, depthLayer > 0 && 'depth' in s ? s.depth : 0); }
     if (u.cam) { gl.uniform2f(u.cam, camPos[0], camPos[1]); }
+    if (u.haze) { gl.uniform1f(u.haze, bloom && !small && !stage ? 1 : 0); }
+    if (u.tall) { gl.uniform1f(u.tall, stage === 3 ? canvas.height : h); }      // хлопья и капли в уменьшенном кадре того же размера, что на экране
     if (u.lowQ) { gl.uniform1f(u.lowQ, step >= 2 || soft ? 1 : 0); }
     if (u.breath) { gl.uniform2fv(u.breath, [lungs(time, 4.4), lungs(time + 1.9, 5.1)]); } if (u.SWAY) { gl.uniform4fv(u.SWAY, breathSway()); } if (u.BODY) { gl.uniform4fv(u.BODY, bodies()); } if (u.PHYS) { gl.uniform4fv(u.PHYS, physK()); } if (u.LOOK) { gl.uniform4fv(u.LOOK, looks()); } if (u.SHUT) { gl.uniform1fv(u.SHUT, shuts()); }
     gl.uniform1f(u.L, Math.max(0, Math.log2(wide / Math.max(w, h * A)) - 0.2));        // картинка крупнее экрана: берём её уменьшенную копию
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  function bloomPass(pr, to, w, h, s0, s1, texW, texH, mixK) {
-    gl.useProgram(pr.program); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.viewport(0, 0, w, h);
-    gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, s0);
-    if (s1) { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, s1); }
-    if (pr.R) { gl.uniform2f(pr.R, w, h); }
-    if (pr.texel) { gl.uniform2f(pr.texel, 1 / texW, 1 / texH); }
-    if (pr.mixK) { gl.uniform1f(pr.mixK, mixK); }
-    if (pr.juice) { gl.uniform1f(pr.juice, s.juice); }
-    if (pr.beat) { gl.uniform1f(pr.beat, s.music ? bass : 0); }
+  function bloomPass(pr, to, from, more) {
+    gl.useProgram(pr.program); gl.bindFramebuffer(gl.FRAMEBUFFER, to.to); gl.viewport(0, 0, to.w, to.h);
+    gl.activeTexture(gl.TEXTURE14); gl.bindTexture(gl.TEXTURE_2D, from.t);
+    if (more) { gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, more.t); gl.uniform1f(pr.mixK, 0.55); }
+    gl.uniform2f(pr.R, to.w, to.h); gl.uniform2f(pr.texel, 1 / from.w, 1 / from.h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   function picture() {
     if (small) { paint(main, 1, small.old[0].to, small.w, small.h); paint(join, 0, null, canvas.width, canvas.height); }
-    else if (bloom && bloomProgs && bloom.w === canvas.width && bloom.h === canvas.height) {
-      paint(main, 3, bloom.scene.to, bloom.w, bloom.h);
-      bloomPass(bloomProgs.thresh, bloom.m1.to, bloom.m1.w, bloom.m1.h, bloom.scene.t, null, bloom.w, bloom.h, 0);
-      bloomPass(bloomProgs.down, bloom.m2.to, bloom.m2.w, bloom.m2.h, bloom.m1.t, null, bloom.m1.w, bloom.m1.h, 0);
-      bloomPass(bloomProgs.down, bloom.m3.to, bloom.m3.w, bloom.m3.h, bloom.m2.t, null, bloom.m2.w, bloom.m2.h, 0);
-      bloomPass(bloomProgs.up, bloom.u1.to, bloom.u1.w, bloom.u1.h, bloom.m3.t, bloom.m2.t, bloom.m3.w, bloom.m3.h, 0.55);
-      bloomPass(bloomProgs.up, bloom.u2.to, bloom.u2.w, bloom.u2.h, bloom.u1.t, bloom.m1.t, bloom.u1.w, bloom.u1.h, 0.55);
-      bloomPass(bloomProgs.fin, null, canvas.width, canvas.height, bloom.scene.t, bloom.u2.t, bloom.w, bloom.h, 0);
+    else {
+      if (bloom) {
+        paint(main, 3, bloom.scene.to, bloom.scene.w, bloom.scene.h);
+        bloomPass(bloomProgs.thresh, bloom.m1, bloom.scene);
+        bloomPass(bloomProgs.down, bloom.m2, bloom.m1);
+        bloomPass(bloomProgs.down, bloom.m3, bloom.m2);
+        bloomPass(bloomProgs.up, bloom.u1, bloom.m3, bloom.m2);
+        bloomPass(bloomProgs.up, bloom.u2, bloom.u1, bloom.m1);
+        gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D, bloom.u2.t);
+      }
+      paint(main, 0, null, canvas.width, canvas.height);
     }
-    else { paint(main, 0, null, canvas.width, canvas.height); }
     if (shown && dim > 0.01) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); paint(shown.spot, dim, null, canvas.width, canvas.height); gl.disable(gl.BLEND); }
   }
   // Снимок для окна программы: с движением и с тем, что настроил человек. В самих обоях его никто не просит

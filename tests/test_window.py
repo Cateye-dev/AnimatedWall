@@ -508,7 +508,7 @@ class Asked(Home):
         picture, silent = self.home / 'lake.jpg', cdp.NoBrowser('браузер для проверки не запустился')
         COVER.save(picture)
         with unittest.mock.patch.object(making.cdp, 'Browser', side_effect=[silent, silent, unittest.mock.MagicMock()]), self.assertLogs('animated_wall.job', 'WARNING'), \
-                unittest.mock.patch.object(making.scene, 'fit', lambda browser, effects, *_: (effects, scene.glue([Image.new('RGB', (64, 36))]))), \
+                unittest.mock.patch.object(making.scene, 'fit', lambda browser, effects, *_, **__: (effects, scene.glue([Image.new('RGB', (64, 36))]))), \
                 unittest.mock.patch.object(making.look, 'see', return_value={'effects': [mark], 'spares': [], 'seen': {}, 'ms': {}}):
             self.ask('drop', files=[str(picture)])
             for _ in 'ab':
@@ -549,7 +549,7 @@ class Asked(Home):
         masks = scene.glue([Image.new('RGB', (64, 36), (255, 255, 255))] * len(marks))
         picture = self.home / 'lake.jpg'
         COVER.save(picture)
-        with unittest.mock.patch.object(making.cdp, 'Browser'), unittest.mock.patch.object(making.scene, 'fit', lambda browser, effects, *_: (effects, masks)), \
+        with unittest.mock.patch.object(making.cdp, 'Browser'), unittest.mock.patch.object(making.scene, 'fit', lambda browser, effects, *_, **__: (effects, masks)), \
                 unittest.mock.patch.object(making.look, 'see', return_value={'effects': marks, 'spares': [], 'seen': {}, 'ms': {}}):
             self.ask('drop', 'без воды', files=[str(picture)])
             self.until(lambda: self.news and self.news[-1]['news'] == 'sheet' and self.news[-1]['value']['done'])

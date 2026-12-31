@@ -140,6 +140,17 @@ def bonfire():
     return burn(dark, (380, 240))
 
 
+def embers():
+    """Костёр крупно: пламя на полкадра, а вокруг угольки и искры."""
+    dark = burn(burn(burn(Image.new('RGB', (1920, 1080), '#0c0d12'), (250, 40)), (640, 0)), (1050, 60))
+    spark = ImageOps.invert(Image.radial_gradient('L').resize((44, 44))).point(lambda v: min(255, int(v * v / 150)))
+    for n in range(48):
+        x, y = 120 + n % 16 * 108, 760 + n // 16 * 95 + n * 37 % 50
+        dark.paste((255, 130, 50), (x - 22, y - 22), spark)
+        dark.paste((255, 236, 190), (x - 6, y - 6, x + 6, y + 6))
+    return dark
+
+
 def clear():
     """Луг, горы и небо без единого облака."""
     day = Image.linear_gradient('L').resize((1920, 1080)).point(lambda v: v // 3)
@@ -212,6 +223,8 @@ class Looking(unittest.TestCase):
             with Image.open(LAKE) as lake:
                 burn(lake.convert('RGB'), (lake.width // 8, lake.height - 660)).save(cls.home / 'camp.jpg', quality=92)
             cls.camps = [look.see(b, cls.home / 'camp.jpg', 1), look.see(b, cls.home / 'camp.jpg', 2), look.see(b, LAKE, 3)]
+            embers().save(cls.home / 'embers.jpg', quality=94)
+            cls.embers = look.see(b, cls.home / 'embers.jpg')
             clear().save(cls.home / 'clear.jpg', quality=92)
             cls.clear = look.see(b, cls.home / 'clear.jpg')
             cls.free = scene.fit(b, scene.clean({'effects': cls.clear['spares']})[1], cls.home / 'clear.jpg')
@@ -280,6 +293,9 @@ class Looking(unittest.TestCase):
         """Снимки с листа «Взять готовую», отобранные ради огня: горит только он, а за воду и звёзды модель часто принимает его отблески."""
         moving = [[e['name'] for e in found['effects'] if not e.get('off')] for found in self.camps]
         self.assertEqual(moving, [['Звёзды', 'Луна', 'Море', 'Огонь'], ['Огонь'], []])
+
+    def test_sparks_are_not_a_garland(self):
+        self.assertEqual([e['name'] for e in self.embers['effects'] if e['type'] == 'twinkle'], [])
 
     def test_birds_fly_in_a_clear_sky(self):
         """Небо без облаков стоит, но место для птиц и сияния в нём есть. Горы под маску не попали."""

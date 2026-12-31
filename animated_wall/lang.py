@@ -237,10 +237,10 @@ DE = {
     'Сделано в Animated Wall.': 'Erstellt mit Animated Wall.',
     'Вода': 'Wasser', 'Облака': 'Wolken', 'Звёзды': 'Sterne', 'Дождь': 'Regen', 'Снег': 'Schnee', 'Огонь': 'Feuer', 'Свет': 'Licht',
     'Пар': 'Dampf', 'Туман': 'Nebel', 'Ветки': 'Zweige', 'Лучи': 'Strahlen', 'Молнии': 'Blitze', 'Огоньки': 'Leuchten', 'Огни': 'Lichter',
-    'Скорость': 'Geschwindigkeit', 'Сочность': 'Farbkraft', 'Под музыку': 'Auf Musik reagieren',
+    'Скорость': 'Geschwindigkeit', 'Глубина': 'Tiefe', 'Сочность': 'Farbkraft', 'Под музыку': 'Auf Musik reagieren',
 
     # что программа нашла на картинке сама и что умеет добавить
-    'Небо': 'Himmel', 'Луна': 'Mond', 'Солнце': 'Sonne', 'Море': 'Meer', 'Лампа': 'Lampe', 'Свеча': 'Kerze', 'Свет в окнах': 'Beleuchtete Fenster',
+    'Небо': 'Himmel', 'Луна': 'Mond', 'Солнце': 'Sonne', 'Море': 'Meer', 'Лампа': 'Lampe', 'Свеча': 'Kerze', 'Гирлянда': 'Lichterkette', 'Свет в окнах': 'Beleuchtete Fenster',
     'Деревья': 'Bäume', 'Растения': 'Pflanzen', 'Шторы': 'Vorhänge', 'Флаги': 'Flaggen', 'Лодка': 'Boot', 'Вывески': 'Schilder',
     'Дыхание': 'Atmung', 'Дыхание человека': 'Atmung (Person)', 'Дыхание животного': 'Atmung (Tier)', 'Грудь': 'Brust', 'Руки': 'Arme', 'Бёдра': 'Hüften', 'Ноги': 'Beine', 'Взгляд за мышкой': 'Blick folgt der Maus', 'Моргание': 'Blinzeln', 'Волосы': 'Haare', 'Одежда': 'Kleidung',
     'Дождь за окном': 'Regen draußen', 'Снег за окном': 'Schnee draußen', 'Светлячки': 'Glühwürmchen', 'Пылинки': 'Staub', 'Луч': 'Lichtstrahl', 'Молния': 'Blitz',

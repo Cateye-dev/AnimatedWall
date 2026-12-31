@@ -20,7 +20,7 @@ KINDS = {name: re.compile(words, re.I) for name, words in {
     'water': r'\bвод[аеуыо]|\bмор[еяю]|\bозер|\bреч?к|\bрек[аеиу]|\bволн|\bприбо|\bруч(?:ей|ь)|\bводопад|\bряб(?:ь|и)|\bwater|\bsea\b|\bocean|\blake|\briver|\bwave(?!s? (?:his|her|its|their|a)\b)|\bstream',
     'clouds': r'\bнеб[аоеу]|\bоблак|\bтуч|\bsky|\bcloud',
     'fire': r'\bог(?:онь\b|ня|не(?!й|нн))|\bкост[её]?р|\bкамин|\bплам|\bуг(?:л(?:и|ей|ях)\b|оль)|\bлав(?:[аеуы]|ой)\b|\bfire(?!f|w)|\bflame|\blava\b',
-    'light': r'\bламп|\bсвеч|\bфонар|\bлун[аеуы]|\bсолнц|\bсвет(?:а|ом|у|ит|ят|ить)?\b|\blamp|\bcandle|\blantern|\bmoon|\bsun\b|\blight',
+    'light': r'\bламп|\bсвеч|\bфонар|\bлун[аеуы]|\bсолнц|\bсвет(?:а|ом|у|ит|ят|ить)?\b|\blamp|\bcandle|\blantern|\bmoon|\bsun\b|(?<!fairy )(?<!string )\blight',
     'twinkle': r'\bок(?:на|нах|ошк)|\bгород|\bгирлянд|\bwindow|\bcity|\bfairy lights?|\bstring lights?',
     'sway': r'\bвет(?:ер|р)|\bwind(?!ow)',
     'branch': r'\bвет(?:к|в)|\bлист(?:ья|в)|\bтрав|\bдерев|\bфлаг|\bштор|\bзанавес|\bbranch|\bleaves|\bgrass|\btree|\bflag|\bcurtain',

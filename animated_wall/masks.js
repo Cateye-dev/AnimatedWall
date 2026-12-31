@@ -558,6 +558,13 @@
     return outM;
   }
 
+  function most(m, r, sign) {                                // самое большое (sign 1) или самое маленькое (-1) значение вокруг каждой точки, в квадрате
+    var a = new Float32Array(N), b = new Float32Array(N), x, y, k, v;
+    for (y = 0; y < H; y++) { for (x = 0; x < W; x++) { for (v = m[y * W + x], k = Math.max(0, x - r); k <= x + r && k < W; k++) { if (sign * (m[y * W + k] - v) > 0) { v = m[y * W + k]; } } a[y * W + x] = v; } }
+    for (y = 0; y < H; y++) { for (x = 0; x < W; x++) { for (v = a[y * W + x], k = Math.max(0, y - r); k <= y + r && k < H; k++) { if (sign * (a[k * W + x] - v) > 0) { v = a[k * W + x]; } } b[y * W + x] = v; } }
+    return b;
+  }
+
   // Уточнение карты глубины (guided filter по цвету картинки), запекание псевдо-3D нормалей (G=Nx, B=Ny) и inpainting разрывов глубины
   function bakeDepth(depthImg, px) {
     if (!depthImg) { return null; }
@@ -585,23 +592,12 @@
     g.putImageData(out, 0, 0);
     var mapUrl = cv.toDataURL('image/png'), backUrl = '', backCut = null;
     if (cliff > 30 && window.awInpaint) {
-      // расширяем полосу дыры на 6px строго в сторону переднего плана (где dRef выше фона)
-      var wide = hole.slice();
-      for (y = 0; y < H; y++) {
-        for (x = 0; x < W; x++) {
-          i = y * W + x; if (!hole[i]) { continue; }
-          var refD = dRef[i];
-          for (var dy = -5; dy <= 5; dy++) {
-            var ny = y + dy; if (ny < 0 || ny >= H) { continue; }
-            for (var dx = -5; dx <= 5; dx++) {
-              var nx = x + dx; if (nx < 0 || nx >= W) { continue; }
-              var j = ny * W + nx;
-              if (dRef[j] >= refD - 0.05) { wide[j] = 1; }
-            }
-          }
-        }
-      }
-      var filled = window.awInpaint(px, wide, W, H, 12);
+      // за ближним откроется самое большее 0,02 ширины картинки: на столько и дорисовываем, а цвет берём только со стороны дальнего
+      var reach = Math.round(0.02 * W) + 1, low = most(dRef, reach, -1), cliffs = most(Float32Array.from(hole), reach, 1), wide = new Uint8Array(N);
+      for (i = 0; i < N; i++) { wide[i] = hole[i] || cliffs[i] && dRef[i] - low[i] > 0.13 ? 1 : 0; }
+      wide = most(Float32Array.from(wide), 2, 1);              // у самого края дальнее ещё размыто с ближним
+      var lowest = most(dRef, reach + 5, -1), highest = most(dRef, reach + 5, 1);
+      var filled = window.awInpaint(px, wide, W, H, reach + 6, null, function (n) { return dRef[n] > (lowest[n] + highest[n]) / 2; });
       if (filled) { backUrl = filled.url; backCut = filled.cut; }
     }
     return { map: mapUrl, back: backUrl, bcut: backCut, raw: dRef };

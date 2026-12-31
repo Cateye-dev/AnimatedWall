@@ -28,6 +28,12 @@ SAID = {                                               # как говорят �
     'ko': ('비를 없애 줘', '비 없이', '눈 없이 꽃잎', '호수 위에 눈', '그렇게 빠르지 않게', '너무 빨라요', '빨간 나비', '그림을 움직이게 해줘'),
     'zh-CN': ('去掉雨', '不要下雨', '花瓣，不要雪', '湖上飘雪', '不要那么快', '太快了', '红色蝴蝶', '让图片动起来'),
     'zh-TW': ('去掉雨', '不要下雨', '花瓣，不要雪', '湖上飄雪', '不要那麼快', '太快了', '紅色蝴蝶', '讓圖片動起來')}
+GARLANDS = {                                           # (убери гирлянду, убери лампу)
+    'de': ('Lichterkette entfernen', 'Lampe entfernen'), 'es': ('quita la guirnalda', 'quita la lámpara'), 'fr': ('enlève la guirlande', 'enlève la lampe'),
+    'id': ('hilangkan lampu hias', 'hilangkan lampu'), 'pl': ('usuń girlandę', 'usuń lampę'), 'pt-BR': ('tire a guirlanda', 'tire a lâmpada'),
+    'vi': ('bỏ dây đèn nháy', 'bỏ đèn'), 'tr': ('ışık zincirini kaldır', 'lambayı kaldır'), 'cs': ('odstraň girlandu', 'odstraň lampu'),
+    'ja': ('イルミネーションを消して', 'ランプを消して'), 'ko': ('꼬마전구를 없애 줘', '램프를 없애 줘'), 'zh-CN': ('去掉彩灯', '去掉灯'), 'zh-TW': ('去掉燈串', '去掉燈'),
+    'en': ('remove the fairy lights', 'remove the lamp'), 'ru': ('убери гирлянду', 'убери лампу')}
 STRANGERS = {                                          # кота, машину и человека двигает только чат
     'de': 'die Katze springt; ein Auto fährt; der Mann winkt; ein Kind läuft', 'es': 'el gato salta; un coche pasa; el hombre saluda; un niño corre', 'fr': 'le chat saute; une voiture roule; l’homme salue; un enfant court',
     'id': 'kucing melompat; mobil lewat; pria melambai; anak berlari', 'pl': 'kot skacze; jedzie samochód; mężczyzna macha; dziecko biegnie', 'pt-BR': 'o gato pula; o carro passa; o homem acena; uma criança corre',
@@ -104,6 +110,15 @@ class Wishes(unittest.TestCase):
             for text in STRANGERS[code].split('; '):
                 plan = wishes.grant(text, [SKY, SEA], FX)
                 self.assertEqual((plan.more, plan.new, plan.later), (True, [], []), (code, text, glossary.wish(text).text))
+
+    def test_garland_is_not_a_lamp(self):
+        """«Убери гирлянду» выключает её, а лампа рядом горит дальше. И наоборот."""
+        shown = [{'type': 'twinkle', 'kind': 'garland', 'name': 'Гирлянда'}, {'type': 'light', 'kind': 'lamp', 'name': 'Лампа'}]
+        for code, (garland, lamp) in GARLANDS.items():
+            with self.subTest(code):
+                lang.use(code)
+                self.assertEqual(wishes.grant(garland, shown, []).refused, ['Гирлянда'], garland)
+                self.assertEqual(wishes.grant(lamp, shown, []).refused, ['Лампа'], lamp)
 
     def test_stand_still(self):
         """«Море не двигается»: волны выключить, остальное оставить."""

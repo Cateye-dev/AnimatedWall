@@ -175,7 +175,7 @@
   // Умный inpainting узкой каймы за краями веток, волос, одежды и разрывов глубины:
   // копирует ближайшие похожие куски известного фона и бесшовно сводит их тем же решателем Пуассона settle().
   // Возвращает { url: dataURL JPEG, cut: [x0, y0, x1, y1] } или null, если дорисовывать нечего.
-  window.awInpaint = function (px, hole, W, H, maxBand, box) {
+  window.awInpaint = function (px, hole, W, H, maxBand, box, alien) {      // alien(точка): отсюда цвет не берём, это сам ближний предмет
     var N = W * H, dist = new Int16Array(N).fill(-1), q = new Int32Array(N), qh = 0, qt = 0, i, x, y, c;
     var band = maxBand || 16, x0 = W, y0 = H, x1 = -1, y1 = -1;
     var limX0 = box ? Math.max(0, Math.floor((box[0] - 0.03) * W)) : 0;
@@ -185,7 +185,7 @@
     for (y = limY0; y <= limY1; y++) {
       for (x = limX0; x <= limX1; x++) {
         i = y * W + x;
-        if (!hole[i]) {
+        if (!hole[i] && !(alien && alien(i))) {
           if ((x > 0 && hole[i - 1]) || (x < W - 1 && hole[i + 1]) || (y > 0 && hole[i - W]) || (y < H - 1 && hole[i + W])) {
             dist[i] = 0; q[qt++] = i;
           }
@@ -220,7 +220,7 @@
       for (x = 0; x < bw; x++) {
         var gx = bx0 + x, gy = by0 + y, gi = gy * W + gx, li = y * bw + x;
         if (!hole[gi]) {
-          state[li] = 1;
+          state[li] = alien && alien(gi) ? 2 : 1;
           for (c = 0; c < 3; c++) { out[3 * li + c] = px[4 * gi + c] / 255; }
         } else if (dist[gi] > 0) {
           state[li] = 0;

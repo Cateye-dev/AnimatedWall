@@ -51,11 +51,14 @@ No API keys. No coding. No GPU required.
 
 ---
 
-## What's new in 1.2.5
+## What's new in 1.2.6
 
-- **13 more languages:** Deutsch, Español, Français, Bahasa Indonesia, Polski, Português (Brasil), Tiếng Việt, Türkçe, Čeština, 日本語, 한국어, 简体中文 and 繁體中文, next to English and Russian. The program starts in the language of your Windows; the globe button changes it.
-- **Ask and search in your own language.** “Falling petals”, “slower”, “no rain” and the picture search work in all of them.
-- **The plain installer is back.** After we restyled it in 1.2.3, one antivirus (DeepInstinct) started to flag it, so it looks the usual Windows way again.
+- **Depth.** The program works out what is near and what is far, offline. Move the new **Depth** slider and the near things shift a little against the far ones, following the mouse. It starts at zero.
+- **Fairy lights.** The bulbs on a Christmas tree twinkle one by one, each in its own colour.
+- **Lamps and candles in their real colour**, with a soft glow around everything bright.
+- **Lightning on any sky.** Press **Add** or write “lightning” in your own language.
+
+**In 1.2.5:** 13 more languages next to English and Russian (Deutsch, Español, Français, Bahasa Indonesia, Polski, Português (Brasil), Tiếng Việt, Türkçe, Čeština, 日本語, 한국어, 简体中文, 繁體中文), requests and picture search in each of them, and the plain installer again.
 
 **In 1.2.4:** a portable version that needs no installing, a “Check for updates” button in the chat menu and a language list with search.
 
@@ -105,10 +108,10 @@ A picture does not become a heavy video loop. Animated Wall moves only what woul
 ## How it works
 
 ### From a picture, offline
-Drop any image into the window. Animated Wall uses small on-device models to find the **sky, clouds, water, stars, fire, candles, lamps, moon, lightning, and windows**, and brings the picture to life in about ten seconds.
+Drop any image into the window. Animated Wall uses small on-device models to find the **sky, clouds, water, stars, fire, candles, lamps, fairy lights, moon, lightning, and windows**, and brings the picture to life in about ten seconds.
 
 - Turn off anything you do not need with a single checkbox (hover a label to highlight that exact region).
-- Add **rain, snow, stars, fog, fireflies, dust** — plus **14 extra effects** (petals, autumn leaves, feathers, birds, northern lights, rainbow, shooting stars, bubbles, sparks, butterflies, and more) by button or in plain words: *“falling petals”*, *“a flock of birds far away”*, *“northern lights”*, *“slower”*.
+- Add **rain, snow, stars, fog, fireflies, dust** — plus **15 extra effects** (lightning, petals, autumn leaves, feathers, birds, northern lights, rainbow, shooting stars, bubbles, sparks, butterflies, and more) by button or in plain words: *“falling petals”*, *“a flock of birds far away”*, *“northern lights”*, *“slower”*.
 - No chat, no account, no GPU — and your picture never leaves your computer.
 
 ### From a ready picture

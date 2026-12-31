@@ -473,6 +473,34 @@ class Engine(unittest.TestCase):
         for early, late in zip(*shots):
             self.assertLess(max(x[1] for x in ImageChops.difference(early, late).getextrema()), 6)
 
+    def test_old_lights_do_not_flash_together(self):
+        """Обои, сделанные до версии 1.2.6: в их маске у огней нет своих номеров. Мигают сами огни, а место вокруг стоит."""
+        img, places = Image.new('RGB', (W, H), (40, 46, 60)), [(120 + 90 * n, 200 + n % 3 * 60) for n in range(8)]
+        for x, y in places:
+            ImageDraw.Draw(img).ellipse((x - 4, y - 4, x + 4, y + 4), fill=(255, 226, 150))
+        with tempfile.TemporaryDirectory() as folder, cdp.Browser(EDGE) as b:
+            background = Path(folder, 'background.jpg')
+            img.save(background, quality=95)
+            baked, masks = scene.bake(EDGE, scene.clean({'effects': [{'type': 'twinkle', 'name': 'Огни', 'area': [[5, 20], [95, 20], [95, 85], [5, 85]]}]})[1], background)
+            html = scene.page('Огни', baked, scene.glue([row.convert('RGB').getchannel('R').convert('RGB') for row in scene.rows(masks, len(baked))]))
+            page = cdp.Page(b, {'/index.html': ('text/html; charset=utf-8', html.encode()), '/background.jpg': ('image/jpeg', background.read_bytes())}, W, H)
+            page.before_load(live.CLOCK)
+            page.open()
+            page.pump(1)
+            shots = []
+            for _ in range(12):
+                page.js('for (let i = 0; i < 9; i++) { __awStep(33, false); }')
+                shots.append(page.picture().convert('RGB'))
+            self.assertEqual(page.errors, [])
+            page.close()
+        blink = around = 0
+        for shot in shots[1:]:
+            change = ImageChops.difference(shots[0], shot).convert('L')
+            blink = max(blink, *(change.crop((x - 4, y - 4, x + 4, y + 4)).getextrema()[1] for x, y in places))
+            around = max(around, change.crop((60, 340, W - 60, 430)).getextrema()[1])
+        self.assertGreater(blink, 12)
+        self.assertLess(around, 5)
+
     def test_depth_parallax_garland_bloom_and_procedural_lightning(self):
         """Полный конвейер 2.0: Depth Anything V2 + 2.5D параллакс + гирлянда + Dual Kawase Bloom + процедурная молния + умный Inpainting."""
         from animated_wall import look

@@ -50,7 +50,7 @@ Auf dem Bild liegt ein Raster: x läuft von links nach rechts von 0 bis 100, y v
 
 Welche Bewegungen es gibt (type)
 water: Wasser. area; waves von 0 (ruhig) bis 1 (Sturm); dir: wohin die Wellen ziehen, nach rechts und unten positiv, zum Beispiel [0.4, 0.8].
-clouds: Wolken. area: der gesamte Himmel mit ihnen; dir; speed von 0.3 bis 2.
+clouds: Wolken (nur wenn am Himmel wirklich Wolken zu sehen sind, nicht auf unscharfem Bokeh-Hintergrund und nicht am Himmel mit schon gemaltem Schnee). area: der gesamte Himmel mit ihnen; dir; speed von 0.3 bis 2.
 stars: Sternenhimmel. area; falling: true, wenn Sternschnuppen gewünscht sind.
 rain: Regen. Wenn er vor dem Fenster fällt: glass true und area nur über dem Glas. Draußen: ohne area, slant von -0.4 bis 0.4.
 snow: Schnee. area, wenn er nicht überall fällt, zum Beispiel nur vor dem Fenster; wind von -1 bis 1.
@@ -58,14 +58,14 @@ fire: Feuer. area: nur Flammen und Glut, ohne Holzscheite am Rand und ohne Wänd
 light: Licht. at: Mittelpunkt; size: Radius der Lampe, der Kerzenflamme, der Mond- oder Sonnenscheibe als Anteil der Höhe wie y; kind: candle, lamp, moon oder sun; color. Mond und Sonne am Himmel immer markieren.
 smoke: Dampf oder Rauch. at: wo er aufsteigt; size: Höhe wie y.
 fog: Nebel. area.
-sway: Was Wind oder Wasser bewegt: Zweige, Gras, Flagge, Vorhang, Boot. Keine Möbel und keine Decken. area; anchor: welche Kante fest bleibt (top, bottom, left oder right). Haare einer Figur: kind hair, Kleidung: kind cloth, dafür reicht eine grobe area.
+sway: Was Wind oder Wasser bewegt: Zweige, Gras, Flagge, Vorhang, Boot. Keine Möbel, keine Decken und keinen ganzen geschmückten Weihnachtsbaum mit Lichtern (außer auf Wunsch). area; anchor: welche Kante fest bleibt (top, bottom, left oder right). Haare einer Figur: kind hair, Kleidung: kind cloth, dafür reicht eine grobe area.
 breath: Eine Person, eine gezeichnete Figur oder ein Tier atmet. area: die ganze Figur. Wenn eine Person und ein Tier (oder zwei verschiedene Wesen) nebeneinander sind, erstelle für jedes ein eigenes breath mit eigener area.
 blink: Blinzeln. area: das Gesicht. Nur wenn es uns zugewandt ist und die Augen offen sind.
 gaze: Die Augen folgen der Maus. area: das Gesicht, gleiche Bedingung.
 rays: Sichtbarer Lichtstrahl. from: woher das Licht scheint; area: der Strahl selbst.
 lightning: Ein Blitz, der schon im Bild ist. area: rund um den Blitz.
 glow: Glühwürmchen oder Staub in der Luft, die noch nicht im Bild sind. area; kind: fireflies oder dust; color.
-twinkle: Lichter, die schon im Bild sind: Stadt in der Ferne, Lichterkette, Fenster, Leuchtschilder. area.
+twinkle: Lichter, die schon im Bild sind: Stadt in der Ferne, Lichterkette (kind garland), Fenster, Leuchtschilder. area.
 
 Was nicht im Bild ist, aber gewünscht sein kann. Ohne area, wenn es über das ganze Bild gilt. Jedes erlaubt color, amount von 0.3 bis 2 (Menge), scale von 0.5 bis 2 (Größe), speed von 0.3 bis 2 und dir
 petal: Blütenblätter.
@@ -85,7 +85,7 @@ meteors: Sternschnuppen. area: Himmel.
 
 Regeln
 1. area: Polygon [[x, y], ...], 4 bis 24 Punkte genau an der Kante. Mehrere getrennte Stellen: eine Liste von Polygonen.
-2. Alles, was den Bereich verdeckt (Möbel, Felsen, Personen, Zweige), mit gleichen Polygonen in except umranden.
+2. Alles, was den Bereich verdeckt (Möbel, Felsen, Personen, Zweige, Bäume mit etwas Abstand um herausragende Spitzen), mit gleichen Polygonen in except umranden.
 3. Übernimm das Gewünschte und ergänze, was sich auf so einem Bild von selbst bewegen würde. Gibt es eine Person, eine Figur oder ein Tier: ergänze breath für jedes (und bei einer Person zusätzlich blink, gaze und Haare); genaue Augen, Haltung und Strähnen findet das Programm selbst. Insgesamt 2 bis 10 Bewegungen. Nichts hinzufügen, was weder im Bild noch gewünscht ist.
 4. title: Name des Hintergrunds, about: ein Satz darüber, was darauf zu sehen ist, name: kurze Beschriftung für den Regler. Alles in der Sprache der Beschreibung.
 5. Antwort: ein einzelner JSON-Codeblock direkt in der Nachricht, ohne Erklärungen und ohne Kommentare.
