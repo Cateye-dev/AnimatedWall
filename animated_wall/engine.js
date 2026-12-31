@@ -57,7 +57,7 @@
       (hasDB ? ' float len = length(off), gap = smoothstep(.04, .1, dSample(uOut + off / max(len, 1e-5) * .0035).r - s) * smoothstep(0., .002, len); if (gap > 0.) { uOut = mix(uOut, zU - off * (far - .45), gap); c = mix(c, fill(zU - off * (far - .45), ' + f(depthBackLayer) + '), gap); }' : '') +      // открылось то, что было за ближним: его дорисовал masks.js
       ' return c; }' : 'vec3 parallax(vec2 u0, out vec2 uOut) { uOut = u0; return pic(u0); }',
     '#define FINE min(1080., tall * 1.6)',                    // высота экрана в точках: по ней размер капель и снежинок, чтобы на мелкой картинке они не пропадали
-    'vec4 h4(vec2 q) { return texelFetch(N, ivec2(mod(q, 256.)), 0); }',
+    'vec4 h4(vec2 q) { return texelFetch(N, ivec2(floor(q)) & 255, 0); }',      // целые числа тут заметно дешевле дробного остатка, а снег и туман спрашивают это десятки раз на точку
     'float n1(vec2 q) { vec2 i = floor(q), t = fract(q); t = t * t * t * (t * (t * 6. - 15.) + 10.); return textureLod(N, (i + t + .5) / 256., 0.).r; }',
     'float fbm(vec2 q) { float a = .5, r = 0.; for (int i = 0; i < 4; i++) { r += a * n1(q); q = mat2(.8, .6, -.6, .8) * q * 2.03 + 17.3; a *= .5; } return r / .9375; }',
     'float fbm2(vec2 q) { return n1(q) * .667 + n1(mat2(.8, .6, -.6, .8) * q * 2.03 + 17.3) * .333; }',      // вдвое легче: там, где мелочей всё равно не видно
@@ -300,14 +300,15 @@
       var godRays = (e.near || []).slice(0, 1).map(function (l) {
         return '{ vec2 lr = (uv - ' + v2(l.at[0], l.at[1]) + ') * vec2(A, 1.); float ld = length(lr), ray = 0.; if (ld > .01 && ld < .75) { for (int ri = 1; ri <= 4; ri++) { vec2 su = mix(uv, ' + v2(l.at[0], l.at[1]) + ', float(ri) * .16); ray += smoothstep(.45, .95, lum(lod(su, 2.5))) * (1. - float(ri) * .18); } w += ' + v3(l.color || '#FFE3B0') + ' * ray * .045 * exp(-ld * 2.4) * min(k, 1.2) * (1. - w * .5); } }';
       }).join('');
-      return 'vec2 q = uv + (vec2(fbm(p * 3.1 + vec2(-T * .05, T * .02)), fbm(p * 3.1 + vec2(T * .03, -T * .045) + 40.)) - .5) * .012 * min(k, 1.5);' +
+      return 'float a = m * smoothstep(.0, .9, textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.fill) + '), 0.).a); if (a > 0.) {' +      // где облаков на картинке нет, там и считать нечего
+        'vec2 q = uv + (vec2(fbm(p * 3.1 + vec2(-T * .05, T * .02)), fbm(p * 3.1 + vec2(T * .03, -T * .045) + 40.)) - .5) * .012 * min(k, 1.5);' +
         'float x1 = mod(q.x - ' + f(x0) + ' - G[' + e.i + '] * ' + f(0.0046 * sp) + ', ' + f(all) + '), s1 = smoothstep(0., ' + f(part) + ', x1); vec3 w1 = sky' + e.i + '(vec2(' + f(x0) + ' + x1, q.y)) * sqrt(s1), b = fill(uv, ' + f(e.calmed) + ');' +
         'if (s1 < 1.) { vec3 v1 = sky' + e.i + '(vec2(' + f(x0 + all) + ' + x1, q.y)) * sqrt(1. - s1); w1 = max(max(w1, v1), 0.) + min(min(w1, v1), 0.); }' +
         'float hiSky = smoothstep(' + f(e.b[3]) + ', ' + f(e.b[1]) + ', uv.y) * .55;' +
         'vec3 w = w1; if (hiSky > .02) { float x2 = mod(q.x - ' + f(x0) + ' - G[' + e.i + '] * ' + f(0.0092 * sp) + ', ' + f(all) + '), s2 = smoothstep(0., ' + f(part) + ', x2); vec3 w2 = sky' + e.i + '(vec2(' + f(x0) + ' + x2, q.y)) * sqrt(s2);' +
         'if (s2 < 1.) { vec3 v2 = sky' + e.i + '(vec2(' + f(x0 + all) + ' + x2, q.y)) * sqrt(1. - s2); w2 = max(max(w2, v2), 0.) + min(min(w2, v2), 0.); } w = mix(w1, w2, hiSky); }' +
         'w = b + w' + (e.near.length ? ' * (lum(b) + .04)' : '') + ';' + godRays +
-        'float sh = fbm(p * 2.4 - vec2(T * ' + f(0.03 * sp) + ', 0.)) - .5; w *= 1. + sh * .16 * min(k, 1.); float a = m * smoothstep(.0, .9, textureLod(F, vec3(clamp(uv, .002, .998), ' + f(e.fill) + '), 0.).a); c = mix(c, max(w, 0.), a); live = max(live, a);';
+        'float sh = fbm(p * 2.4 - vec2(T * ' + f(0.03 * sp) + ', 0.)) - .5; w *= 1. + sh * .16 * min(k, 1.); c = mix(c, max(w, 0.), a); live = max(live, a); }';
     },
     fog: function (e) {                                      // дымка с учётом глубины: гуще в глубине сцены, передний план остаётся чистым
       return 'vec2 q = p * vec2(1.7, 4.4); float g = fbm(q + vec2(-T * .06, sin(T * .09) * .2)); g = fbm(q * 1.4 + g * 1.6 + vec2(T * .045, 0.));' +
@@ -405,11 +406,12 @@
         'float a = exp(-x * x * 2.2) * smoothstep(0., .16, q.y) * smoothstep(1.2, .25, q.y) * smoothstep(.34, .74, g); a = clamp(a * .5 * k, 0., .75); c = mix(c, vec3(.9, .91, .95) * (.22 + .9 * lum(wide(uv))) + .05, a); live = max(live, a); } }';
     },
     rain: function (e) {
-      return e.glass ? glass(e) : '{ float a = 0., gust = .65 + .7 * fbm(vec2(p.x * 1.2 + T * .5, T * .3)); for (int i = 0; i < 6; i++) { float fi = float(i), z = 1. + fi * .75;' +
+      return e.glass ? glass(e) : '{ float a = 0.; for (int i = 0; i < 6; i++) { float fi = float(i), z = 1. + fi * .75;' +
         'vec2 q = vec2((p.x + p.y * ' + f(e.slant === undefined ? 0.12 : e.slant) + ' + fi * 3.17) * 34. * z, p.y * 1.5 * z); float col = floor(q.x); vec4 h = h4(vec2(col, fi * 31. + 7.)); q.y = q.y * (.8 + .5 * h.x) - T * (2.9 + 1.6 * h.y) + h.z * 19.;' +
         'vec4 r = h4(vec2(col * 3. + 11., floor(q.y) + fi * 17.)); float y = fract(q.y), x = abs(fract(q.x) - .5 - (r.x - .5) * .6), len = .22 + .4 * r.y, w = 34. * z * mix(1.5, .8, fi / 5.) / FINE;' +
         'a += smoothstep(0., len, y) * smoothstep(len + .02, len, y) * smoothstep(w, 0., x) * step(r.z, .55) * mix(.55, .3, fi / 5.) * (.5 + .5 * r.w) * depthOcc(uv, mix(.25, .95, fi / 5.)); }' +
-        'vec3 amb = wide(uv) * 1.1 + soft(uv) * .5 + .09; amb = mix(amb, vec3(lum(amb)), .45); c = mix(c, wide(uv) * .8 + .015, .1 * min(k, 1.5) * m); c += amb * a * gust * k * m; }';
+        'vec3 far = wide(uv); c = mix(c, far * .8 + .015, .1 * min(k, 1.5) * m);' +
+        'if (a > 0.) { vec3 amb = far * 1.1 + soft(uv) * .5 + .09; amb = mix(amb, vec3(lum(amb)), .45); c += amb * a * (.65 + .7 * fbm(vec2(p.x * 1.2 + T * .5, T * .3))) * k * m; } }';      // порыв ветра и цвет считаем только там, где есть капля
     },
     glow: function (e) {                                     // светлячки, пылинки в луче (с учётом глубины)
       var dust = e.kind === 'dust';
@@ -422,7 +424,7 @@
         'float col = floor(q.x); vec4 h = h4(vec2(col, float(i) * 23. + 5.)); q.y = q.y - T * z * mix(.028, .17, near) * (.75 + .5 * h.x) + h.y * 13.; vec4 r = h4(vec2(col * 5. + 3., floor(q.y) + float(i) * 41.));' +
         'vec2 o = fract(q) - .5 - (r.xy - .5) * .6 - vec2(sin(T * (.6 + r.w) + r.z * 6.3) * .12, 0.); float rad = mix(1.5, 10., near * .8 + near * near * .2) * (.6 + .8 * r.w) * z / FINE;' +
         'a += smoothstep(rad, rad * mix(.3, .0, fi), length(o)) * mix(.9, .42, fi) * step(r.z, mix(.8, .5, fi)) * depthOcc(uv, mix(.22, .96, fi)); }' +
-        'vec3 col = mix(vec3(1.), normalize(wide(uv) + .05) * 1.7, .35) * (.5 + 1.2 * lum(wide(uv))); a = clamp(a * k, 0., 1.) * m; c = mix(c, min(col + .1, 1.), a); live = max(live, a); }';
+        'if (a > 0.) { vec3 far = wide(uv), col = mix(vec3(1.), normalize(far + .05) * 1.7, .35) * (.5 + 1.2 * lum(far)); a = clamp(a * k, 0., 1.) * m; c = mix(c, min(col + .1, 1.), a); live = max(live, a); } }';
     }
   };
   // Как выглядит одна вещь. t: точка внутри неё, от -1 до 1. h: её случайные числа. a: сколько её здесь, l: свет и тень, tint: свой оттенок
@@ -1318,16 +1320,25 @@
     gl.uniform2f(pr.R, to.w, to.h); gl.uniform2f(pr.texel, 1 / from.w, 1 / from.h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
-  function picture() {
+  function picture(going) {                                  // going: обои идут кадр за кадром, а не стоят на одном
     if (small) { paint(main, 1, small.old[0].to, small.w, small.h); paint(join, 0, null, canvas.width, canvas.height); }
     else {
       if (bloom) {
-        paint(main, 3, bloom.scene.to, bloom.scene.w, bloom.scene.h);
-        bloomPass(bloomProgs.thresh, bloom.m1, bloom.scene);
-        bloomPass(bloomProgs.down, bloom.m2, bloom.m1);
-        bloomPass(bloomProgs.down, bloom.m3, bloom.m2);
-        bloomPass(bloomProgs.up, bloom.u1, bloom.m3, bloom.m2);
-        bloomPass(bloomProgs.up, bloom.u2, bloom.u1, bloom.m1);
+        // свечение размытое, отставания на два кадра не видно. Поэтому при 60 кадрах работа поделена на три ровные части:
+        // нижняя половина того, что светится, верхняя половина, размытие. Иначе она целиком ложилась на каждый кадр
+        bloom.turn = !going || step || window.__awStep || !bloom.turn ? 7 : bloom.turn === 1 ? 2 : bloom.turn === 2 ? 4 : 1;
+        if (bloom.turn & 3) {
+          var half = bloom.scene.h >> 1;
+          if (bloom.turn < 7) { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, bloom.turn === 2 ? half : 0, bloom.scene.w, bloom.turn === 2 ? bloom.scene.h - half : half); }
+          paint(main, 3, bloom.scene.to, bloom.scene.w, bloom.scene.h); gl.disable(gl.SCISSOR_TEST);
+        }
+        if (bloom.turn & 4) {
+          bloomPass(bloomProgs.thresh, bloom.m1, bloom.scene);
+          bloomPass(bloomProgs.down, bloom.m2, bloom.m1);
+          bloomPass(bloomProgs.down, bloom.m3, bloom.m2);
+          bloomPass(bloomProgs.up, bloom.u1, bloom.m3, bloom.m2);
+          bloomPass(bloomProgs.up, bloom.u2, bloom.u1, bloom.m1);
+        }
         gl.activeTexture(gl.TEXTURE13); gl.bindTexture(gl.TEXTURE_2D, bloom.u2.t);
       }
       paint(main, 0, null, canvas.width, canvas.height);
@@ -1414,10 +1425,10 @@
     }
     if (clock && took.length >= (soft || gap > 60 ? 3 : moved ? 20 : 6)) { moved = moved || now; weigh(); if (resting) { return; } }
     if (!clock && !window.__awStep && (frames === 90 || spent > 3000)) { guess(); frames = spent = 0; }
-    q = clock && (frames > 3 || soft) && asked.length < 4 && (frames < 12 || gap > 60 || frames % 6 === 0) ? gl.createQuery() : null;
+    q = clock && (frames > 3 || soft) && asked.length < 4 && (frames < 12 || gap > 60 || frames % 5 === 0) ? gl.createQuery() : null;
     if (shown) { dim += (want - dim) * (1 - Math.exp(-16 * dt)); if (!want && dim < 0.01) { shown = null; } }
-    if (q) { gl.beginQuery(clock.TIME_ELAPSED_EXT, q); }
-    picture();
+    if (q) { gl.beginQuery(clock.TIME_ELAPSED_EXT, q); }      // каждый пятый, а не шестой: иначе в замер попадала бы всегда одна и та же часть свечения
+    picture(true);
     if (q) { gl.endQuery(clock.TIME_ELAPSED_EXT); asked.push(q); }
     snap();
     canvas.style.visibility = '';

@@ -309,6 +309,33 @@ class WeakCard(unittest.TestCase):
             self.assertGreater(p.js('__draws'), n)           # но всё ещё движется
             self.assertEqual(p.errors, [])
 
+    def test_glow_never_falls_on_one_frame(self):
+        """Свечение целиком на каждом кадре стоило лишней миллисекунды, и снег с туманом роняли обои до 30 кадров (1.2.6). На ходу кадр
+        делает только треть этой работы, а за три кадра сделана вся. Кто стоит на месте, получает кадр целиком."""
+        spy = """(() => { const P = WebGL2RenderingContext.prototype, draw = P.drawArrays, bind = P.bindFramebuffer; let to = null, now = [];
+          window.__frames = [];
+          P.bindFramebuffer = function (t, f) { to = f; return bind.apply(this, arguments); };
+          P.drawArrays = function () { const v = this.getParameter(this.VIEWPORT), s = this.isEnabled(this.SCISSOR_TEST) ? this.getParameter(this.SCISSOR_BOX) : v;
+            now.push([v[2], s[3]]); if (!to) { __frames.push(now); now = []; } return draw.apply(this, arguments); }; })();"""
+        with cdp.Browser(EDGE) as b:
+            p = cdp.Page(b, self.files, 960, 540)
+            p.before_load(self.SLOW.replace('MS', '1') + spy)
+            self.assertTrue(p.open())
+            p.pump(15, lambda: p.js('__frames.length') > 24)
+            frames = p.js('__frames.slice(0, 24)')
+            if max(len(f) for f in frames) < 2:
+                self.skipTest('без видеокарты свечения нет')
+            whole = [[240, 135], [240, 135], [120, 67], [60, 33], [120, 67], [240, 135], [960, 540]]      # сцена в четверть, порог, два шага вниз, два вверх, сам кадр
+            going = frames[frames.index(whole) + 1:]
+            self.assertGreater(len(going), 12)
+            for n, f in enumerate(going):                    # половина сцены, другая половина, размытие и снова по кругу
+                self.assertEqual(f, ([[240, 67], [960, 540]], [[240, 68], [960, 540]], whole[1:])[n % 3])
+            p.js('livelyWallpaperPlaybackChanged(`{"IsPaused": true}`); undefined')
+            p.pump(0.3)
+            p.js('__frames = []; awShot(() => {}); undefined')
+            self.assertEqual(p.js('__frames'), [whole])
+            self.assertEqual(p.errors, [])
+
     def test_hopeless_card_shows_a_still_picture(self):
         with cdp.Browser(EDGE) as b:
             p = self.open(b, 900, 5)
